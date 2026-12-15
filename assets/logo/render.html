@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<!-- Rasterizes ferrix.svg into PNGs with the browser engine (see tests/scripts/logo.txt). -->
+<html><body style="background:#888">
+<div id="out"></div>
+<script>
+window.renderLogo = async function () {
+  const img = new Image();
+  img.src = "/assets/logo/ferrix.svg?" + Date.now();
+  await img.decode();
+  const done = [];
+  for (const s of [16, 20, 24, 32, 40, 48, 64, 128, 256, 512]) {
+    const c = document.createElement("canvas");
+    c.width = c.height = s;
+    const g = c.getContext("2d");
+    g.imageSmoothingQuality = "high";
+    g.drawImage(img, 0, 0, s, s);
+    const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+    await fetch("/save?name=ferrix-" + s + ".png", { method: "POST", body: blob });
+    document.getElementById("out").appendChild(c);
+    done.push(s);
+  }
+  window.renderDone = done.join(",");
+};
+</script>
+</body></html>

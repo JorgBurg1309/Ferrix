@@ -19,7 +19,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use tao::dpi::LogicalSize;
 use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
-use tao::platform::windows::WindowExtWindows;
+use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Fullscreen, WindowBuilder, WindowId};
 use wry::WebViewExtWindows;
 use wry::{
@@ -327,7 +327,8 @@ impl App {
             })
             .with_inner_size(LogicalSize::new(1280.0, 820.0))
             .with_min_inner_size(LogicalSize::new(480.0, 300.0))
-            .with_window_icon(crate::window::app_icon());
+            .with_window_icon(crate::window::app_icon())
+            .with_taskbar_icon(crate::window::app_icon_big());
         if let Some((x, y)) = pos {
             builder = builder.with_position(tao::dpi::LogicalPosition::new(x, y));
         }

@@ -16,3 +16,6 @@ wry = { version = "0.58", features = ["devtools"] }
 [profile.release]
 lto = "thin"
 strip = true
+
+[build-dependencies]
+winresource = "0.1.34"
