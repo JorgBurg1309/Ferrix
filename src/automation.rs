@@ -8,6 +8,9 @@
 //! - `msg <json>`           inject a browser-UI IPC message
 //! - `dump`                 log the browser state as JSON
 //! - `shot <name>`          screenshot the window to `shots/<name>.png` (tools/shot.ps1)
+//! - `screen <name>`        capture the window from the screen (tools/screen.ps1; shows Mica
+//!                          and the caption buttons, needs an unlocked desktop)
+//! - `tool <name>`          run `tools/<name>.ps1` (e.g. `hittest`) and log its output
 //! - `log <text>`           write a marker line to the log
 //! - `quit`                 close all windows and exit
 //!
@@ -74,15 +77,38 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                     ));
                     continue;
                 }
-                "shot" => {
-                    let out = format!("shots/{arg}.png");
+                "tool" => {
+                    // Run tools/<arg>.ps1 against the running browser and log its output.
+                    let st = std::process::Command::new("powershell")
+                        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
+                        .arg(format!("tools/{arg}.ps1"))
+                        .output();
+                    log(&format!(
+                        "tool {arg}: {}",
+                        st.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                            .unwrap_or_else(|e| e.to_string())
+                    ));
+                    continue;
+                }
+                "shot" | "screen" => {
+                    // `shot name` → shots/name.png; `shot dir/name` → dir/name.png
+                    let out = if arg.contains('/') {
+                        format!("{arg}.png")
+                    } else {
+                        format!("shots/{arg}.png")
+                    };
+                    let tool = if cmd == "shot" {
+                        "tools/shot.ps1"
+                    } else {
+                        "tools/screen.ps1"
+                    };
                     let st = std::process::Command::new("powershell")
                         .args([
                             "-NoProfile",
                             "-ExecutionPolicy",
                             "Bypass",
                             "-File",
-                            "tools/shot.ps1",
+                            tool,
                             "-Out",
                             &out,
                         ])

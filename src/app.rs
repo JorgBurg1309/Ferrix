@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use tao::dpi::LogicalSize;
+use windows::Win32::Foundation::HWND;
 use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Fullscreen, WindowBuilder, WindowId};
@@ -32,7 +33,7 @@ const CONTENT_JS: &str = include_str!("../ui/content.js");
 const FIND_JS: &str = include_str!("../ui/find.js");
 const MENU_HTML: &str = include_str!("../ui/menu.html");
 const MENU_W: f64 = 300.0;
-const MENU_H: f64 = 492.0;
+const MENU_H: f64 = 586.0;
 
 /// Events posted from webview callbacks to the event loop.
 #[derive(Debug)]
@@ -337,6 +338,8 @@ impl App {
             .map_err(|e| eprintln!("[app] window creation failed: {e}"))
             .ok()?;
         let wid = window.id();
+        let dark = private || self.dark_for(private, &window);
+        let mica = crate::frame::install(HWND(window.hwnd() as _), dark);
 
         let proxy = self.proxy.clone();
         let theme = self.wry_theme();
@@ -345,7 +348,7 @@ impl App {
             &mut self.private_context,
             private,
         ))
-        .with_html(CHROME_HTML)
+        .with_html(crate::internal_pages::compose(CHROME_HTML))
         .with_initialization_script(chrome_init_script(&self.token))
         .with_ipc_handler(move |req| {
             let _ = proxy.send_event(UserEvent::ChromeIpc {
@@ -361,7 +364,15 @@ impl App {
         .with_hotkeys_zoom(false)
         .with_incognito(private)
         .with_theme(theme)
-        .with_background_color((255, 255, 255, 255))
+        // Transparent so the Mica backdrop shows through the command bar and tab shelf.
+        .with_transparent(mica)
+        .with_background_color(if mica {
+            (0, 0, 0, 0)
+        } else if dark {
+            (22, 25, 27, 255)
+        } else {
+            (238, 234, 229, 255)
+        })
         .build_as_child(&window)
         .map_err(|e| eprintln!("[app] chrome webview failed: {e}"))
         .ok()?;
@@ -382,6 +393,8 @@ impl App {
             pending_chrome_js: Vec::new(),
             popup: None,
             popup_closed_at: None,
+            vertical_tabs: self.profile(private).settings.vertical_tabs,
+            mica,
         };
         bw.layout();
         self.windows.insert(wid, bw);
@@ -495,6 +508,7 @@ impl App {
             "private": w.private,
             "zoom": w.active_tab().map(|t| t.zoom).unwrap_or(1.0),
             "bookmarksBar": w.show_bookmarks_bar,
+            "verticalTabs": w.vertical_tabs,
         })
     }
 
@@ -520,8 +534,16 @@ impl App {
             .to_logical::<f64>(w.window.scale_factor());
         let left = (x - MENU_W).clamp(0.0, (size.width - MENU_W).max(0.0));
         let top = y.min((size.height - MENU_H).max(0.0));
-        let html = MENU_HTML.replace("__STATE__", &self.menu_state(wid).to_string());
+        let html = crate::internal_pages::compose(MENU_HTML)
+            .replace("__STATE__", &self.menu_state(wid).to_string());
         let theme = self.wry_theme();
+        let menu_bg = if private {
+            (21, 41, 46, 255)
+        } else if self.is_dark(wid) {
+            (31, 35, 38, 255)
+        } else {
+            (255, 255, 255, 255)
+        };
         let proxy = self.proxy.clone();
         let popup = WebViewBuilder::new_with_web_context(Self::context(
             &mut self.web_context,
@@ -546,10 +568,19 @@ impl App {
         .with_hotkeys_zoom(false)
         .with_incognito(private)
         .with_theme(theme)
+        .with_background_color(menu_bg)
         .with_focused(true)
         .build_as_child(&self.windows[&wid].window);
         match popup {
             Ok(p) => {
+                use wry::WebViewExtWindows;
+                let sf = self.windows[&wid].window.scale_factor();
+                crate::frame::round_corners(
+                    p.hwnd(),
+                    (MENU_W * sf).round() as i32,
+                    (MENU_H * sf).round() as i32,
+                    (10.0 * sf).round() as i32,
+                );
                 let _ = p.focus();
                 if let Some(w) = self.windows.get_mut(&wid) {
                     w.popup = Some(p);
@@ -578,6 +609,8 @@ impl App {
         if let Some(w) = self.windows.get(&wid) {
             w.layout();
         }
+        // Caption-button bounds and the maximized state change with the size.
+        self.push_state(wid);
     }
 
     pub fn on_focused(&mut self, wid: WindowId) {
@@ -599,10 +632,16 @@ impl App {
         let private = w.private;
         let rect = w.content_rect();
         let theme = self.wry_theme();
-        let background = if self.is_dark(wid) {
-            (32, 33, 36, 255)
-        } else {
+        // Web pages without a background of their own get a white canvas, as in every
+        // browser; internal pages start in the theme's color (no white flash).
+        let background = if !url_util::is_internal(url) {
             (255, 255, 255, 255)
+        } else if w.private {
+            (14, 30, 34, 255)
+        } else if self.is_dark(wid) {
+            (22, 25, 27, 255)
+        } else {
+            (238, 234, 229, 255)
         };
         let p_ipc = self.proxy.clone();
         let p_load = self.proxy.clone();
@@ -895,6 +934,23 @@ impl App {
         }
     }
 
+    /// Tabs in the sidebar (true) or on the shelf, for every window.
+    fn set_vertical_tabs(&mut self, on: bool) {
+        self.profile.settings.vertical_tabs = on;
+        self.profile.save_settings();
+        if let Some(p) = self.private_profile.as_mut() {
+            p.settings.vertical_tabs = on;
+        }
+        let wids: Vec<_> = self.windows.keys().copied().collect();
+        for wid in wids {
+            if let Some(w) = self.windows.get_mut(&wid) {
+                w.vertical_tabs = on;
+                w.layout();
+            }
+            self.push_state(wid);
+        }
+    }
+
     /// Drop a parked webview once none of its downloads are running.
     fn release_parked(&mut self, tab: TabId) {
         if !self.download_ops.values().any(|o| o.tab == tab) {
@@ -1176,6 +1232,14 @@ impl App {
                 "count": w.find.count,
                 "index": w.find.index,
             },
+            "frame": {
+                "caption": w.caption_rect(),
+                "mica": w.mica,
+                "maximized": w.window.is_maximized(),
+                "topInset": w.top_inset(),
+                "fullscreen": w.fullscreen,
+            },
+            "verticalTabs": w.vertical_tabs,
             "downloadsVisible": profile.downloads_seen || profile.downloads.active_count() > 0,
             "downloadsActive": profile.downloads.active_count(),
         });
@@ -1213,10 +1277,14 @@ impl App {
         let Some(w) = self.windows.get(&wid) else {
             return false;
         };
-        match self.profile(w.private).settings.theme {
+        self.dark_for(w.private, &w.window)
+    }
+
+    fn dark_for(&self, private: bool, window: &tao::window::Window) -> bool {
+        match self.profile(private).settings.theme {
             Theme::Dark => true,
             Theme::Light => false,
-            Theme::System => w.window.theme() == tao::window::Theme::Dark,
+            Theme::System => window.theme() == tao::window::Theme::Dark,
         }
     }
 
@@ -1244,7 +1312,9 @@ impl App {
         let theme = self.wry_theme();
         let wids: Vec<_> = self.windows.keys().copied().collect();
         for wid in wids {
+            let dark = self.is_dark(wid);
             let w = &self.windows[&wid];
+            crate::frame::set_dark(w.hwnd(), dark || w.private);
             let _ = w.chrome.set_theme(theme);
             let tabs: Vec<TabId> = w.tabs.iter().map(|t| t.id).collect();
             for t in w.tabs.iter() {
@@ -1277,6 +1347,7 @@ impl App {
             "themeSetting": s.theme.id(),
             "showBookmarksBar": s.show_bookmarks_bar,
             "restoreSession": s.restore_session,
+            "verticalTabs": s.vertical_tabs,
             "downloadDir": self.download_dir.borrow().display().to_string(),
         })
     }
@@ -1297,6 +1368,10 @@ impl App {
                 }
             }
             "restoreSession" => self.profile_mut(private).settings.restore_session = as_bool,
+            "verticalTabs" => {
+                self.set_vertical_tabs(as_bool);
+                return; // saves itself
+            }
             "downloadDir" => {
                 let dir = as_str.trim();
                 let dir = if dir.is_empty() {
@@ -1543,6 +1618,7 @@ impl App {
                     "fullscreen": w.fullscreen,
                     "title": w.window.title(),
                     "chromeHeight": w.chrome_height(),
+                    "menuOpen": w.popup.is_some(),
                     "find": {"open": w.find.open, "query": w.find.query, "count": w.find.count, "index": w.find.index},
                     "active": w.tabs.active_index(),
                     "tabs": w.tabs.iter().map(|t| json!({
@@ -1656,6 +1732,51 @@ impl App {
                 screen_x,
                 screen_y,
             } => self.detach_tab(target, wid, id, screen_x, screen_y),
+            Msg::WindowDrag => {
+                self.close_menu(wid);
+                if let Some(w) = self.windows.get(&wid) {
+                    let _ = w.window.drag_window();
+                }
+            }
+            Msg::WindowMinimize => {
+                if let Some(w) = self.windows.get(&wid) {
+                    w.window.set_minimized(true);
+                }
+            }
+            Msg::WindowClose => {
+                if let Some(w) = self.windows.get(&wid) {
+                    crate::frame::post_close(w.hwnd());
+                }
+            }
+            Msg::WindowToggleMaximize => {
+                if let Some(w) = self.windows.get(&wid) {
+                    w.window.set_maximized(!w.window.is_maximized());
+                }
+            }
+            Msg::WindowResize { dir } => {
+                use tao::window::ResizeDirection as D;
+                let d = match dir.as_str() {
+                    "n" => Some(D::North),
+                    "nw" => Some(D::NorthWest),
+                    "ne" => Some(D::NorthEast),
+                    _ => None,
+                };
+                if let (Some(d), Some(w)) = (d, self.windows.get(&wid))
+                    && !w.window.is_maximized()
+                {
+                    let _ = w.window.drag_resize_window(d);
+                }
+            }
+            Msg::WindowSystemMenu { screen_x, screen_y } => {
+                if let Some(w) = self.windows.get(&wid) {
+                    let s = w.window.scale_factor();
+                    crate::frame::show_system_menu(
+                        w.hwnd(),
+                        (screen_x * s) as i32,
+                        (screen_y * s) as i32,
+                    );
+                }
+            }
             Msg::MoveTab { id, index } => {
                 if let Some(w) = self.windows.get_mut(&wid)
                     && let Some(from) = w.tab_index(id)
@@ -1958,6 +2079,10 @@ impl App {
             "toggleBookmarksBar" => {
                 let show = !self.profile.settings.show_bookmarks_bar;
                 self.set_bookmarks_bar(show);
+            }
+            "toggleVerticalTabs" => {
+                let on = !self.profile.settings.vertical_tabs;
+                self.set_vertical_tabs(on);
             }
             "devtools" => {
                 if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {

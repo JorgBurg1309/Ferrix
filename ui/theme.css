@@ -1,0 +1,114 @@
+/* Ferrix design tokens and base components (DESIGN.md). Shared by the window UI, the
+   menu popup and every ferrix:// page. Theme classes go on <html>: .dark / .private,
+   or nothing for light; pages without a class follow prefers-color-scheme. */
+:root {
+  --bg: #EEEAE5; --surface: #FFFFFF; --surface-2: #F5F2EE; --surface-3: #E9E4DE;
+  --border: #DDD6CE; --border-strong: #C9C0B6;
+  --text: #1E1A17; --text-muted: #5F5750;
+  --accent: #B24E22; --accent-hover: #9C421B; --accent-soft: #F7E4D8; --on-accent: #FFFFFF;
+  --secondary: #1A7F86; --secondary-soft: #DCEFEF;
+  --danger: #B3261E; --warning: #8A5A00;
+  --hover: rgba(30, 26, 23, 0.06); --press: rgba(30, 26, 23, 0.11);
+  --focus: #B24E22;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 4px 16px rgba(0, 0, 0, 0.08);
+  --shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.08), 0 12px 32px rgba(0, 0, 0, 0.14);
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --r-pill: 999px; --r-btn: 8px; --r-menu: 10px; --r-card: 12px; --r-tile: 16px;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  color-scheme: light;
+}
+:root.dark {
+  --bg: #16191B; --surface: #1F2326; --surface-2: #272C30; --surface-3: #30363B;
+  --border: #363D42; --border-strong: #4A5258;
+  --text: #ECE7E1; --text-muted: #A39C95;
+  --accent: #E8915F; --accent-hover: #F0A57A; --accent-soft: #3A2A21; --on-accent: #1A1310;
+  --secondary: #5CC1C1; --secondary-soft: #1D3436;
+  --danger: #F2B8B5; --warning: #E8C26A;
+  --hover: rgba(236, 231, 225, 0.07); --press: rgba(236, 231, 225, 0.12);
+  --focus: #E8915F;
+  --shadow: 0 0 0 1px #363D42, 0 4px 16px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 0 0 1px #363D42, 0 12px 32px rgba(0, 0, 0, 0.45);
+  color-scheme: dark;
+}
+:root.private {
+  --bg: #0E1E22; --surface: #15292E; --surface-2: #1B3238; --surface-3: #233D44;
+  --border: #2A464D; --border-strong: #3B5A62;
+  --text: #E6EFEF; --text-muted: #9FB6B8;
+  --accent: #5CC1C1; --accent-hover: #7AD3D2; --accent-soft: #173C40; --on-accent: #08191C;
+  --secondary: #E8915F; --secondary-soft: #3A2A21;
+  --danger: #F2B8B5; --warning: #E8C26A;
+  --hover: rgba(230, 239, 239, 0.07); --press: rgba(230, 239, 239, 0.12);
+  --focus: #5CC1C1;
+  --shadow: 0 0 0 1px #2A464D, 0 4px 16px rgba(0, 0, 0, 0.35);
+  --shadow-lg: 0 0 0 1px #2A464D, 0 12px 32px rgba(0, 0, 0, 0.5);
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not(.private):not(.dark) {
+    --bg: #16191B; --surface: #1F2326; --surface-2: #272C30; --surface-3: #30363B;
+    --border: #363D42; --border-strong: #4A5258;
+    --text: #ECE7E1; --text-muted: #A39C95;
+    --accent: #E8915F; --accent-hover: #F0A57A; --accent-soft: #3A2A21; --on-accent: #1A1310;
+    --secondary: #5CC1C1; --secondary-soft: #1D3436;
+    --danger: #F2B8B5; --warning: #E8C26A;
+    --hover: rgba(236, 231, 225, 0.07); --press: rgba(236, 231, 225, 0.12);
+    --focus: #E8915F;
+    --shadow: 0 0 0 1px #363D42, 0 4px 16px rgba(0, 0, 0, 0.3);
+    --shadow-lg: 0 0 0 1px #363D42, 0 12px 32px rgba(0, 0, 0, 0.45);
+    color-scheme: dark;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { font: 13px/1.4 var(--font); color: var(--text); }
+button, input, select, textarea { font: inherit; color: inherit; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.fx-icon { flex: none; display: block; }
+
+/* Icon button: rounded square, 32px. */
+.ibtn { width: 32px; height: 32px; border: none; background: transparent; border-radius: var(--r-btn);
+  display: inline-flex; align-items: center; justify-content: center; color: var(--text); flex: none;
+  position: relative; transition: background-color 120ms ease-out, color 120ms ease-out; cursor: default; }
+.ibtn:hover:not(:disabled) { background: var(--hover); }
+.ibtn:active:not(:disabled) { background: var(--press); }
+.ibtn:disabled { color: var(--text-muted); opacity: 0.45; }
+
+/* Text buttons. */
+.btn { height: 32px; padding: 0 16px; border-radius: var(--r-pill); border: 1px solid var(--border);
+  background: var(--surface); color: var(--text); display: inline-flex; align-items: center; gap: 8px;
+  font-weight: 600; cursor: pointer; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
+.btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn.danger { color: var(--danger); }
+.btn.quiet { border-color: transparent; background: transparent; }
+.btn.quiet:hover { background: var(--hover); }
+
+/* Inputs. */
+.input, input[type=text], input[type=url], input[type=search], select {
+  height: 34px; padding: 0 12px; border-radius: var(--r-menu); border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text); transition: border-color 120ms ease-out, background-color 120ms ease-out; }
+.input:focus, input[type=text]:focus, input[type=url]:focus, input[type=search]:focus, select:focus {
+  border-color: var(--accent); background: var(--surface); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+
+/* Toggle switch: <label class="switch"><input type="checkbox"><span></span></label> */
+.switch { position: relative; display: inline-block; width: 38px; height: 22px; flex: none; }
+.switch input { opacity: 0; width: 100%; height: 100%; margin: 0; position: absolute; cursor: pointer; z-index: 1; }
+.switch span { position: absolute; inset: 0; border-radius: var(--r-pill); background: var(--surface-3);
+  border: 1px solid var(--border-strong); transition: background-color 150ms var(--ease); }
+.switch span::after { content: ""; position: absolute; width: 14px; height: 14px; top: 3px; left: 3px; border-radius: 50%;
+  background: var(--text-muted); transition: transform 150ms var(--ease), background-color 150ms; }
+.switch input:checked + span { background: var(--accent); border-color: var(--accent); }
+.switch input:checked + span::after { transform: translateX(16px); background: var(--on-accent); }
+.switch input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+.spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--accent-soft);
+  border-top-color: var(--accent); animation: fx-spin 0.7s linear infinite; flex: none; }
+@keyframes fx-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; }
+  .spinner { animation: fx-spin 1.6s linear infinite !important; animation-iteration-count: infinite !important; animation-duration: 1.6s !important; }
+}

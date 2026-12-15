@@ -1,45 +1,49 @@
-:root { --bg: #ffffff; --panel: #ffffff; --text: #202124; --muted: #5f6368; --border: #dadce0; --accent: #1a73e8;
-  --hover: #f1f3f4; --danger: #d93025; --input: #f1f3f4; color-scheme: light; }
-/* Dark: explicit class from the browser, or the WebView's preferred color scheme
-   (which the browser sets from the theme setting) unless the browser says light. */
-html.dark { --bg: #202124; --panel: #292a2d; --text: #e8eaed; --muted: #9aa0a6; --border: #3c4043; --accent: #8ab4f8;
-  --hover: #35363a; --danger: #f28b82; --input: #35363a; color-scheme: dark; }
-@media (prefers-color-scheme: dark) {
-  html:not(.light) { --bg: #202124; --panel: #292a2d; --text: #e8eaed; --muted: #9aa0a6; --border: #3c4043; --accent: #8ab4f8;
-    --hover: #35363a; --danger: #f28b82; --input: #35363a; color-scheme: dark; }
-}
-html.private { --bg: #1d1d1f; --panel: #28282b; --text: #e8eaed; --muted: #b0b3b8; --border: #3c3c40; --accent: #c58af9;
-  --hover: #3c3c40; --danger: #f28b82; --input: #3c3c40; color-scheme: dark; }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--text); font: 14px "Segoe UI", system-ui, sans-serif; }
-a { color: var(--accent); }
-header.top { display: flex; align-items: center; gap: 16px; padding: 12px 24px; border-bottom: 1px solid var(--border);
-  position: sticky; top: 0; background: var(--bg); z-index: 5; }
-header.top h1 { font-size: 20px; font-weight: 400; margin: 0; min-width: 160px; }
-.search { flex: 0 1 560px; display: flex; align-items: center; gap: 8px; background: var(--input); border-radius: 20px; padding: 0 14px; height: 40px; }
-.search input { flex: 1; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 15px; }
-.search svg { width: 18px; height: 18px; stroke: var(--muted); fill: none; stroke-width: 2; }
-main { max-width: 860px; margin: 20px auto; padding: 0 24px 40px; }
-.card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; margin-bottom: 16px; }
-.card h2 { font-size: 14px; font-weight: 600; margin: 0; padding: 14px 16px 6px; color: var(--muted); }
-.row { display: flex; align-items: center; gap: 12px; padding: 8px 16px; min-height: 44px; }
+/* Layout and components of the ferrix:// pages, on top of theme.css (DESIGN.md). */
+:root { --panel: var(--surface); --muted: var(--text-muted); --input: var(--surface-2); }
+body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
+a { color: var(--secondary); }
+h1, h2, h3 { font-family: var(--font-display); }
+
+/* Page header: Ferrix mark, title, search pill. */
+header.top { display: flex; align-items: center; gap: 20px; padding: 14px 32px; position: sticky; top: 0; z-index: 5;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); }
+header.top .mark { width: 26px; height: 26px; flex: none; }
+header.top h1 { font-size: 20px; font-weight: 600; margin: 0; min-width: 150px; letter-spacing: -0.01em; }
+.search { flex: 0 1 560px; display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--r-pill); padding: 0 16px; height: 40px; transition: border-color 120ms, box-shadow 120ms; }
+.search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.search input { flex: 1; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 15px;
+  height: 100%; padding: 0; box-shadow: none !important; }
+.search .fx-icon { color: var(--text-muted); }
+
+main { max-width: 880px; margin: 24px auto; padding: 0 32px 48px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); overflow: hidden; margin-bottom: 16px; }
+.card h2 { font-size: 13px; font-weight: 600; margin: 0; padding: 16px 18px 6px; color: var(--text-muted); letter-spacing: 0.02em; }
+.row { display: flex; align-items: center; gap: 12px; padding: 8px 18px; min-height: 46px; transition: background-color 120ms; }
 .row:hover { background: var(--hover); }
 .row img.fav, .row .fav { width: 16px; height: 16px; flex: none; }
 .row .main { flex: 1; min-width: 0; }
 .row .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .title a { color: var(--text); text-decoration: none; }
 .row .title a:hover { text-decoration: underline; }
-.row .sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .time { color: var(--muted); font-size: 12px; flex: none; width: 70px; }
-button.btn { font: inherit; border: 1px solid var(--border); background: var(--panel); color: var(--accent); border-radius: 18px;
-  padding: 6px 16px; cursor: pointer; }
-button.btn:hover { background: var(--hover); }
-button.btn.primary { background: var(--accent); color: var(--bg); border-color: var(--accent); }
-button.btn.danger { color: var(--danger); }
-button.icon { border: none; background: transparent; color: var(--muted); width: 32px; height: 32px; border-radius: 50%; cursor: pointer;
-  display: flex; align-items: center; justify-content: center; flex: none; font-size: 16px; }
-button.icon:hover { background: var(--border); color: var(--text); }
-.empty { color: var(--muted); text-align: center; padding: 48px 16px; }
-input[type=text], input[type=url], select { font: inherit; color: var(--text); background: var(--input); border: 1px solid var(--border);
-  border-radius: 6px; padding: 7px 10px; }
-.muted { color: var(--muted); }
+.row .sub { color: var(--text-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .time { color: var(--text-muted); font-size: 12px; flex: none; width: 70px; font-variant-numeric: tabular-nums; }
+
+/* Legacy button classes used by the pages map onto the shared components. */
+button.btn { cursor: pointer; }
+button.icon { border: none; background: transparent; color: var(--text-muted); width: 32px; height: 32px; border-radius: var(--r-btn);
+  cursor: pointer; display: flex; align-items: center; justify-content: center; flex: none; transition: background-color 120ms, color 120ms; }
+button.icon:hover { background: var(--press); color: var(--text); }
+.empty { color: var(--text-muted); text-align: center; padding: 56px 16px; }
+.empty .fx-icon { margin: 0 auto 12px; color: var(--border-strong); }
+input[type=text], input[type=url], select { min-width: 0; }
+input[type=radio], input[type=checkbox]:not(.toggle) { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
+.muted { color: var(--text-muted); }
+
+/* Toggle (checkbox styled as a switch). */
+.toggle { width: 38px; height: 22px; appearance: none; -webkit-appearance: none; background: var(--surface-3); border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill); position: relative; cursor: pointer; flex: none; margin: 0; transition: background-color 150ms var(--ease); }
+.toggle::after { content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%; background: var(--text-muted); top: 3px; left: 3px;
+  transition: transform 150ms var(--ease), background-color 150ms; }
+.toggle:checked { background: var(--accent); border-color: var(--accent); }
+.toggle:checked::after { transform: translateX(16px); background: var(--on-accent); }

@@ -5,6 +5,9 @@
 use std::borrow::Cow;
 use wry::http::{Request, Response, StatusCode, header};
 
+pub const THEME_CSS: &str = include_str!("../ui/theme.css");
+pub const ICONS_JS: &str = include_str!("../ui/icons.js");
+pub const LOGO_SVG: &str = include_str!("../assets/logo/ferrix.svg");
 const COMMON_CSS: &str = include_str!("../ui/pages/common.css");
 const COMMON_JS: &str = include_str!("../ui/pages/common.js");
 const NEWTAB: &str = include_str!("../ui/pages/newtab.html");
@@ -19,6 +22,9 @@ pub fn asset(page: &str, path: &str) -> Option<(&'static str, &'static str)> {
     match path {
         "/_rb/common.css" => return Some(("text/css", COMMON_CSS)),
         "/_rb/common.js" => return Some(("text/javascript", COMMON_JS)),
+        "/_rb/theme.css" => return Some(("text/css", THEME_CSS)),
+        "/_rb/icons.js" => return Some(("text/javascript", ICONS_JS)),
+        "/_rb/logo.svg" => return Some(("image/svg+xml", LOGO_SVG)),
         _ => {}
     }
     if path != "/" && !path.is_empty() && path != "/index.html" {
@@ -34,6 +40,14 @@ pub fn asset(page: &str, path: &str) -> Option<(&'static str, &'static str)> {
         _ => return None,
     };
     Some(("text/html", html))
+}
+
+/// Inline the shared theme, icon set and logo into a UI document loaded with
+/// `with_html` (the window UI and the menu popup have no URL to fetch them from).
+pub fn compose(html: &str) -> String {
+    html.replace("/*@THEME@*/", THEME_CSS)
+        .replace("//@ICONS@", ICONS_JS)
+        .replace("<!--@LOGO@-->", LOGO_SVG)
 }
 
 /// Custom protocol handler for `rb` (`http://ferrix.<page>/<path>` on Windows).

@@ -1,30 +1,44 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>New Tab</title>
-<link rel="stylesheet" href="/_rb/common.css"><script src="/_rb/common.js"></script>
+<link rel="stylesheet" href="/_rb/theme.css"><link rel="stylesheet" href="/_rb/common.css">
+<script src="/_rb/icons.js"></script><script src="/_rb/common.js"></script>
 <style>
-  body { display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
-  .logo { margin-top: 18vh; font-size: 44px; font-weight: 300; letter-spacing: -1px; margin-bottom: 28px; }
-  .logo b { font-weight: 600; color: var(--accent); }
-  .search { flex: none; width: 560px; max-width: 90vw; height: 46px; border-radius: 23px; box-shadow: 0 1px 6px rgba(32,33,36,.18); background: var(--panel); }
-  html.dark .search, html.private .search { box-shadow: none; background: var(--input); }
-  .tiles { display: grid; grid-template-columns: repeat(5, 112px); gap: 8px; margin-top: 36px; }
-  .tile { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 14px 6px; border-radius: 8px; text-decoration: none; color: var(--text); }
-  .tile:hover { background: var(--hover); }
-  .tile .circle { width: 48px; height: 48px; border-radius: 50%; background: var(--input); display: flex; align-items: center; justify-content: center; }
-  .tile .circle img, .tile .circle svg { width: 24px; height: 24px; }
-  .tile span { font-size: 12px; max-width: 100px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .private-note { max-width: 560px; margin-top: 36px; color: var(--muted); line-height: 1.5; display: none; }
+  body { display: flex; flex-direction: column; align-items: center; min-height: 100vh;
+    background:
+      radial-gradient(1200px 520px at 50% -180px, color-mix(in srgb, var(--accent) 14%, transparent), transparent 70%),
+      radial-gradient(900px 420px at 50% 115%, color-mix(in srgb, var(--secondary) 12%, transparent), transparent 70%),
+      var(--bg); }
+  .brand { margin-top: 16vh; display: flex; align-items: center; gap: 14px; margin-bottom: 30px; }
+  .brand img { width: 56px; height: 56px; }
+  .brand .word { font: 600 40px/1 var(--font-display); letter-spacing: -0.02em; }
+  .search { flex: none; width: 600px; max-width: 90vw; height: 50px; padding: 0 20px; box-shadow: var(--shadow); }
+  .search input { font-size: 16px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 132px); gap: 12px; margin-top: 40px; }
+  @media (max-width: 640px) { .tiles { grid-template-columns: repeat(2, 132px); } }
+  .tile { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px 8px 12px; border-radius: var(--r-tile);
+    text-decoration: none; color: var(--text); background: color-mix(in srgb, var(--surface) 70%, transparent);
+    border: 1px solid transparent; transition: background-color 120ms, border-color 120ms, transform 120ms var(--ease); }
+  .tile:hover { background: var(--surface); border-color: var(--border); transform: translateY(-1px); }
+  .tile .chip { width: 44px; height: 44px; border-radius: 12px; background: var(--surface-2); display: flex; align-items: center; justify-content: center; }
+  .tile .chip img, .tile .chip svg { width: 22px; height: 22px; }
+  .tile span { font-size: 12px; max-width: 112px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .hint { margin-top: 40px; color: var(--text-muted); font-size: 12px; }
+  .private-note { max-width: 600px; margin-top: 36px; color: var(--text-muted); line-height: 1.55; display: none; background: var(--surface);
+    border: 1px solid var(--border); border-radius: var(--r-card); padding: 16px 20px; }
+  .private-note b { color: var(--text); }
   html.private .private-note { display: block; }
+  html.private .hint { display: none; }
 </style></head>
 <body>
-  <div class="logo">Rust <b>Browser</b></div>
-  <form class="search" id="f">
-    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
-    <input id="q" autocomplete="off" placeholder="Search the web or type a URL">
+  <div class="brand"><img src="/_rb/logo.svg" alt=""><span class="word">Ferrix</span></div>
+  <form class="search" id="f" role="search">
+    <i data-icon="search"></i>
+    <input id="q" autocomplete="off" aria-label="Search or type a web address" placeholder="Search the web or type a web address">
   </form>
-  <div class="tiles" id="tiles"></div>
+  <div class="tiles" id="tiles" aria-label="Most visited"></div>
+  <div class="hint" id="hint"></div>
   <div class="private-note"><b>You're browsing privately.</b> Pages you view in this window won't appear in your
-    history, and cookies, cache and downloads list are discarded when you close all private windows. Nothing is written to disk.</div>
+    history, and cookies, cache and the downloads list are discarded when you close all private windows. Nothing is written to disk.</div>
 <script>
   document.getElementById("f").addEventListener("submit", (e) => {
     e.preventDefault();
@@ -32,10 +46,12 @@
     if (v) rb.send({ cmd: "navigate", input: v });
   });
   rb.on("newtab", (m) => {
-    if (m.engineName) document.getElementById("q").placeholder = "Search " + m.engineName + " or type a URL";
-    document.getElementById("tiles").innerHTML = (m.tiles || []).map((t) =>
-      '<a class="tile" href="' + rb.esc(t.url) + '" title="' + rb.esc(t.title + "\n" + t.url) + '"><div class="circle">' +
+    if (m.engineName) document.getElementById("q").placeholder = "Search " + m.engineName + " or type a web address";
+    const tiles = m.tiles || [];
+    document.getElementById("tiles").innerHTML = tiles.slice(0, 8).map((t) =>
+      '<a class="tile" href="' + rb.esc(t.url) + '" title="' + rb.esc(t.title + "\n" + t.url) + '"><div class="chip">' +
       rb.favicon(t.favicon) + '</div><span>' + rb.esc(t.title || t.url) + '</span></a>').join("");
+    document.getElementById("hint").textContent = tiles.length ? "" : "Sites you visit often will appear here.";
   });
   rb.send({ cmd: "newtab.data" });
 </script>

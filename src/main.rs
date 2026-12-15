@@ -5,6 +5,7 @@ mod app;
 mod automation;
 mod bookmarks;
 mod download_hook;
+mod frame;
 mod downloads;
 mod history;
 mod internal_pages;

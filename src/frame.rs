@@ -1,0 +1,293 @@
+//! Custom window frame.
+//!
+//! The standard title bar is removed (the browser UI draws the command bar in its place)
+//! while keeping the normal window style, so Windows still provides resize borders,
+//! the rounded corners and shadow, Aero snap and the **caption buttons**: minimize /
+//! maximize / close are drawn by DWM in the area extended into the client area and are
+//! hit-tested with `DwmDefWindowProc`, which makes the Windows 11 snap-layouts flyout
+//! on the maximize button work. The browser-UI webview is clipped (window region) so it
+//! never covers those buttons.
+//!
+//! The backdrop is Mica on Windows 11 (`DWMWA_SYSTEMBACKDROP_TYPE`); on older systems the
+//! attribute is rejected and the UI paints a solid background instead.
+
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Dwm::{
+    DWMSBT_MAINWINDOW, DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DwmDefWindowProc, DwmExtendFrameIntoClientArea,
+    DwmGetWindowAttribute, DwmSetWindowAttribute,
+};
+use windows::Win32::Graphics::Gdi::{
+    ClientToScreen, CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_DIFF, ScreenToClient,
+    SetWindowRgn,
+};
+use windows::Win32::UI::Controls::MARGINS;
+use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
+use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GWL_STYLE, GetSystemMenu, GetWindowLongW, GetWindowRect, HTCAPTION, HTCLIENT, HTTOP,
+    HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, IsZoomed, NCCALCSIZE_PARAMS, PostMessageW,
+    SM_CXPADDEDBORDER, SM_CYFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowPos, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_ACTIVATE, WM_CLOSE, WM_SIZE,
+    WM_NCCALCSIZE, WM_NCHITTEST, WM_SYSCOMMAND, WS_CAPTION,
+};
+use windows::core::BOOL;
+
+const SUBCLASS_ID: usize = 0xFE_77_1C;
+
+/// Install the custom frame on a top-level window. Returns whether Mica is active.
+pub fn install(hwnd: HWND, dark: bool) -> bool {
+    unsafe {
+        let _ = SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, 0);
+        extend_frame(hwnd);
+        set_dark(hwnd, dark);
+        let backdrop = DWMSBT_MAINWINDOW;
+        // RB_NO_MICA=1 forces the solid fallback (Windows 10 look; also used for
+        // screenshots, since PrintWindow cannot capture the Mica backdrop).
+        let mica = std::env::var_os("RB_NO_MICA").is_none()
+            && DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            &backdrop as *const _ as *const _,
+            std::mem::size_of_val(&backdrop) as u32,
+        )
+        .is_ok();
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        mica
+    }
+}
+
+/// Dark caption buttons / frame (follows the browser theme).
+pub fn set_dark(hwnd: HWND, dark: bool) {
+    let v = BOOL::from(dark);
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            &v as *const _ as *const _,
+            std::mem::size_of::<BOOL>() as u32,
+        );
+    }
+}
+
+fn extend_frame(hwnd: HWND) {
+    let m = MARGINS {
+        cxLeftWidth: -1,
+        cxRightWidth: -1,
+        cyTopHeight: -1,
+        cyBottomHeight: -1,
+    };
+    unsafe {
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &m);
+    }
+}
+
+fn has_caption(hwnd: HWND) -> bool {
+    unsafe { (GetWindowLongW(hwnd, GWL_STYLE) as u32) & WS_CAPTION.0 == WS_CAPTION.0 }
+}
+
+/// Height of the (invisible) top resize border in physical pixels.
+pub fn resize_border(hwnd: HWND) -> i32 {
+    unsafe {
+        let dpi = GetDpiForWindow(hwnd);
+        GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi)
+    }
+}
+
+/// The caption-button area (minimize/maximize/close) in client coordinates, physical px.
+pub fn caption_buttons(hwnd: HWND) -> Option<RECT> {
+    unsafe {
+        let mut r = RECT::default();
+        DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_CAPTION_BUTTON_BOUNDS,
+            &mut r as *mut _ as *mut _,
+            std::mem::size_of::<RECT>() as u32,
+        )
+        .ok()?;
+        let mut wr = RECT::default();
+        GetWindowRect(hwnd, &mut wr).ok()?;
+        let mut origin = POINT::default();
+        if !ClientToScreen(hwnd, &mut origin).as_bool() {
+            return None;
+        }
+        let (dx, mut dy) = (origin.x - wr.left, origin.y - wr.top);
+        // When maximized DWM draws the buttons below the part of the window that hangs
+        // over the monitor edge, but still reports them at the top.
+        if IsZoomed(hwnd).as_bool() {
+            dy -= resize_border(hwnd);
+        }
+        let c = RECT {
+            left: r.left - dx,
+            top: r.top - dy,
+            right: r.right - dx,
+            bottom: r.bottom - dy,
+        };
+        (c.right > c.left && c.bottom > c.top).then_some(c)
+    }
+}
+
+/// Clip a child window (the browser-UI webview at client 0,0, `w`×`h` physical px) so
+/// it does not cover the caption buttons, and keep it below the page webviews.
+pub fn clip_child(child: HWND, w: i32, h: i32, hole: Option<RECT>) {
+    unsafe {
+        let rgn = CreateRectRgn(0, 0, w.max(1), h.max(1));
+        if let Some(r) = hole {
+            let cut = CreateRectRgn(r.left.max(0), r.top.max(0), r.right, r.bottom);
+            CombineRgn(Some(rgn), Some(rgn), Some(cut), RGN_DIFF);
+            let _ = DeleteObject(cut.into());
+        }
+        // The system owns the region after this call.
+        SetWindowRgn(child, Some(rgn), true);
+        let _ = SetWindowPos(
+            child,
+            Some(HWND_BOTTOM),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+}
+
+/// Round the corners of a child window (popup menus) with a window region.
+/// `w`, `h`, `radius` in physical px.
+pub fn round_corners(child: HWND, w: i32, h: i32, radius: i32) {
+    unsafe {
+        let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
+        SetWindowRgn(child, Some(rgn), true);
+    }
+}
+
+/// Show the window's system menu (restore/move/size/minimize/maximize/close) at a
+/// screen position, as a right-click on a normal title bar does.
+pub fn show_system_menu(hwnd: HWND, x: i32, y: i32) {
+    unsafe {
+        let menu = GetSystemMenu(hwnd, false);
+        if menu.is_invalid() {
+            return;
+        }
+        let cmd = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_RIGHTBUTTON,
+            x,
+            y,
+            None,
+            hwnd,
+            None,
+        );
+        if cmd.0 != 0 {
+            let _ = PostMessageW(
+                Some(hwnd),
+                WM_SYSCOMMAND,
+                WPARAM(cmd.0 as usize),
+                LPARAM(0),
+            );
+        }
+    }
+}
+
+/// Ask the window to close, exactly like its close button.
+pub fn post_close(hwnd: HWND) {
+    unsafe {
+        let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+    }
+}
+
+/// Hit-test result for a client point not covered by any child window (only the
+/// caption-button strip is uncovered): top resize edge, else title-bar drag area.
+pub fn uncovered_hit(y: i32, x: i32, width: i32, border: i32, maximized: bool) -> u32 {
+    if !maximized && y < border {
+        if x < border {
+            HTTOPLEFT
+        } else if x >= width - border {
+            HTTOPRIGHT
+        } else {
+            HTTOP
+        }
+    } else {
+        HTCAPTION
+    }
+}
+
+unsafe extern "system" fn subclass_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    _id: usize,
+    _data: usize,
+) -> LRESULT {
+    unsafe {
+        match msg {
+            WM_NCCALCSIZE if wparam.0 != 0 && has_caption(hwnd) => {
+                let params = &mut *(lparam.0 as *mut NCCALCSIZE_PARAMS);
+                let top = params.rgrc[0].top;
+                // Standard frame on the left, right and bottom (resize borders)...
+                let r = DefSubclassProc(hwnd, msg, wparam, lparam);
+                if r.0 != 0 {
+                    return r;
+                }
+                // ...but no title bar. A maximized window hangs over the monitor edge by
+                // the border size; the client area keeps covering that strip (DWM places
+                // the caption buttons relative to it) and the UI pads its top instead
+                // (see `top_inset`).
+                params.rgrc[0].top = top;
+                LRESULT(0)
+            }
+            WM_NCHITTEST if has_caption(hwnd) => {
+                let mut lr = LRESULT(0);
+                if DwmDefWindowProc(hwnd, msg, wparam, lparam, &mut lr).as_bool() {
+                    return lr;
+                }
+                let r = DefSubclassProc(hwnd, msg, wparam, lparam);
+                if r.0 as u32 != HTCLIENT {
+                    return r;
+                }
+                let mut pt = POINT {
+                    x: (lparam.0 & 0xFFFF) as i16 as i32,
+                    y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+                };
+                let _ = ScreenToClient(hwnd, &mut pt);
+                let mut wr = RECT::default();
+                let _ = GetWindowRect(hwnd, &mut wr);
+                LRESULT(uncovered_hit(
+                    pt.y,
+                    pt.x,
+                    wr.right - wr.left,
+                    resize_border(hwnd),
+                    IsZoomed(hwnd).as_bool(),
+                ) as isize)
+            }
+            WM_ACTIVATE | WM_SIZE => {
+                extend_frame(hwnd);
+                DefSubclassProc(hwnd, msg, wparam, lparam)
+            }
+            _ => DefSubclassProc(hwnd, msg, wparam, lparam),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hit_test_of_uncovered_area() {
+        // top edge resizes unless maximized; corners resize diagonally
+        assert_eq!(uncovered_hit(2, 500, 1000, 8, false), HTTOP);
+        assert_eq!(uncovered_hit(2, 995, 1000, 8, false), HTTOPRIGHT);
+        assert_eq!(uncovered_hit(2, 3, 1000, 8, false), HTTOPLEFT);
+        assert_eq!(uncovered_hit(2, 500, 1000, 8, true), HTCAPTION);
+        assert_eq!(uncovered_hit(20, 500, 1000, 8, false), HTCAPTION);
+    }
+}

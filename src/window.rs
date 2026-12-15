@@ -10,10 +10,14 @@ use wry::{Rect, WebView};
 
 pub type TabId = u64;
 
-pub const TABSTRIP_H: f64 = 36.0;
-pub const TOOLBAR_H: f64 = 40.0;
-pub const BOOKMARKS_BAR_H: f64 = 30.0;
-pub const FINDBAR_H: f64 = 38.0;
+/// Command bar (title bar with navigation and the address bar).
+pub const COMMAND_H: f64 = 46.0;
+/// Tab shelf below the command bar (horizontal tabs).
+pub const SHELF_H: f64 = 38.0;
+/// Width of the tab sidebar (vertical tabs).
+pub const SIDEBAR_W: f64 = 248.0;
+pub const BOOKMARKS_BAR_H: f64 = 32.0;
+pub const FINDBAR_H: f64 = 44.0;
 
 pub const ZOOM_LEVELS: &[f64] = &[
     0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0,
@@ -105,6 +109,10 @@ pub struct BrowserWindow {
     pub popup: Option<WebView>,
     /// When the popup last closed (to make the ⋮ button toggle).
     pub popup_closed_at: Option<std::time::Instant>,
+    /// Tabs in a left sidebar instead of the shelf.
+    pub vertical_tabs: bool,
+    /// The Mica backdrop is active (the UI is drawn transparent over it).
+    pub mica: bool,
 }
 
 impl BrowserWindow {
@@ -112,7 +120,10 @@ impl BrowserWindow {
         if self.fullscreen {
             return 0.0;
         }
-        let mut h = TABSTRIP_H + TOOLBAR_H;
+        let mut h = COMMAND_H + self.top_inset();
+        if !self.vertical_tabs {
+            h += SHELF_H;
+        }
         if self.show_bookmarks_bar {
             h += BOOKMARKS_BAR_H;
         }
@@ -128,27 +139,80 @@ impl BrowserWindow {
             .to_logical::<f64>(self.window.scale_factor())
     }
 
-    pub fn content_rect(&self) -> Rect {
-        let size = self.logical_size();
-        let ch = self.chrome_height();
-        Rect {
-            position: LogicalPosition::new(0.0, ch).into(),
-            size: LogicalSize::new(size.width, (size.height - ch).max(0.0)).into(),
+    /// Part of the client area above the screen edge when maximized (logical px).
+    pub fn top_inset(&self) -> f64 {
+        if self.fullscreen || !self.window.is_maximized() {
+            return 0.0;
+        }
+        crate::frame::resize_border(self.hwnd()) as f64 / self.window.scale_factor()
+    }
+
+    /// Width taken by the tab sidebar on the left.
+    pub fn sidebar_width(&self) -> f64 {
+        if self.vertical_tabs && !self.fullscreen {
+            SIDEBAR_W
+        } else {
+            0.0
         }
     }
 
+    /// Where the page webviews go (logical px).
+    pub fn content_rect(&self) -> Rect {
+        let size = self.logical_size();
+        let (x, y) = (self.sidebar_width(), self.chrome_height());
+        Rect {
+            position: LogicalPosition::new(x, y).into(),
+            size: LogicalSize::new((size.width - x).max(0.0), (size.height - y).max(0.0)).into(),
+        }
+    }
+
+    /// The browser-UI webview covers the whole client area, below the page webviews;
+    /// what shows of it is the command bar, the tab shelf/sidebar and the bars.
     pub fn chrome_rect(&self) -> Rect {
         let size = self.logical_size();
         Rect {
             position: LogicalPosition::new(0.0, 0.0).into(),
-            size: LogicalSize::new(size.width, self.chrome_height().max(1.0)).into(),
+            size: LogicalSize::new(size.width.max(1.0), size.height.max(1.0)).into(),
         }
+    }
+
+    /// Caption-button area in logical px (`[x, y, w, h]` relative to the client area).
+    pub fn caption_rect(&self) -> Option<[f64; 4]> {
+        if self.fullscreen {
+            return None;
+        }
+        let r = crate::frame::caption_buttons(self.hwnd())?;
+        let s = self.window.scale_factor();
+        Some([
+            r.left as f64 / s,
+            r.top as f64 / s,
+            (r.right - r.left) as f64 / s,
+            (r.bottom - r.top) as f64 / s,
+        ])
+    }
+
+    pub fn hwnd(&self) -> windows::Win32::Foundation::HWND {
+        use tao::platform::windows::WindowExtWindows;
+        windows::Win32::Foundation::HWND(self.window.hwnd() as _)
     }
 
     /// Position the chrome and all tab webviews for the current window size.
     pub fn layout(&self) {
+        use wry::WebViewExtWindows;
         let _ = self.chrome.set_bounds(self.chrome_rect());
         let _ = self.chrome.set_visible(!self.fullscreen);
+        let size = self.window.inner_size();
+        let hole = if self.fullscreen {
+            None
+        } else {
+            crate::frame::caption_buttons(self.hwnd())
+        };
+        crate::frame::clip_child(
+            self.chrome.hwnd(),
+            size.width as i32,
+            size.height as i32,
+            hole,
+        );
         let rect = self.content_rect();
         for t in self.tabs.iter() {
             let _ = t.webview.set_bounds(rect);

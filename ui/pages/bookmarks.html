@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Bookmarks</title>
-<link rel="stylesheet" href="/_rb/common.css"><script src="/_rb/common.js"></script>
+<link rel="stylesheet" href="/_rb/theme.css"><link rel="stylesheet" href="/_rb/common.css">
+<script src="/_rb/icons.js"></script><script src="/_rb/common.js"></script>
 <style>
   .row { cursor: default; }
   .row .acts { display: flex; gap: 2px; visibility: hidden; }
@@ -16,7 +17,7 @@
 <header class="top">
   <h1>Bookmarks</h1>
   <div class="search">
-    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
+    <i data-icon="search"></i>
     <input id="q" type="search" placeholder="Search bookmarks">
   </div>
 </header>
@@ -47,11 +48,11 @@
     const canDrag = !words.length;
     list.innerHTML = shown.map((b) =>
       '<div class="row" data-id="' + b.id + '"' + (canDrag ? ' draggable="true"' : "") + ">" +
-      (canDrag ? '<span class="handle" title="Drag to reorder">&#x2630;</span>' : "") + rb.favicon(b.favicon) +
+      (canDrag ? '<span class="handle" title="Drag to reorder">' + fxIcon("grip", 16) + '</span>' : "") + rb.favicon(b.favicon) +
       '<div class="main"><div class="title"><a href="' + rb.esc(b.url) + '">' + rb.esc(b.title) + "</a></div>" +
       '<div class="sub">' + rb.esc(b.url) + "</div></div>" +
-      '<div class="acts"><button class="icon edit-btn" title="Edit">&#x270E;</button>' +
-      '<button class="icon del" title="Delete">&#x2715;</button></div></div>').join("");
+      '<div class="acts"><button class="icon edit-btn" title="Edit">' + fxIcon("edit", 16) + '</button>' +
+      '<button class="icon del" title="Delete">' + fxIcon("close", 16) + '</button></div></div>').join("");
   }
 
   rb.on("bookmarks", (m) => { items = m.items; render(); });

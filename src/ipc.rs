@@ -39,6 +39,21 @@ pub enum Msg {
         screen_y: f64,
     },
     FocusContent,
+    /// Start moving the window (pointer down on an empty title-bar area).
+    WindowDrag,
+    WindowToggleMaximize,
+    WindowMinimize,
+    /// Close the window (goes through the normal close request).
+    WindowClose,
+    /// Start resizing from the top edge (`n`, `nw`, `ne`).
+    WindowResize {
+        dir: String,
+    },
+    /// Right-click on the title bar: the window's system menu at a screen position.
+    WindowSystemMenu {
+        screen_x: f64,
+        screen_y: f64,
+    },
     Find {
         query: String,
         forward: bool,

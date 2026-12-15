@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html><head><meta charset="utf-8"><title>Settings</title>
-<link rel="stylesheet" href="/_rb/common.css"><script src="/_rb/common.js"></script>
+<link rel="stylesheet" href="/_rb/theme.css"><link rel="stylesheet" href="/_rb/common.css">
+<script src="/_rb/icons.js"></script><script src="/_rb/common.js"></script>
 <style>
   .set { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-top: 1px solid var(--border); }
   .card h2 + .set { border-top: none; }
@@ -11,19 +12,15 @@
   .radios label { display: flex; align-items: center; gap: 8px; }
   .checks { display: flex; flex-direction: column; gap: 10px; padding: 6px 16px 14px; }
   .checks label { display: flex; align-items: center; gap: 10px; }
-  .toggle { width: 36px; height: 20px; appearance: none; -webkit-appearance: none; background: var(--border); border-radius: 10px; position: relative; cursor: pointer; flex: none; }
-  .toggle::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 2px; left: 2px; transition: left .15s; }
-  .toggle:checked { background: var(--accent); }
-  .toggle:checked::after { left: 18px; }
   .note { padding: 10px 16px; font-size: 13px; color: var(--muted); }
-  .saved { color: var(--accent); font-size: 12px; opacity: 0; transition: opacity .3s; }
+  .saved { color: var(--secondary); font-weight: 600; font-size: 12px; opacity: 0; transition: opacity .3s; }
   .saved.on { opacity: 1; }
   .private-only { display: none; }
   html.private .private-only { display: block; }
-  nav.side { position: fixed; left: 24px; top: 90px; display: flex; flex-direction: column; gap: 4px; }
-  nav.side a { color: var(--text); text-decoration: none; padding: 6px 12px; border-radius: 16px; }
+  nav.side { position: fixed; left: 24px; top: 92px; display: flex; flex-direction: column; gap: 2px; width: 200px; }
+  nav.side a { color: var(--text); text-decoration: none; padding: 7px 14px; border-radius: var(--r-pill); transition: background-color 120ms; }
   nav.side a:hover { background: var(--hover); }
-  @media (max-width: 1100px) { nav.side { display: none; } }
+  @media (max-width: 1160px) { nav.side { display: none; } }
 </style></head>
 <body>
 <header class="top"><h1>Settings</h1><span class="saved" id="saved">Saved</span></header>
@@ -65,6 +62,10 @@
       <div class="label">Show bookmarks bar<div class="muted">Ctrl+Shift+B</div></div>
       <input type="checkbox" class="toggle" id="bmbar">
     </div>
+    <div class="set">
+      <div class="label">Tabs on the side<div class="muted">Show tabs in a sidebar on the left instead of above the page</div></div>
+      <input type="checkbox" class="toggle" id="vtabs">
+    </div>
   </div>
 
   <div class="card" id="downloads">
@@ -99,6 +100,7 @@
     $("theme").value = m.themeSetting;
     $("bmbar").checked = m.showBookmarksBar;
     $("restore").checked = m.restoreSession;
+    $("vtabs").checked = !!m.verticalTabs;
     $("dldir").value = m.downloadDir;
     const isNewtab = m.homepage === "ferrix://newtab";
     $("home-newtab").checked = isNewtab;
@@ -111,6 +113,7 @@
   $("engine").onchange = () => set("searchEngine", $("engine").value);
   $("theme").onchange = () => set("theme", $("theme").value);
   $("bmbar").onchange = () => set("showBookmarksBar", $("bmbar").checked);
+  $("vtabs").onchange = () => set("verticalTabs", $("vtabs").checked);
   $("restore").onchange = () => set("restoreSession", $("restore").checked);
   $("dldir").onchange = () => set("downloadDir", $("dldir").value);
   $("home-newtab").onchange = () => set("homepage", "ferrix://newtab");

@@ -4,7 +4,7 @@ const rb = {
   handlers: {},
   on(type, fn) { rb.handlers[type] = fn; },
   esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); },
-  globe: '<svg class="fav" viewBox="0 0 24 24" style="fill:none;stroke:currentColor;stroke-width:1.6;color:var(--muted)"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>',
+  globe: fxIcon("globe", 16, "fav muted"),
   favicon(url) {
     return url ? '<img class="fav" src="' + rb.esc(url) + '" onerror="this.outerHTML=rb.globe">' : rb.globe;
   },
@@ -31,20 +31,36 @@ window.rbReceive = (msg) => {
   if (h) h(msg);
 };
 
-// Tab icon for each internal page (stroke icons in Chrome's blue; readable on light and dark tabs).
+// Shared page chrome: icon placeholders, the Ferrix mark in the page header, and a
+// two-tone (copper + teal) tab icon for each internal page.
 (() => {
-  const paths = {
-    history: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-    bookmarks: '<path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8 6.6 19.7l1.1-6.1-4.5-4.2 6.1-.8z"/>',
-    downloads: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
-    settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
-    shortcuts: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
-  };
   const page = location.hostname.replace(/^ferrix\./, "");
-  if (!paths[page]) return;
-  const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#1a73e8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + paths[page] + "</svg>";
-  const link = document.createElement("link");
-  link.rel = "icon";
-  link.href = "data:image/svg+xml," + encodeURIComponent(svg);
-  document.head.appendChild(link);
+  const names = { history: "history", bookmarks: "bookmarks", downloads: "download", settings: "settings", shortcuts: "keyboard" };
+  if (names[page]) {
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#C8622F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<rect x="1" y="1" width="22" height="22" rx="6" fill="#1A7F86" stroke="none" opacity="0.16"/>' +
+      FX_ICONS[names[page]] + "</svg>";
+    const link = document.createElement("link");
+    link.rel = "icon";
+    link.href = "data:image/svg+xml," + encodeURIComponent(svg);
+    document.head.appendChild(link);
+  } else if (page === "newtab") {
+    const link = document.createElement("link");
+    link.rel = "icon";
+    link.href = "/_rb/logo.svg";
+    document.head.appendChild(link);
+  }
+  const ready = () => {
+    fxIcons();
+    const h = document.querySelector("header.top");
+    if (h && !h.querySelector(".mark")) {
+      const m = document.createElement("img");
+      m.className = "mark";
+      m.src = "/_rb/logo.svg";
+      m.alt = "";
+      h.prepend(m);
+    }
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready);
+  else ready();
 })();

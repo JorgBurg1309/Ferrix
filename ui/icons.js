@@ -1,0 +1,67 @@
+// Ferrix icon set (DESIGN.md §7): line icons on a 24×24 grid, 1.75px stroke, round caps
+// and joins, drawn in currentColor. Shared by the window UI, the menu and internal pages.
+const FX_ICONS = {
+  back: '<path d="M19 12H5.5M11 6l-6 6 6 6"/>',
+  forward: '<path d="M5 12h13.5M13 6l6 6-6 6"/>',
+  reload: '<path d="M19.5 12.5a7.5 7.5 0 1 1-2.2-5.8"/><path d="M19.5 4.5v4h-4"/>',
+  stop: '<path d="M7 7l10 10M17 7L7 17"/>',
+  home: '<path d="M4 10.5L12 4l8 6.5"/><path d="M6 9v10.5h4.5V15h3v4.5H18V9"/>',
+  star: '<path d="M12 3.8l2.5 5.1 5.6.8-4 3.9 1 5.6L12 16.6l-5.1 2.6 1-5.6-4-3.9 5.6-.8z"/>',
+  download: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19.5h14"/>',
+  // Menu: three bars of decreasing length (Ferrix's own menu glyph).
+  menu: '<path d="M4.5 7h15M4.5 12h11M4.5 17h7"/>',
+  plus: '<path d="M12 5.5v13M5.5 12h13"/>',
+  close: '<path d="M7 7l10 10M17 7L7 17"/>',
+  lock: '<rect x="5.5" y="10.5" width="13" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+  warn: '<path d="M12 4l9 15.5H3z"/><path d="M12 10v4.5M12 17.2v.1"/>',
+  info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5M12 7.8v.1"/>',
+  search: '<circle cx="10.8" cy="10.8" r="6.3"/><path d="M15.5 15.5L20 20"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.8 2.6 2.8 14.4 0 17M12 3.5c-2.8 2.6-2.8 14.4 0 17"/>',
+  // Internal page: the Ferrix hexagon outline.
+  ferrix: '<path d="M8 4.2h8l4.2 7.8L16 19.8H8L3.8 12z"/><path d="M10 15.5v-7h4.5M10 12h3.5"/>',
+  private: '<path d="M3.5 10.5c2.2-1 5-1.5 8.5-1.5s6.3.5 8.5 1.5"/><path d="M6.5 9.5l1.6-4.2h7.8l1.6 4.2"/><circle cx="7.8" cy="15.5" r="2.8"/><circle cx="16.2" cy="15.5" r="2.8"/><path d="M10.6 15.3c.9-.5 1.9-.5 2.8 0"/>',
+  history: '<path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5v3.8h3.8"/><path d="M12 8v4.3l2.8 1.8"/>',
+  bookmarks: '<path d="M7 4h10v16l-5-3.6L7 20z"/>',
+  settings: '<path d="M4 7h8.5M16.5 7H20M4 12h2.5M10.5 12H20M4 17h10.5M18.5 17H20"/><circle cx="14.5" cy="7" r="2"/><circle cx="8.5" cy="12" r="2"/><circle cx="16.5" cy="17" r="2"/>',
+  shortcuts: '<rect x="3" y="6.5" width="18" height="11" rx="2.5"/><path d="M7 10.5h.1M10.3 10.5h.1M13.6 10.5h.1M17 10.5h.1M8 14h8"/>',
+  grip: '<path d="M9 6.5h.1M15 6.5h.1M9 12h.1M15 12h.1M9 17.5h.1M15 17.5h.1" stroke-width="2.6"/>',
+  up: '<path d="M6.5 14.5L12 9l5.5 5.5"/>',
+  down: '<path d="M6.5 9.5L12 15l5.5-5.5"/>',
+  right: '<path d="M9.5 6.5L15 12l-5.5 5.5"/>',
+  zoomIn: '<path d="M12 6v12M6 12h12"/>',
+  zoomOut: '<path d="M6 12h12"/>',
+  fullscreen: '<path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15"/>',
+  print: '<path d="M7 9V4h10v5"/><rect x="4" y="9" width="16" height="7.5" rx="2"/><path d="M7.5 14h9v6h-9z"/>',
+  window: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9h17"/>',
+  sidebar: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M9 5v14"/>',
+  folder: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  file: '<path d="M7 3.5h6.5l4.5 4.5v12.5H7z"/><path d="M13.5 3.5V8H18"/>',
+  pause: '<path d="M9 6.5v11M15 6.5v11"/>',
+  play: '<path d="M8 5.5v13l10-6.5z"/>',
+  trash: '<path d="M5 7h14M10 7V4.8h4V7M7 7l.8 12.5h8.4L17 7"/>',
+  edit: '<path d="M14.5 5.5l4 4L9 19H5v-4z"/>',
+  external: '<path d="M13.5 4.5h6v6M19.5 4.5L11 13"/><path d="M17 14v5.5H4.5V7H10"/>',
+  minimize: '<path d="M6 12h12"/>',
+  maximize: '<rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/>',
+  restore: '<rect x="6" y="8.5" width="9.5" height="9.5" rx="1.5"/><path d="M8.5 6h8a1.5 1.5 0 0 1 1.5 1.5v8"/>',
+  copy: '<rect x="8" y="8" width="11.5" height="11.5" rx="2"/><path d="M5.5 15.5h-1V4.5h11v1"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  sun: '<circle cx="12" cy="12" r="3.8"/><path d="M12 3v1.8M12 19.2V21M3 12h1.8M19.2 12H21M5.6 5.6l1.3 1.3M17.1 17.1l1.3 1.3M5.6 18.4l1.3-1.3M17.1 6.9l1.3-1.3"/>',
+  moon: '<path d="M19.5 14.5A8 8 0 0 1 9.5 4.5a8 8 0 1 0 10 10z"/>',
+  keyboard: '<rect x="3" y="6.5" width="18" height="11" rx="2.5"/><path d="M7 10.5h.1M10.3 10.5h.1M13.6 10.5h.1M17 10.5h.1M8 14h8"/>',
+};
+
+/** SVG markup for an icon. `size` in px (default 18), `cls` extra class names. */
+function fxIcon(name, size, cls) {
+  const s = size || 18;
+  return '<svg class="fx-icon' + (cls ? " " + cls : "") + '" width="' + s + '" height="' + s +
+    '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    (FX_ICONS[name] || "") + "</svg>";
+}
+
+/** Fill every `<i data-icon="name" data-size="16">` placeholder in `root`. */
+function fxIcons(root) {
+  (root || document).querySelectorAll("i[data-icon]").forEach((el) => {
+    el.outerHTML = fxIcon(el.dataset.icon, Number(el.dataset.size) || 18, el.className);
+  });
+}

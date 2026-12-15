@@ -3,199 +3,316 @@
 <head>
 <meta charset="utf-8">
 <style>
-  :root {
-    --strip-bg: #dee1e6; --tab-hover: #eceef1; --tab-active: #ffffff; --toolbar: #ffffff;
-    --text: #202124; --muted: #5f6368; --omni: #f1f3f4; --omni-focus: #ffffff; --accent: #1a73e8;
-    --border: #dadce0; --btn-hover: rgba(60,64,67,0.10); --sep: #a8abb0;
-  }
-  body.dark {
-    --strip-bg: #202124; --tab-hover: #2d2e30; --tab-active: #35363a; --toolbar: #35363a;
-    --text: #e8eaed; --muted: #9aa0a6; --omni: #202124; --omni-focus: #202124; --accent: #8ab4f8;
-    --border: #5f6368; --btn-hover: rgba(232,234,237,0.12); --sep: #5f6368;
-  }
-  body.private {
-    --strip-bg: #1d1d1f; --tab-hover: #2a2a2d; --tab-active: #3c3c40; --toolbar: #3c3c40;
-    --text: #e8eaed; --muted: #b0b3b8; --omni: #28282b; --omni-focus: #28282b; --accent: #c58af9;
-    --border: #5f6368; --btn-hover: rgba(232,234,237,0.12); --sep: #5f6368;
-  }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; overflow: hidden; user-select: none; -webkit-user-select: none;
-    font: 13px "Segoe UI", system-ui, sans-serif; color: var(--text); background: var(--toolbar); }
-  button { font: inherit; color: inherit; }
-  svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/*@THEME@*/
+</style>
+<style>
+  /* ---------- window UI layout (DESIGN.md §2) ---------- */
+  :root { --inset: 0px; --cmd-h: 46px; --shelf-h: 38px; --side-w: 248px; --bm-h: 32px; --find-h: 44px; --cap-w: 0px;
+    --chrome-bg: var(--bg); }
+  :root.mica { --chrome-bg: transparent; }
+  html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; }
+  body { background: var(--chrome-bg); }
+  /* Over Mica the light theme gets a faint warm wash so the UI keeps its own tint. */
+  :root.mica:not(.dark):not(.private) body { background: rgba(238, 234, 229, 0.55); }
+  :root.mica.dark body { background: rgba(22, 25, 27, 0.55); }
+  :root.mica.private body { background: rgba(14, 30, 34, 0.82); }
 
-  /* ---------- tab strip ---------- */
-  #tabstrip { height: 36px; background: var(--strip-bg); display: flex; align-items: flex-end; padding: 0 8px 0 8px; position: relative; }
-  #tabs { display: flex; align-items: flex-end; height: 100%; flex: 0 1 auto; min-width: 0; position: relative; }
-  .tab { position: relative; height: 30px; width: 220px; min-width: 40px; flex: 0 1 220px; display: flex; align-items: center;
-    padding: 0 6px 0 10px; border-radius: 8px 8px 0 0; cursor: default; color: var(--text); margin-right: 1px; }
-  .tab:not(.active):hover { background: var(--tab-hover); }
-  .tab.active { background: var(--tab-active); z-index: 2; }
-  .tab:not(.active):not(:hover)::after { content: ""; position: absolute; right: -1px; top: 8px; height: 16px; width: 1px; background: var(--sep); }
-  .tab.dragging { z-index: 5; transition: none; opacity: 0.95; }
-  .tab.shift { transition: transform 0.15s; }
-  .tab .icon { width: 16px; height: 16px; flex: none; margin-right: 8px; display: flex; align-items: center; justify-content: center; }
+  /* ---------- command bar (title bar) ---------- */
+  #cmdbar { position: absolute; left: 0; right: 0; top: var(--inset); height: var(--cmd-h); display: grid;
+    grid-template-columns: minmax(max-content, 1fr) minmax(220px, 680px) minmax(max-content, 1fr);
+    align-items: center; column-gap: 12px; padding: 0 0 0 10px; }
+  .cmd-left, .cmd-right { display: flex; align-items: center; gap: 2px; min-width: 0; height: 100%; }
+  .cmd-right { justify-content: flex-end; }
+  #mark { width: 22px; height: 22px; margin: 0 8px 0 2px; flex: none; }
+  #mark svg { width: 22px; height: 22px; display: block; }
+  #caption-space { width: var(--cap-w); height: 100%; flex: none; }
+  .drag-fill { flex: 1; align-self: stretch; min-width: 8px; }
+
+  /* address bar: centered floating pill */
+  #omnibox { position: relative; height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 12px;
+    background: var(--surface); border-radius: var(--r-pill); border: 1px solid var(--border);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04); transition: border-color 120ms ease-out, box-shadow 120ms ease-out; min-width: 0; overflow: hidden; }
+  #omnibox:hover { border-color: var(--border-strong); }
+  #omnibox.focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  #sec { display: flex; align-items: center; gap: 4px; color: var(--text-muted); flex: none; border-radius: var(--r-pill); }
+  #sec.secure { color: var(--secondary); }
+  #sec.insecure { color: var(--warning); }
+  #sec .label { font-size: 12px; font-weight: 600; padding-right: 4px; }
+  #address { flex: 1; min-width: 0; height: 100%; border: none; outline: none; background: transparent; font-size: 14px;
+    color: var(--text); user-select: text; -webkit-user-select: text; }
+  #address::placeholder { color: var(--text-muted); }
+  #zoom-ind { display: none; font-size: 11px; font-weight: 600; color: var(--text-muted); background: var(--surface-2);
+    border-radius: var(--r-pill); padding: 2px 8px; border: none; }
+  #zoom-ind.show { display: block; }
+  #star { width: 28px; height: 28px; border-radius: var(--r-pill); }
+  #star.on { color: var(--accent); }
+  #star.on svg { fill: currentColor; }
+  #progress { position: absolute; left: 14px; right: 14px; bottom: 0; height: 2px; border-radius: 2px; background: var(--accent);
+    transform-origin: left; transform: scaleX(0); opacity: 0; }
+  #progress.on { opacity: 1; animation: fx-progress 9s cubic-bezier(.1, .7, .3, 1) forwards; }
+  #progress.done { opacity: 0; transform: scaleX(1); transition: opacity 300ms 150ms; }
+  @keyframes fx-progress { from { transform: scaleX(0.05); } to { transform: scaleX(0.85); } }
+
+  #private-badge { display: none; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: var(--r-pill);
+    background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; margin-right: 4px; }
+  :root.private #private-badge { display: flex; }
+  #dl-btn { display: none; }
+  #dl-btn.show { display: inline-flex; }
+  #dl-btn .badge { position: absolute; right: 1px; bottom: 1px; min-width: 15px; height: 15px; border-radius: var(--r-pill);
+    background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 600; line-height: 15px; text-align: center;
+    padding: 0 4px; display: none; }
+  #dl-btn.active .badge { display: block; }
+  /* Fallback window buttons (only when Windows does not draw caption buttons). */
+  #winbtns { display: none; height: 100%; }
+  :root.own-caption #winbtns { display: flex; }
+  #winbtns button { width: 46px; height: 100%; border: none; background: transparent; color: var(--text); display: flex;
+    align-items: center; justify-content: center; }
+  #winbtns button:hover { background: var(--hover); }
+  #winbtns #win-close:hover { background: #C42B1C; color: #fff; }
+  #resize-top { position: absolute; left: 0; right: 0; top: 0; height: 4px; cursor: ns-resize; z-index: 20; }
+  #resize-top .corner { position: absolute; top: 0; width: 10px; height: 4px; }
+  #resize-top .corner.l { left: 0; cursor: nwse-resize; }
+  #resize-top .corner.r { right: 0; cursor: nesw-resize; }
+  :root.maximized #resize-top { display: none; }
+
+  /* ---------- tabs: shared pill ---------- */
+  .tab { position: relative; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 4px 0 10px;
+    border-radius: var(--r-pill); color: var(--text-muted); cursor: default; flex: none;
+    transition: background-color 120ms ease-out, color 120ms ease-out, box-shadow 120ms ease-out; }
+  .tab:hover { background: var(--hover); color: var(--text); }
+  .tab.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+  .tab .icon { width: 16px; height: 16px; flex: none; display: flex; align-items: center; justify-content: center; }
   .tab .icon img { width: 16px; height: 16px; }
+  .tab .icon .spinner { width: 14px; height: 14px; }
   .tab .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; font-size: 12px;
-    -webkit-mask-image: linear-gradient(90deg, #000 85%, transparent); mask-image: linear-gradient(90deg, #000 85%, transparent); }
-  .tab .close { width: 18px; height: 18px; flex: none; border: none; background: transparent; border-radius: 50%; padding: 0;
-    display: flex; align-items: center; justify-content: center; color: var(--muted); }
-  .tab .close svg { width: 10px; height: 10px; stroke-width: 2.5; }
-  .tab .close:hover { background: var(--btn-hover); color: var(--text); }
+    -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); }
+  .tab .close { width: 22px; height: 22px; flex: none; border: none; background: transparent; border-radius: var(--r-pill); padding: 0;
+    display: flex; align-items: center; justify-content: center; color: var(--text-muted); opacity: 0; transition: opacity 120ms, background-color 120ms; }
+  .tab:hover .close, .tab.active .close, .tab .close:focus-visible { opacity: 1; }
+  .tab .close:hover { background: var(--press); color: var(--text); }
+  .tab.active::before { content: ""; position: absolute; left: 50%; bottom: -5px; width: 14px; height: 3px; margin-left: -7px;
+    border-radius: 2px; background: var(--accent); }
+  .tab.narrow { padding: 0; justify-content: center; }
   .tab.narrow .title { display: none; }
   .tab.narrow:not(.active) .close { display: none; }
-  .spinner { width: 14px; height: 14px; border: 2px solid var(--accent); border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-  .globe { color: var(--muted); }
-  #newtab { width: 28px; height: 28px; border: none; background: transparent; border-radius: 50%; margin: 0 0 1px 4px; flex: none;
-    display: flex; align-items: center; justify-content: center; color: var(--text); }
-  #newtab:hover { background: var(--btn-hover); }
-  #private-badge { margin-left: auto; align-self: center; display: none; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; padding: 0 6px; }
-  body.private #private-badge { display: flex; }
+  .tab.narrow.active .icon { display: none; }
+  .tab.enter { animation: fx-tab-in 180ms var(--ease); }
+  .tab.leaving { animation: fx-tab-out 140ms ease-in forwards; pointer-events: none; }
+  @keyframes fx-tab-in { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: none; } }
+  @keyframes fx-tab-out { to { opacity: 0; transform: scale(0.85); } }
+  .tab.dragging { z-index: 5; transition: none; box-shadow: var(--shadow-lg); }
+  .tab.shift { transition: transform 150ms var(--ease); }
+  .globe { color: var(--text-muted); }
 
-  /* ---------- toolbar ---------- */
-  #toolbar { height: 40px; display: flex; align-items: center; padding: 0 6px; gap: 2px; background: var(--toolbar); }
-  .tbtn { width: 32px; height: 32px; border: none; background: transparent; border-radius: 50%; display: flex; align-items: center;
-    justify-content: center; color: var(--text); flex: none; position: relative; }
-  .tbtn:hover:not(:disabled) { background: var(--btn-hover); }
-  .tbtn:disabled { color: var(--muted); opacity: 0.45; }
-  #omnibox { flex: 1; height: 32px; margin: 0 6px; display: flex; align-items: center; background: var(--omni); border-radius: 16px;
-    padding: 0 4px 0 12px; border: 2px solid transparent; min-width: 100px; }
-  #omnibox.focus { background: var(--omni-focus); border-color: var(--accent); }
-  #omnibox .sec { color: var(--muted); display: flex; margin-right: 8px; }
-  #omnibox .sec svg { width: 14px; height: 14px; }
-  #address { flex: 1; border: none; outline: none; background: transparent; font: inherit; font-size: 14px; color: var(--text); min-width: 0;
-    user-select: text; -webkit-user-select: text; }
-  #zoom-ind { display: none; font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 10px; padding: 1px 7px; margin-right: 4px; cursor: default; }
-  #zoom-ind.show { display: block; }
-  #star { width: 28px; height: 28px; }
-  #star.on svg { fill: var(--accent); stroke: var(--accent); }
-  #dl-btn { display: none; }
-  #dl-btn.show { display: flex; }
-  #dl-btn .badge { position: absolute; right: 2px; bottom: 2px; min-width: 14px; height: 14px; border-radius: 7px; background: var(--accent);
-    color: var(--toolbar); font-size: 9px; line-height: 14px; text-align: center; padding: 0 3px; display: none; }
-  #dl-btn.active .badge { display: block; }
-  #progress { position: absolute; left: 0; height: 2px; width: 0; background: var(--accent); top: 74px; opacity: 0; transition: width 0.4s ease, opacity 0.3s; z-index: 9; }
-  #progress.on { opacity: 1; width: 80%; transition: width 8s cubic-bezier(.1,.7,.3,1), opacity 0.1s; }
-  #progress.done { opacity: 0; width: 100%; transition: width 0.2s, opacity 0.4s 0.2s; }
+  /* horizontal shelf */
+  #shelf { position: absolute; left: 0; right: 0; top: calc(var(--inset) + var(--cmd-h)); height: var(--shelf-h); display: flex; align-items: flex-start;
+    padding: 1px 10px 0; gap: 4px; }
+  #tabs { display: flex; align-items: center; gap: 4px; min-width: 0; height: 30px; position: relative; }
+  #newtab { width: 30px; height: 30px; border-radius: var(--r-pill); }
+  :root.vertical #shelf { display: none; }
+
+  /* vertical sidebar */
+  #sidebar { display: none; position: absolute; left: 0; top: calc(var(--inset) + var(--cmd-h)); bottom: 0; width: var(--side-w);
+    flex-direction: column; padding: 4px 8px 8px 10px; gap: 4px; overflow: hidden; }
+  :root.vertical #sidebar { display: flex; }
+  #side-new { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: none; background: transparent;
+    border-radius: var(--r-pill); color: var(--text-muted); font-size: 12px; flex: none; }
+  #side-new:hover { background: var(--hover); color: var(--text); }
+  :root.vertical #tabs { flex-direction: column; align-items: stretch; height: auto; overflow-y: auto; overflow-x: hidden; flex: 1; padding: 2px 2px 8px; gap: 3px; }
+  :root.vertical .tab { width: auto !important; height: 34px; padding: 0 4px 0 12px; }
+  :root.vertical .tab.active::before { left: -6px; top: 50%; bottom: auto; width: 3px; height: 14px; margin: -7px 0 0; }
 
   /* ---------- bookmarks bar ---------- */
-  #bmbar { height: 30px; display: none; align-items: center; padding: 0 8px; gap: 2px; background: var(--toolbar); overflow: hidden;
-    border-bottom: 1px solid var(--border); }
-  body.show-bmbar #bmbar { display: flex; }
-  .bm { display: flex; align-items: center; gap: 6px; height: 24px; padding: 0 8px; border-radius: 12px; max-width: 180px; border: none;
-    background: transparent; font-size: 12px; color: var(--text); flex: none; }
-  .bm:hover { background: var(--btn-hover); }
-  .bm img, .bm .ph { width: 16px; height: 16px; flex: none; }
+  #bmbar { position: absolute; left: 0; right: 0; height: var(--bm-h); display: none;
+    align-items: center; gap: 2px; padding: 0 10px 2px; overflow: hidden; }
+  :root.vertical #bmbar { left: var(--side-w); }
+  :root.show-bmbar #bmbar { display: flex; }
+  .bm { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: var(--r-pill); max-width: 190px;
+    border: none; background: transparent; font-size: 12px; color: var(--text); flex: none; transition: background-color 120ms; }
+  .bm:hover { background: var(--hover); }
+  .bm img, .bm .fx-icon { width: 16px; height: 16px; flex: none; }
   .bm span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  #bm-empty { color: var(--muted); font-size: 12px; padding-left: 4px; }
+  #bm-empty { color: var(--text-muted); font-size: 12px; padding-left: 6px; }
 
   /* ---------- find bar ---------- */
-  #findbar { height: 38px; display: none; align-items: center; gap: 4px; padding: 0 10px; background: var(--toolbar); border-bottom: 1px solid var(--border); }
-  body.show-find #findbar { display: flex; }
-  body:not(.show-bmbar) #toolbar { border-bottom: 1px solid var(--border); }
-  #find-wrap { margin-left: auto; display: flex; align-items: center; gap: 4px; background: var(--omni); border-radius: 6px; padding: 2px 4px 2px 10px; width: 400px; }
-  #find-input { flex: 1; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 13px; height: 26px;
-    user-select: text; -webkit-user-select: text; }
-  #find-count { color: var(--muted); font-size: 12px; min-width: 50px; text-align: right; padding-right: 6px; }
-  #find-wrap.nomatch #find-input { color: #d93025; }
-  .fbtn { width: 26px; height: 26px; }
-  .fbtn svg { width: 16px; height: 16px; }
+  #findbar { position: absolute; left: 0; right: 0; height: var(--find-h); display: none; align-items: center; justify-content: flex-end; padding: 0 12px; }
+  :root.show-find #findbar { display: flex; }
+  #find-wrap { display: flex; align-items: center; gap: 2px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r-pill); padding: 0 4px 0 14px; width: 420px; height: 34px; box-shadow: var(--shadow); }
+  #find-wrap:focus-within { border-color: var(--accent); }
+  #find-input { flex: 1; border: none; outline: none; background: transparent; color: var(--text); font-size: 13px; height: 100%;
+    user-select: text; -webkit-user-select: text; min-width: 0; }
+  #find-count { color: var(--text-muted); font-size: 12px; min-width: 48px; text-align: right; padding-right: 6px; }
+  #find-wrap.nomatch #find-input { color: var(--danger); }
+  .fbtn { width: 28px; height: 28px; border-radius: var(--r-pill); }
+
+  /* hairlines where the page meets the window UI */
+  #edge-h { position: absolute; right: 0; height: 1px; background: var(--border); }
+  #edge-v { position: absolute; width: 1px; bottom: 0; background: var(--border); display: none; }
+  :root.vertical #edge-v { display: block; }
 </style>
 </head>
 <body>
-<div id="tabstrip">
-  <div id="tabs"></div>
-  <button id="newtab" title="New tab (Ctrl+T)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
-  <div id="private-badge"><svg viewBox="0 0 24 24"><path d="M3 11h18M5 11l2-6h10l2 6"/><circle cx="7.5" cy="16" r="3"/><circle cx="16.5" cy="16" r="3"/><path d="M10.5 16h3"/></svg>Private</div>
-</div>
-<div id="toolbar">
-  <button class="tbtn" id="back" title="Back (Alt+Left)"><svg viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></svg></button>
-  <button class="tbtn" id="forward" title="Forward (Alt+Right)"><svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
-  <button class="tbtn" id="reload" title="Reload (Ctrl+R)"><svg id="reload-icon" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg><svg id="stop-icon" viewBox="0 0 24 24" style="display:none"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
-  <button class="tbtn" id="home" title="Home (Alt+Home)"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h5v-6h4v6h5V10"/></svg></button>
+<div id="resize-top"><div class="corner l"></div><div class="corner r"></div></div>
+<div id="cmdbar" role="toolbar" aria-label="Navigation">
+  <div class="cmd-left drag">
+    <div id="mark" aria-hidden="true"><!--@LOGO@--></div>
+    <button class="ibtn" id="back" aria-label="Back" title="Back (Alt+Left)"><i data-icon="back"></i></button>
+    <button class="ibtn" id="forward" aria-label="Forward" title="Forward (Alt+Right)"><i data-icon="forward"></i></button>
+    <button class="ibtn" id="reload" aria-label="Reload" title="Reload (Ctrl+R)"><span id="reload-icon"><i data-icon="reload"></i></span><span id="stop-icon" style="display:none"><i data-icon="stop"></i></span></button>
+    <button class="ibtn" id="home" aria-label="Home" title="Home (Alt+Home)"><i data-icon="home"></i></button>
+    <div class="drag-fill drag"></div>
+  </div>
   <div id="omnibox">
-    <span class="sec" id="sec"></span>
-    <input id="address" spellcheck="false" autocomplete="off" placeholder="Search DuckDuckGo or type a URL">
-    <span id="zoom-ind" title="Zoom (Ctrl+0 to reset)"></span>
-    <button class="tbtn" id="star" title="Bookmark this tab (Ctrl+D)"><svg viewBox="0 0 24 24"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg></button>
+    <span id="sec" aria-live="polite"></span>
+    <input id="address" spellcheck="false" autocomplete="off" aria-label="Address and search bar" placeholder="Search or type a web address">
+    <button id="zoom-ind" title="Reset zoom (Ctrl+0)" aria-label="Reset zoom"></button>
+    <button class="ibtn" id="star" aria-label="Bookmark this tab" title="Bookmark this tab (Ctrl+D)"><i data-icon="star"></i></button>
+    <div id="progress"></div>
   </div>
-  <button class="tbtn" id="dl-btn" title="Downloads (Ctrl+J)"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg><span class="badge" id="dl-badge"></span></button>
-  <button class="tbtn" id="menu" title="Menu"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="19" r="1.3" fill="currentColor"/></svg></button>
+  <div class="cmd-right drag">
+    <div class="drag-fill drag"></div>
+    <div id="private-badge"><i data-icon="private" data-size="16"></i>Private</div>
+    <button class="ibtn" id="dl-btn" aria-label="Downloads" title="Downloads (Ctrl+J)"><i data-icon="download"></i><span class="badge" id="dl-badge"></span></button>
+    <button class="ibtn" id="menu" aria-label="Menu" aria-haspopup="menu" title="Menu (Alt+F)"><i data-icon="menu"></i></button>
+    <div id="winbtns">
+      <button id="win-min" aria-label="Minimize" tabindex="-1"><i data-icon="minimize" data-size="16"></i></button>
+      <button id="win-max" aria-label="Maximize" tabindex="-1"><i data-icon="maximize" data-size="16"></i></button>
+      <button id="win-close" aria-label="Close" tabindex="-1"><i data-icon="close" data-size="16"></i></button>
+    </div>
+    <div id="caption-space" class="drag"></div>
+  </div>
 </div>
-<div id="bmbar"></div>
+<div id="shelf" class="drag" role="tablist" aria-label="Tabs">
+  <div id="tabs"></div>
+  <button class="ibtn" id="newtab" aria-label="New tab" title="New tab (Ctrl+T)"><i data-icon="plus"></i></button>
+</div>
+<aside id="sidebar" class="drag" aria-label="Tabs">
+  <button id="side-new" aria-label="New tab" title="New tab (Ctrl+T)"><i data-icon="plus" data-size="16"></i>New tab</button>
+</aside>
+<div id="bmbar" class="drag" role="toolbar" aria-label="Bookmarks bar"></div>
 <div id="findbar">
-  <div id="find-wrap">
-    <input id="find-input" spellcheck="false" autocomplete="off" placeholder="Find in page">
-    <span id="find-count"></span>
-    <button class="tbtn fbtn" id="find-prev" title="Previous (Shift+Enter)"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button>
-    <button class="tbtn fbtn" id="find-next" title="Next (Enter)"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
-    <button class="tbtn fbtn" id="find-close" title="Close (Esc)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div id="find-wrap" role="search">
+    <input id="find-input" spellcheck="false" autocomplete="off" aria-label="Find in page" placeholder="Find in page">
+    <span id="find-count" aria-live="polite"></span>
+    <button class="ibtn fbtn" id="find-prev" aria-label="Previous match" title="Previous (Shift+Enter)"><i data-icon="up" data-size="16"></i></button>
+    <button class="ibtn fbtn" id="find-next" aria-label="Next match" title="Next (Enter)"><i data-icon="down" data-size="16"></i></button>
+    <button class="ibtn fbtn" id="find-close" aria-label="Close find bar" title="Close (Esc)"><i data-icon="close" data-size="16"></i></button>
   </div>
 </div>
-<div id="progress"></div>
+<div id="edge-h"></div><div id="edge-v"></div>
+<script>
+//@ICONS@
+</script>
 <script>
 (function () {
+  fxIcons();
   const $ = (id) => document.getElementById(id);
+  const root = document.documentElement;
   const post = (msg) => window.ipc.postMessage(JSON.stringify(msg));
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const GLOBE = '<svg class="globe" viewBox="0 0 24 24" style="width:16px;height:16px;stroke-width:1.6"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>';
-  const LOCK = '<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
-  const INFO = '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>';
-  const SEARCH = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>';
-  const RB = '<svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="4"/></svg>';
+  const GLOBE = fxIcon("globe", 16, "globe");
+  window.__GLOBE = GLOBE;
 
   let state = null;
   let editing = false;          // user has typed into the address bar since focusing it
   let drag = null;              // tab drag state
+  let known = new Set();        // tab ids already rendered (for the open animation)
 
   function faviconHtml(t) {
     if (t.loading) return '<div class="spinner"></div>';
-    if (t.favicon) return '<img src="' + esc(t.favicon) + '" onerror="this.replaceWith(document.createRange().createContextualFragment(window.__GLOBE))">';
+    if (t.favicon) return '<img alt="" src="' + esc(t.favicon) + '" onerror="this.replaceWith(document.createRange().createContextualFragment(window.__GLOBE))">';
     return GLOBE;
   }
-  window.__GLOBE = GLOBE;
+
+  function vertical() { return !!(state && state.verticalTabs); }
 
   function renderTabs() {
     const tabsEl = $("tabs");
-    const avail = document.body.clientWidth - 16 - 36 - (state.private ? 90 : 0);
-    const w = Math.max(40, Math.min(220, Math.floor(avail / Math.max(1, state.tabs.length))));
-    tabsEl.innerHTML = state.tabs.map((t) =>
-      '<div class="tab' + (t.id === state.activeId ? " active" : "") + (w < 90 ? " narrow" : "") + '" data-id="' + t.id + '" title="' + esc(t.title) + '" style="width:' + w + 'px;flex-basis:' + w + 'px">' +
+    const focused = document.activeElement && document.activeElement.closest ? document.activeElement.closest(".tab") : null;
+    const focusedId = focused ? focused.dataset.id : null;
+    let w = 200;
+    if (!vertical()) {
+      const avail = $("shelf").clientWidth - 20 - 34;
+      w = Math.max(36, Math.min(200, Math.floor((avail - 4 * state.tabs.length) / Math.max(1, state.tabs.length))));
+    }
+    const next = new Set();
+    tabsEl.innerHTML = state.tabs.map((t) => {
+      next.add(t.id);
+      const isNew = known.size > 0 && !known.has(t.id);
+      const active = t.id === state.activeId;
+      return '<div class="tab' + (active ? " active" : "") + (!vertical() && w < 84 ? " narrow" : "") + (isNew ? " enter" : "") +
+        '" data-id="' + t.id + '" role="tab" tabindex="' + (active ? 0 : -1) + '" aria-selected="' + active + '" title="' + esc(t.title) + '"' +
+        (vertical() ? "" : ' style="width:' + w + 'px"') + '>' +
         '<span class="icon">' + faviconHtml(t) + '</span>' +
         '<span class="title">' + esc(t.title || "New Tab") + '</span>' +
-        '<button class="close" title="Close tab (Ctrl+W)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>' +
-      '</div>').join("");
+        '<button class="close" tabindex="-1" aria-label="Close tab" title="Close tab (Ctrl+W)">' + fxIcon("close", 14) + '</button>' +
+      '</div>';
+    }).join("");
+    known = next;
+    if (focusedId) { const f = tabsEl.querySelector('.tab[data-id="' + focusedId + '"]'); if (f) f.focus(); }
+    const sideNew = $("side-new");
+    if (vertical() && tabsEl.parentElement !== $("sidebar")) $("sidebar").appendChild(tabsEl);
+    if (!vertical() && tabsEl.parentElement !== $("shelf")) $("shelf").insertBefore(tabsEl, $("newtab"));
+    if (vertical()) $("sidebar").insertBefore(sideNew, tabsEl);
   }
 
   function renderBookmarks() {
     const bar = $("bmbar");
     const bms = state.bookmarks || [];
     if (!bms.length) {
-      bar.innerHTML = '<span id="bm-empty">For quick access, place your bookmarks here on the bookmarks bar (Ctrl+D).</span>';
+      bar.innerHTML = '<span id="bm-empty">Bookmark pages with the star (Ctrl+D) and they appear here.</span>';
       return;
     }
     bar.innerHTML = bms.map((b) =>
       '<button class="bm" data-url="' + esc(b.url) + '" title="' + esc(b.title + "\n" + b.url) + '">' +
-      (b.favicon ? '<img src="' + esc(b.favicon) + '" onerror="this.replaceWith(document.createRange().createContextualFragment(window.__GLOBE))">' : GLOBE) +
+      (b.favicon ? '<img alt="" src="' + esc(b.favicon) + '" onerror="this.replaceWith(document.createRange().createContextualFragment(window.__GLOBE))">' : GLOBE) +
       '<span>' + esc(b.title || b.url) + '</span></button>').join("");
   }
 
-  function secIcon(url) {
-    if (!url) return SEARCH;
-    if (url.startsWith("ferrix://")) return RB;
-    if (url.startsWith("https://")) return LOCK;
-    return INFO;
+  function renderSecurity(url) {
+    const sec = $("sec");
+    sec.className = "";
+    if (!url) { sec.innerHTML = fxIcon("search", 16); return; }
+    if (url.startsWith("ferrix://")) { sec.innerHTML = fxIcon("ferrix", 16); sec.title = "Ferrix page"; return; }
+    if (url.startsWith("https://")) { sec.className = "secure"; sec.innerHTML = fxIcon("lock", 16); sec.title = "Connection is secure"; return; }
+    if (url.startsWith("http://")) { sec.className = "insecure"; sec.innerHTML = fxIcon("warn", 16) + '<span class="label">Not secure</span>'; sec.title = "Connection is not secure"; return; }
+    sec.innerHTML = fxIcon("info", 16); sec.title = "";
+  }
+
+  // Vertical offsets of the bars below the command bar.
+  function layoutBars(s) {
+    let top = ((s.frame && s.frame.topInset) || 0) + 46 + (s.verticalTabs ? 0 : 38);
+    $("bmbar").style.top = top + "px";
+    if (s.showBookmarksBar) top += 32;
+    $("findbar").style.top = top + "px";
+    $("findbar").style.left = s.verticalTabs ? "248px" : "0";
+    if (s.find && s.find.open) top += 44;
+    const side = s.verticalTabs ? 248 : 0;
+    $("edge-h").style.top = (top - 1) + "px";
+    $("edge-h").style.left = side + "px";
+    $("edge-v").style.left = (side - 1) + "px";
+    $("edge-v").style.top = (((s.frame && s.frame.topInset) || 0) + 46) + "px";
   }
 
   window.rb = {
     setState(s) {
       const prevActive = state && state.activeId;
       state = s;
-      document.body.classList.toggle("dark", !!s.dark && !s.private);
-      document.body.classList.toggle("private", !!s.private);
-      document.body.classList.toggle("show-bmbar", !!s.showBookmarksBar);
-      document.body.classList.toggle("show-find", !!(s.find && s.find.open));
+      const f = s.frame || {};
+      root.classList.toggle("dark", !!s.dark && !s.private);
+      root.classList.toggle("private", !!s.private);
+      root.classList.toggle("mica", !!f.mica);
+      root.classList.toggle("maximized", !!f.maximized);
+      root.classList.toggle("own-caption", !f.caption && !f.fullscreen);
+      root.classList.toggle("vertical", !!s.verticalTabs);
+      root.classList.toggle("show-bmbar", !!s.showBookmarksBar);
+      root.classList.toggle("show-find", !!(s.find && s.find.open));
+      // Keep clear of the caption buttons Windows draws at the top right.
+      root.style.setProperty("--inset", (f.topInset || 0) + "px");
+      root.style.setProperty("--cap-w", f.caption ? Math.ceil(f.caption[2]) + 6 + "px" : "0px");
+      $("win-max").innerHTML = fxIcon(f.maximized ? "restore" : "maximize", 16);
+      layoutBars(s);
       renderTabs();
       renderBookmarks();
       $("back").disabled = !s.canBack;
@@ -203,15 +320,17 @@
       $("reload-icon").style.display = s.loading ? "none" : "";
       $("stop-icon").style.display = s.loading ? "" : "none";
       $("reload").title = s.loading ? "Stop loading (Esc)" : "Reload (Ctrl+R)";
-      $("address").placeholder = "Search " + (s.engineName || "DuckDuckGo") + " or type a URL";
+      $("reload").setAttribute("aria-label", s.loading ? "Stop loading" : "Reload");
+      $("address").placeholder = "Search " + (s.engineName || "DuckDuckGo") + " or type a web address";
       const addr = $("address");
       const switched = prevActive !== s.activeId;
       if (switched || !editing || document.activeElement !== addr) {
         if (switched) editing = false;
         if (!editing) addr.value = s.url || "";
       }
-      $("sec").innerHTML = secIcon(s.url);
+      renderSecurity(s.url);
       $("star").classList.toggle("on", !!s.bookmarked);
+      $("star").setAttribute("aria-pressed", !!s.bookmarked);
       $("star").style.display = s.url ? "" : "none";
       const z = Math.round((s.zoom || 1) * 100);
       $("zoom-ind").textContent = z + "%";
@@ -220,8 +339,7 @@
       $("dl-btn").classList.toggle("active", (s.downloadsActive || 0) > 0);
       $("dl-badge").textContent = s.downloadsActive || "";
       const p = $("progress");
-      if (s.loading) { p.className = "on"; } else if (p.className === "on") { p.className = "done"; }
-      p.style.top = ($("toolbar").offsetTop + 38) + "px";
+      if (s.loading) { if (p.className !== "on") p.className = "on"; } else if (p.className === "on") { p.className = "done"; }
       if (s.find) {
         $("find-count").textContent = s.find.query ? (s.find.count ? (s.find.index + 1) + "/" + s.find.count : "0/0") : "";
         $("find-wrap").classList.toggle("nomatch", !!s.find.query && !s.find.count);
@@ -235,23 +353,50 @@
     focusFind(query) {
       const f = $("find-input");
       if (typeof query === "string") f.value = query;
-      document.body.classList.add("show-find");
+      root.classList.add("show-find");
       f.focus();
       f.select();
     },
   };
 
-  // ---- toolbar ----
+  // ---- command bar ----
   $("back").onclick = () => post({ cmd: "back" });
   $("forward").onclick = () => post({ cmd: "forward" });
   $("reload").onclick = () => post({ cmd: state && state.loading ? "stop" : "reload" });
   $("home").onclick = () => post({ cmd: "home" });
   $("star").onclick = () => post({ cmd: "shortcut", name: "bookmark" });
   $("dl-btn").onclick = () => post({ cmd: "shortcut", name: "downloads" });
-  $("menu").onclick = () => { const r = $("menu").getBoundingClientRect(); post({ cmd: "menu", x: r.right, y: r.bottom }); };
+  $("menu").onclick = () => { const r = $("menu").getBoundingClientRect(); post({ cmd: "menu", x: r.right, y: r.bottom + 4 }); };
   $("newtab").onclick = () => post({ cmd: "newTab" });
+  $("side-new").onclick = () => post({ cmd: "newTab" });
   $("zoom-ind").onclick = () => post({ cmd: "shortcut", name: "zoomReset" });
+  $("win-min").onclick = () => post({ cmd: "windowMinimize" });
+  $("win-max").onclick = () => post({ cmd: "windowToggleMaximize" });
+  $("win-close").onclick = () => post({ cmd: "windowClose" });
 
+  // ---- window dragging, double-click to maximize, system menu, top-edge resize ----
+  const isDragArea = (el) => el && el.classList && (el.classList.contains("drag") || el.id === "tabs" || el.id === "cmdbar" || el.id === "mark" || el.closest("#mark"));
+  let lastDown = { t: 0, x: 0, y: 0 };
+  document.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || !isDragArea(e.target)) return;
+    const now = Date.now();
+    const dbl = now - lastDown.t < 450 && Math.abs(e.screenX - lastDown.x) < 6 && Math.abs(e.screenY - lastDown.y) < 6;
+    lastDown = { t: dbl ? 0 : now, x: e.screenX, y: e.screenY };
+    const inCmd = !!e.target.closest("#cmdbar");
+    if (dbl) post(inCmd ? { cmd: "windowToggleMaximize" } : { cmd: "newTab" });
+    else post({ cmd: "windowDrag" });
+  });
+  document.addEventListener("contextmenu", (e) => {
+    if (isDragArea(e.target) && e.target.closest("#cmdbar")) post({ cmd: "windowSystemMenu", screenX: e.screenX, screenY: e.screenY });
+  });
+  $("resize-top").addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    const c = e.target.closest(".corner");
+    post({ cmd: "windowResize", dir: c ? (c.classList.contains("l") ? "nw" : "ne") : "n" });
+  });
+
+  // ---- address bar ----
   const addr = $("address");
   addr.addEventListener("focus", () => { $("omnibox").classList.add("focus"); setTimeout(() => addr.select(), 0); });
   addr.addEventListener("blur", () => { $("omnibox").classList.remove("focus"); editing = false; if (state) addr.value = state.url || ""; });
@@ -291,11 +436,17 @@
   $("find-prev").onclick = () => post({ cmd: "find", query: fi.value, forward: false, incremental: false });
   $("find-close").onclick = () => post({ cmd: "findClose" });
 
-  // ---- tabs: click, middle-click close, drag to reorder / detach ----
+  // ---- tabs: click, middle-click close, keyboard, drag to reorder / detach ----
   const tabsEl = $("tabs");
+  function closeTabAnimated(tab) {
+    const id = Number(tab.dataset.id);
+    tab.classList.add("leaving");
+    setTimeout(() => post({ cmd: "closeTab", id }), matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 130);
+  }
   tabsEl.addEventListener("pointerdown", (e) => {
     const tab = e.target.closest(".tab");
     if (!tab || e.button !== 0) return;
+    e.stopPropagation();
     if (e.target.closest(".close")) return;
     const id = Number(tab.dataset.id);
     post({ cmd: "activateTab", id });
@@ -305,33 +456,39 @@
   });
   tabsEl.addEventListener("pointermove", (e) => {
     if (!drag) return;
-    const dx = e.clientX - drag.startX;
-    if (!drag.moved && Math.abs(dx) < 5 && Math.abs(e.clientY - drag.startY) < 5) return;
+    const v = vertical();
+    const d = v ? e.clientY - drag.startY : e.clientX - drag.startX;
+    if (!drag.moved && Math.abs(e.clientX - drag.startX) < 5 && Math.abs(e.clientY - drag.startY) < 5) return;
     drag.moved = true;
     drag.el.classList.add("dragging");
+    const pos = (r) => (v ? r.top : r.left), size = (r) => (v ? r.height : r.width);
     const r0 = drag.rects[drag.index];
-    const minDx = drag.rects[0].left - r0.left, maxDx = drag.rects[drag.rects.length - 1].left - r0.left;
-    const cdx = Math.max(minDx, Math.min(maxDx, dx));
-    drag.el.style.transform = "translateX(" + cdx + "px)";
-    const center = r0.left + r0.width / 2 + cdx;
+    const minD = pos(drag.rects[0]) - pos(r0), maxD = pos(drag.rects[drag.rects.length - 1]) - pos(r0);
+    const cd = Math.max(minD, Math.min(maxD, d));
+    drag.el.style.transform = (v ? "translateY(" : "translateX(") + cd + "px)";
+    const center = pos(r0) + size(r0) / 2 + cd;
     // Target slot: the last tab whose midpoint the dragged tab's center has passed.
     let target = 0;
     for (let i = 0; i < drag.rects.length; i++) {
       const r = drag.rects[i];
-      const mid = r.left + r.width / 2;
+      const mid = pos(r) + size(r) / 2;
       if (i < drag.index ? center > mid : center >= mid) target = i;
       if (i < drag.index && center < mid) { target = i; break; }
     }
     drag.target = target;
+    const gap = v ? 3 : 4;
     [...tabsEl.children].forEach((c, i) => {
       if (c === drag.el) return;
       c.classList.add("shift");
       let shift = 0;
-      if (drag.index < target && i > drag.index && i <= target) shift = -r0.width - 1;
-      if (drag.index > target && i < drag.index && i >= target) shift = r0.width + 1;
-      c.style.transform = shift ? "translateX(" + shift + "px)" : "";
+      if (drag.index < target && i > drag.index && i <= target) shift = -size(r0) - gap;
+      if (drag.index > target && i < drag.index && i >= target) shift = size(r0) + gap;
+      c.style.transform = shift ? (v ? "translateY(" : "translateX(") + shift + "px)" : "";
     });
-    drag.out = e.clientY > document.documentElement.clientHeight + 30 || e.clientY < -30;
+    // Dragged well away from the tab strip: detach into a new window on release.
+    const strip = (v ? $("sidebar") : $("shelf")).getBoundingClientRect();
+    drag.out = v ? e.clientX > strip.right + 40 || e.clientX < -30
+                 : e.clientY > strip.bottom + 40 || e.clientY < -30;
   });
   const endDrag = (e) => {
     if (!drag) return;
@@ -348,14 +505,29 @@
   tabsEl.addEventListener("pointercancel", endDrag);
   tabsEl.addEventListener("click", (e) => {
     const tab = e.target.closest(".tab");
-    if (tab && e.target.closest(".close")) post({ cmd: "closeTab", id: Number(tab.dataset.id) });
+    if (tab && e.target.closest(".close")) closeTabAnimated(tab);
   });
   tabsEl.addEventListener("auxclick", (e) => {
     const tab = e.target.closest(".tab");
-    if (tab && e.button === 1) post({ cmd: "closeTab", id: Number(tab.dataset.id) });
+    if (tab && e.button === 1) closeTabAnimated(tab);
   });
   tabsEl.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
-  $("tabstrip").addEventListener("dblclick", (e) => { if (e.target.id === "tabstrip" || e.target.id === "tabs") post({ cmd: "newTab" }); });
+  // Arrow keys move between tabs (roving tabindex); Enter/Space activates, Delete closes.
+  tabsEl.addEventListener("keydown", (e) => {
+    const tab = e.target.closest(".tab");
+    if (!tab) return;
+    const all = [...tabsEl.querySelectorAll(".tab")];
+    const i = all.indexOf(tab);
+    const prevKey = vertical() ? "ArrowUp" : "ArrowLeft", nextKey = vertical() ? "ArrowDown" : "ArrowRight";
+    let to = -1;
+    if (e.key === prevKey) to = Math.max(0, i - 1);
+    else if (e.key === nextKey) to = Math.min(all.length - 1, i + 1);
+    else if (e.key === "Home") to = 0;
+    else if (e.key === "End") to = all.length - 1;
+    else if (e.key === "Enter" || e.key === " ") { post({ cmd: "activateTab", id: Number(tab.dataset.id) }); e.preventDefault(); return; }
+    else if (e.key === "Delete") { closeTabAnimated(tab); e.preventDefault(); return; }
+    if (to >= 0) { all[to].focus(); e.preventDefault(); }
+  });
   window.addEventListener("resize", () => { if (state) renderTabs(); });
   window.addEventListener("contextmenu", (e) => { if (e.target !== addr && e.target !== fi) e.preventDefault(); });
 

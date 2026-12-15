@@ -42,6 +42,8 @@ pub struct Settings {
     pub show_bookmarks_bar: bool,
     pub theme: Theme,
     pub restore_session: bool,
+    /// Tabs in a sidebar on the left instead of the tab shelf.
+    pub vertical_tabs: bool,
     /// Download folder; None = the user's Downloads folder.
     pub download_dir: Option<String>,
 }
@@ -54,6 +56,7 @@ impl Default for Settings {
             show_bookmarks_bar: true,
             theme: Theme::System,
             restore_session: true,
+            vertical_tabs: false,
             download_dir: None,
         }
     }
