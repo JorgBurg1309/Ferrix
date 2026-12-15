@@ -11,4 +11,8 @@ tao = "0.38"
 url = "2.5.9"
 webview2-com = "0.39"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
-wry = "0.58"
+wry = { version = "0.58", features = ["devtools"] }
+
+[profile.release]
+lto = "thin"
+strip = true
