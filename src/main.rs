@@ -5,6 +5,7 @@
 
 mod app;
 mod automation;
+mod bookmarks;
 mod history;
 mod internal_pages;
 mod ipc;

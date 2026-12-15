@@ -1,6 +1,7 @@
 //! A browsing profile: storage plus the user data stores. The normal profile
 //! is disk-backed; the private profile is memory-only.
 
+use crate::bookmarks::Bookmarks;
 use crate::history::History;
 use crate::settings::Settings;
 use crate::storage::Storage;
@@ -9,6 +10,7 @@ pub struct Profile {
     pub storage: Storage,
     pub settings: Settings,
     pub history: History,
+    pub bookmarks: Bookmarks,
     /// Stores changed since the last flush.
     pub history_dirty: bool,
 }
@@ -17,10 +19,12 @@ impl Profile {
     pub fn load(storage: Storage) -> Profile {
         let settings = Settings::load(&storage);
         let history = History::load(&storage);
+        let bookmarks = Bookmarks::load(&storage);
         Profile {
             storage,
             settings,
             history,
+            bookmarks,
             history_dirty: false,
         }
     }
@@ -31,6 +35,8 @@ impl Profile {
             storage: Storage::memory(),
             settings: base.settings.clone(),
             history: History::default(),
+            // Private windows see the user's bookmarks; changes stay in memory.
+            bookmarks: base.bookmarks.clone(),
             history_dirty: false,
         }
     }
@@ -49,6 +55,10 @@ impl Profile {
             self.history.save(&self.storage);
             self.history_dirty = false;
         }
+    }
+
+    pub fn save_bookmarks(&self) {
+        self.bookmarks.save(&self.storage);
     }
 
     pub fn save_settings(&self) {

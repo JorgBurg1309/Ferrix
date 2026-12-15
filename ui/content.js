@@ -4,7 +4,7 @@
       let best = null;
       for (const l of document.querySelectorAll("link[rel]")) {
         const rel = (l.getAttribute("rel") || "").toLowerCase().split(/\s+/);
-        if (!l.href) continue;
+        if (!l.href || l.href === "data:,") continue;
         if (rel.includes("icon")) return l.href;
         if (!best && rel.includes("apple-touch-icon")) best = l.href;
       }

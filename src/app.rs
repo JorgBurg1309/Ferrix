@@ -444,6 +444,101 @@ impl App {
         }
     }
 
+    /// Keep bookmark favicons fresh from open tabs.
+    fn update_bookmark_favicon(&mut self, wid: WindowId, tab: TabId) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        let private = w.private;
+        let Some(t) = w.tabs.iter().find(|t| t.id == tab) else {
+            return;
+        };
+        let (url, fav) = (t.url.clone(), t.favicon.clone());
+        let p = self.profile_mut(private);
+        if p.bookmarks.set_favicon(&url, fav.as_deref()) {
+            p.save_bookmarks();
+            self.refresh_bookmarks(private);
+        }
+    }
+
+    fn bookmarks_json(&self, private: bool) -> serde_json::Value {
+        let items: Vec<_> = self
+            .profile(private)
+            .bookmarks
+            .items()
+            .iter()
+            .map(|b| {
+                json!({"id": b.id, "title": b.title, "url": url_util::real_to_display(&b.url), "favicon": b.favicon})
+            })
+            .collect();
+        json!({"type": "bookmarks", "items": items})
+    }
+
+    /// After bookmarks change: save, then update every window/page of that profile.
+    fn bookmarks_changed(&mut self, private: bool) {
+        self.profile(private).save_bookmarks();
+        self.refresh_bookmarks(private);
+    }
+
+    fn refresh_bookmarks(&mut self, private: bool) {
+        let wids: Vec<_> = self
+            .windows
+            .iter()
+            .filter(|(_, w)| w.private == private)
+            .map(|(id, _)| *id)
+            .collect();
+        let msg = self.bookmarks_json(private);
+        for wid in wids {
+            self.push_state(wid);
+            let pages: Vec<TabId> = self.windows[&wid]
+                .tabs
+                .iter()
+                .filter(|t| url_util::internal_page_name(&t.url).as_deref() == Some("bookmarks"))
+                .map(|t| t.id)
+                .collect();
+            for tab in pages {
+                self.send_to_tab(tab, msg.clone());
+            }
+        }
+    }
+
+    /// Ctrl+D / star: bookmark the active page, or remove the bookmark.
+    fn toggle_bookmark(&mut self, wid: WindowId) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        let private = w.private;
+        let Some(t) = w.active_tab() else {
+            return;
+        };
+        let (url, title, fav) = (t.url.clone(), t.display_title(), t.favicon.clone());
+        if t.display_url().is_empty() {
+            return; // nothing to bookmark on the new tab page
+        }
+        let p = self.profile_mut(private);
+        if !p.bookmarks.remove_url(&url) {
+            p.bookmarks
+                .add(&title, &url, fav.as_deref(), crate::storage::now_ms());
+        }
+        self.bookmarks_changed(private);
+    }
+
+    fn set_bookmarks_bar(&mut self, show: bool) {
+        self.profile.settings.show_bookmarks_bar = show;
+        self.profile.save_settings();
+        if let Some(p) = self.private_profile.as_mut() {
+            p.settings.show_bookmarks_bar = show;
+        }
+        let wids: Vec<_> = self.windows.keys().copied().collect();
+        for wid in wids {
+            if let Some(w) = self.windows.get_mut(&wid) {
+                w.show_bookmarks_bar = show;
+                w.layout();
+            }
+            self.push_state(wid);
+        }
+    }
+
     /// Save changed stores to disk.
     pub fn flush(&mut self) {
         self.profile.flush();
@@ -513,8 +608,10 @@ impl App {
             "canForward": active.is_some_and(|t| t.can_forward),
             "loading": active.is_some_and(|t| t.loading),
             "zoom": active.map(|t| t.zoom).unwrap_or(1.0),
-            "bookmarked": false,
-            "bookmarks": [],
+            "bookmarked": active.is_some_and(|t| profile.bookmarks.is_bookmarked(&t.url)),
+            "bookmarks": profile.bookmarks.items().iter().map(|b| json!({
+                "id": b.id, "title": b.title, "url": url_util::real_to_display(&b.url), "favicon": b.favicon,
+            })).collect::<Vec<_>>(),
             "showBookmarksBar": w.show_bookmarks_bar,
             "private": private,
             "dark": false,
@@ -840,6 +937,7 @@ impl App {
                         t.refresh_nav_state();
                     }
                     self.update_history(wid, tab, true);
+                    self.update_bookmark_favicon(wid, tab);
                     self.after_change(wid);
                 }
             }
@@ -868,6 +966,41 @@ impl App {
                 if p.history.remove(&urls) > 0 {
                     p.history_dirty = true;
                 }
+            }
+            Msg::BookmarksList => {
+                if let Some(tab) = from_tab {
+                    let msg = self.bookmarks_json(self.is_private(wid));
+                    self.send_to_tab(tab, msg);
+                }
+            }
+            Msg::BookmarksAdd { title, url } => {
+                let private = self.is_private(wid);
+                if let Some(url) = self.resolve(wid, &url) {
+                    self.profile_mut(private).bookmarks.add(
+                        &title,
+                        &url,
+                        None,
+                        crate::storage::now_ms(),
+                    );
+                }
+                self.bookmarks_changed(private);
+            }
+            Msg::BookmarksUpdate { id, title, url } => {
+                let private = self.is_private(wid);
+                if let Some(url) = self.resolve(wid, &url) {
+                    self.profile_mut(private).bookmarks.update(id, &title, &url);
+                }
+                self.bookmarks_changed(private);
+            }
+            Msg::BookmarksDelete { id } => {
+                let private = self.is_private(wid);
+                self.profile_mut(private).bookmarks.remove(id);
+                self.bookmarks_changed(private);
+            }
+            Msg::BookmarksMove { id, index } => {
+                let private = self.is_private(wid);
+                self.profile_mut(private).bookmarks.move_to(id, index);
+                self.bookmarks_changed(private);
             }
             Msg::HistoryClear => {
                 let p = self.profile_mut(self.is_private(wid));
@@ -962,6 +1095,12 @@ impl App {
                 self.open_window(target, true, vec![]);
             }
             "history" => self.open_internal(wid, "history"),
+            "bookmarks" => self.open_internal(wid, "bookmarks"),
+            "bookmark" => self.toggle_bookmark(wid),
+            "toggleBookmarksBar" => {
+                let show = !self.profile.settings.show_bookmarks_bar;
+                self.set_bookmarks_bar(show);
+            }
             "devtools" => {
                 if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
                     if t.webview.is_devtools_open() {
