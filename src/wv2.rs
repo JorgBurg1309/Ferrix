@@ -183,6 +183,22 @@ pub fn branded_user_agent(default: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn clear_kinds_keep_passwords_unless_asked() {
+        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+        let k = super::clear_kinds(true, false, false).0;
+        assert_ne!(k & COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE.0, 0);
+        assert_ne!(k & COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0, 0);
+        assert_eq!(k & COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE.0, 0);
+        assert_eq!(k & COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL.0, 0);
+        assert_eq!(k & COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY.0, 0);
+        let p = super::clear_kinds(false, true, false).0;
+        assert_eq!(p, COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE.0);
+        let a = super::clear_kinds(false, false, true).0;
+        assert_eq!(a, COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL.0);
+        assert_eq!(super::clear_kinds(false, false, false).0, 0);
+    }
+
     use super::*;
 
     #[test]
@@ -637,11 +653,65 @@ pub fn delete_site_data(webview: &WebView, site: &str, visited: &[&str]) {
     }
 }
 
+/// Turn the built-in password saving and general (address, form) autofill on or off for
+/// a tab; takes effect from its next page.
+pub fn set_autofill(webview: &WebView, passwords: bool, general: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings4;
+    let settings =
+        unsafe { webview.webview().Settings() }.and_then(|s| s.cast::<ICoreWebView2Settings4>());
+    match settings {
+        Ok(s) => unsafe {
+            let _ = s.SetIsPasswordAutosaveEnabled(passwords);
+            let _ = s.SetIsGeneralAutofillEnabled(general);
+        },
+        Err(e) => eprintln!("[autofill] settings not available: {e}"),
+    }
+}
+
+/// What "Clear browsing data" deletes from the WebView2 profile.
+pub fn clear_kinds(
+    site_data: bool,
+    passwords: bool,
+    autofill: bool,
+) -> webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_BROWSING_DATA_KINDS {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    let mut k = 0;
+    if site_data {
+        k |= COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE.0
+            | COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE.0;
+    }
+    if passwords {
+        k |= COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE.0;
+    }
+    if autofill {
+        k |= COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL.0;
+    }
+    COREWEBVIEW2_BROWSING_DATA_KINDS(k)
+}
+
 /// Clear cookies and site data (storage) of the webview's whole profile; `done` runs
 /// when finished.
 pub fn clear_all_site_data(webview: &WebView, done: impl FnOnce() + 'static) {
+    clear_browsing_data(
+        webview,
+        webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE,
+        done,
+    );
+}
+
+/// Clear the given kinds of data from the webview's whole profile; `done` runs when
+/// finished (or at once when nothing can be cleared).
+pub fn clear_browsing_data(
+    webview: &WebView,
+    kinds: webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_BROWSING_DATA_KINDS,
+    done: impl FnOnce() + 'static,
+) {
     use webview2_com::ClearBrowsingDataCompletedHandler;
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    if kinds.0 == 0 {
+        done();
+        return;
+    }
     let profile = webview
         .webview()
         .cast::<ICoreWebView2_13>()
@@ -654,7 +724,7 @@ pub fn clear_all_site_data(webview: &WebView, done: impl FnOnce() + 'static) {
     let done = std::cell::RefCell::new(Some(done));
     let r = unsafe {
         profile.ClearBrowsingData(
-            COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE,
+            kinds,
             &ClearBrowsingDataCompletedHandler::create(Box::new(move |_| {
                 if let Some(f) = done.borrow_mut().take() {
                     f();
@@ -664,6 +734,6 @@ pub fn clear_all_site_data(webview: &WebView, done: impl FnOnce() + 'static) {
         )
     };
     if let Err(e) = r {
-        eprintln!("[cookies] clearing site data failed: {e}");
+        eprintln!("[clear] clearing browsing data failed: {e}");
     }
 }

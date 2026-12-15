@@ -295,6 +295,10 @@ pub enum Msg {
         history: bool,
         downloads: bool,
         cookies: bool,
+        #[serde(default)]
+        passwords: bool,
+        #[serde(default)]
+        autofill: bool,
     },
 }
 

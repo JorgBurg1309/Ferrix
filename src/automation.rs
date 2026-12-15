@@ -8,6 +8,7 @@
 //! - `msg <json>`           inject a browser-UI IPC message
 //! - `rclick <x> <y>`       right-click the active page at CSS px (real input via DevTools)
 //! - `click <x> <y>`        left-click the active page at CSS px (a real user gesture)
+//! - `type <text>`         type text into the focused field of the active page (real input)
 //! - `dump`                 log the browser state as JSON
 //! - `movewindow <x> <y>`   move the focused window (logical screen px)
 //! - `shot <name>`          screenshot the window to `shots/<name>.png` (tools/shot.ps1)
@@ -36,6 +37,8 @@ pub enum Command {
     Dump,
     /// Click the active page at (x, y) CSS px: (right button?, x, y).
     Click(bool, f64, f64),
+    /// Type text into the focused element of the active page, as a user would.
+    Type(String),
     /// Move the focused window to a logical screen position.
     MoveWindow(f64, f64),
     Log(String),
@@ -151,6 +154,7 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                         .map(|v| v.parse::<f64>().unwrap_or(0.0));
                     Command::MoveWindow(it.next().unwrap_or(0.0), it.next().unwrap_or(0.0))
                 }
+                "type" => Command::Type(arg),
                 "log" => Command::Log(arg),
                 "quit" => Command::Quit,
                 other => {

@@ -62,6 +62,10 @@ pub struct Settings {
     pub clear_on_exit: bool,
     /// Ask sites not to track or sell data ("Do Not Track" and Global Privacy Control).
     pub privacy_signals: bool,
+    /// Offer to save passwords and fill them in (the web engine's password manager).
+    pub save_passwords: bool,
+    /// Fill in addresses and other form data the user typed before.
+    pub autofill: bool,
 }
 
 impl Default for Settings {
@@ -81,6 +85,8 @@ impl Default for Settings {
             adblock_allowed: Vec::new(),
             popups_allowed: Vec::new(),
             privacy_signals: false,
+            save_passwords: true,
+            autofill: true,
             clear_on_exit: false,
         }
     }

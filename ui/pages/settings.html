@@ -39,7 +39,7 @@
 <body>
 <header class="top"><h1>Settings</h1><span class="saved" id="saved">Saved</span></header>
 <nav class="side"><a href="#startup">On startup</a><a href="#search">Search engine</a><a href="#appearance">Appearance</a>
-  <a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#permissions">Site permissions</a><a href="#sitedata">Cookies and site data</a><a href="#privacy">Clear data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
+  <a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#passwords">Passwords and autofill</a><a href="#permissions">Site permissions</a><a href="#sitedata">Cookies and site data</a><a href="#privacy">Clear data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
 <main>
   <div class="card private-only"><div class="note">This is a private window: changes made here apply only to this private session and are not saved.</div></div>
 
@@ -118,6 +118,22 @@
     </div>
   </div>
 
+  <div class="card" id="passwords">
+    <h2>Passwords and autofill</h2>
+    <div class="set">
+      <div class="label">Offer to save passwords<div class="muted">Ferrix asks after you sign in, and fills the password in next time. Saved passwords stay on this computer, in your Ferrix profile.</div></div>
+      <input type="checkbox" class="toggle" id="savepw">
+    </div>
+    <div class="set">
+      <div class="label">Fill in forms<div class="muted">Suggests addresses and other details you typed in forms before</div></div>
+      <input type="checkbox" class="toggle" id="autofill">
+    </div>
+    <div class="set">
+      <div class="label">Delete saved passwords and form data<div class="muted">You can also choose them under Clear browsing data</div></div>
+      <button class="btn" id="pw-clear">Delete…</button>
+    </div>
+  </div>
+
   <div class="card" id="permissions">
     <h2>Site permissions</h2>
     <div class="note" id="perm-empty">Sites ask before they use your camera, microphone, location, notifications or clipboard. Your answers appear here.</div>
@@ -144,6 +160,8 @@
       <label><input type="checkbox" id="c-history" checked> Browsing history</label>
       <label><input type="checkbox" id="c-downloads" checked> Download history <span class="muted">(files are not deleted)</span></label>
       <label><input type="checkbox" id="c-cookies" checked> Cookies, site data and cached files</label>
+      <label><input type="checkbox" id="c-passwords"> Saved passwords</label>
+      <label><input type="checkbox" id="c-autofill"> Autofill form data</label>
     </div>
     <div class="set" style="justify-content:flex-end"><span class="muted" id="cleared"></span><button class="btn danger" id="clear">Clear data</button></div>
   </div>
@@ -169,6 +187,8 @@
     $("allowed-empty").hidden = allowed.length > 0;
     $("clearexit").checked = !!m.clearOnExit;
     $("dnt").checked = !!m.privacySignals;
+    $("savepw").checked = m.savePasswords !== false;
+    $("autofill").checked = m.autofill !== false;
     const perms = m.permissions || [];
     $("perm-empty").hidden = perms.length > 0;
     $("perm-list").innerHTML = perms.map((s) => '<div class="perm-site" data-origin="' + rb.esc(s.origin) + '"><div class="head"><b>' +
@@ -217,6 +237,8 @@
   $("sd-all").onclick = () => rb.send({ cmd: "settings.clearData", history: false, downloads: false, cookies: true });
   $("clearexit").onchange = () => set("clearOnExit", $("clearexit").checked);
   $("dnt").onchange = () => set("privacySignals", $("dnt").checked);
+  $("savepw").onchange = () => set("savePasswords", $("savepw").checked);
+  $("autofill").onchange = () => set("autofill", $("autofill").checked);
 
   $("engine").onchange = () => set("searchEngine", $("engine").value);
   $("theme").onchange = () => set("theme", $("theme").value);
@@ -250,7 +272,13 @@
   $("home-url").addEventListener("change", () => { $("home-custom").checked = true; set("homepage", $("home-url").value || "ferrix://newtab"); });
   $("home-url").addEventListener("focus", () => { $("home-custom").checked = true; });
   $("clear").onclick = () => {
-    rb.send({ cmd: "settings.clearData", history: $("c-history").checked, downloads: $("c-downloads").checked, cookies: $("c-cookies").checked });
+    rb.send({ cmd: "settings.clearData", history: $("c-history").checked, downloads: $("c-downloads").checked, cookies: $("c-cookies").checked,
+      passwords: $("c-passwords").checked, autofill: $("c-autofill").checked });
+  };
+  $("pw-clear").onclick = () => {
+    for (const [id, on] of [["c-history", false], ["c-downloads", false], ["c-cookies", false], ["c-passwords", true], ["c-autofill", true]]) $(id).checked = on;
+    $("privacy").scrollIntoView({ behavior: "smooth" });
+    $("clear").focus({ preventScroll: true });
   };
   $("shortcuts-link").onclick = (e) => { e.preventDefault(); rb.send({ cmd: "openUrl", url: "ferrix://shortcuts", newTab: false }); };
   if (location.hash === "#clear") setTimeout(() => $("privacy").scrollIntoView(), 100);

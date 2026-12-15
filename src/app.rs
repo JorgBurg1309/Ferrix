@@ -1143,6 +1143,10 @@ impl App {
         if let Err(e) = crate::wv2::attach_blocker(&webview, tab, private, self.blocker.clone()) {
             eprintln!("[app] blocker hook failed: {e}");
         }
+        {
+            let st = &self.profile(private).settings;
+            crate::wv2::set_autofill(&webview, st.save_passwords, st.autofill);
+        }
         if let Err(e) = crate::wv2::attach_permissions(&webview, tab, self.proxy.clone()) {
             eprintln!("[app] permission hook failed: {e}");
         }
@@ -2289,6 +2293,8 @@ impl App {
             "popupsAllowed": s.popups_allowed,
             "clearOnExit": s.clear_on_exit,
             "privacySignals": s.privacy_signals,
+            "savePasswords": s.save_passwords,
+            "autofill": s.autofill,
             "permissions": self.profile(private).permissions.json(),
             "verticalTabs": s.vertical_tabs,
             "downloadDir": self.download_dir.borrow().display().to_string(),
@@ -2332,6 +2338,20 @@ impl App {
                 }
             }
             "clearOnExit" => self.profile_mut(private).settings.clear_on_exit = as_bool,
+            "savePasswords" | "autofill" => {
+                let st = &mut self.profile_mut(private).settings;
+                if key == "savePasswords" {
+                    st.save_passwords = as_bool;
+                } else {
+                    st.autofill = as_bool;
+                }
+                let (pw, af) = (st.save_passwords, st.autofill);
+                for w in self.windows.values().filter(|w| w.private == private) {
+                    for t in w.tabs.iter() {
+                        crate::wv2::set_autofill(&t.webview, pw, af);
+                    }
+                }
+            }
             "privacySignals" => {
                 self.profile_mut(private).settings.privacy_signals = as_bool;
                 let both = !private && self.private_profile.is_none();
@@ -2422,7 +2442,8 @@ impl App {
         wid: WindowId,
         history: bool,
         downloads: bool,
-        cookies: bool,
+        // Cookies/site data/cache, saved passwords, autofill data.
+        [cookies, passwords, autofill]: [bool; 3],
     ) {
         let private = self.is_private(wid);
         let mut what = Vec::new();
@@ -2437,14 +2458,20 @@ impl App {
             p.downloads_dirty = true;
             what.push("download history");
         }
-        if cookies {
-            // Clears cookies, cache and site storage for the whole WebView2 profile.
-            if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab())
-                && let Err(e) = t.webview.clear_all_browsing_data()
-            {
-                eprintln!("[settings] clearing browsing data failed: {e}");
+        // Cookies, cache and site storage (and saved passwords / autofill data when asked)
+        // for the whole WebView2 profile.
+        if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
+            let kinds = crate::wv2::clear_kinds(cookies, passwords, autofill);
+            crate::wv2::clear_browsing_data(&t.webview, kinds, || {});
+        }
+        for (on, name) in [
+            (cookies, "cookies and cache"),
+            (passwords, "saved passwords"),
+            (autofill, "autofill data"),
+        ] {
+            if on {
+                what.push(name);
             }
-            what.push("cookies and cache");
         }
         if history {
             self.closed_tabs.clear(private);
@@ -2810,6 +2837,12 @@ impl App {
                         let p = json!({"type": kind, "x": x, "y": y, "button": button, "clickCount": 1});
                         crate::wv2::cdp(&t.webview, "Input.dispatchMouseEvent", &p.to_string());
                     }
+                }
+            }
+            C::Type(text) => {
+                if let Some(t) = self.windows[&wid].active_tab() {
+                    let p = json!({"text": text});
+                    crate::wv2::cdp(&t.webview, "Input.insertText", &p.to_string());
                 }
             }
             C::MoveWindow(x, y) => {
@@ -4578,7 +4611,9 @@ impl App {
                 history,
                 downloads,
                 cookies,
-            } => self.clear_browsing_data(wid, history, downloads, cookies),
+                passwords,
+                autofill,
+            } => self.clear_browsing_data(wid, history, downloads, [cookies, passwords, autofill]),
             Msg::HistoryClear => {
                 let p = self.profile_mut(self.is_private(wid));
                 p.history.clear();
