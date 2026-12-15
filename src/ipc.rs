@@ -52,7 +52,11 @@ pub enum Msg {
     },
     MenuAction {
         action: String,
+        /// Keep the menu open (zoom buttons).
+        #[serde(default)]
+        keep: bool,
     },
+    MenuClose,
     Shortcut {
         name: String,
     },

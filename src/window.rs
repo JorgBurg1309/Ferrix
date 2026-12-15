@@ -101,6 +101,10 @@ pub struct BrowserWindow {
     pub show_bookmarks_bar: bool,
     /// Script calls queued until the chrome webview reports ready.
     pub pending_chrome_js: Vec<String>,
+    /// The ⋮ menu popup, when open.
+    pub popup: Option<WebView>,
+    /// When the popup last closed (to make the ⋮ button toggle).
+    pub popup_closed_at: Option<std::time::Instant>,
 }
 
 impl BrowserWindow {

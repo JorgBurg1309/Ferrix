@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+  :root { --bg: #ffffff; --text: #202124; --muted: #5f6368; --hover: #f1f3f4; --sep: #dadce0; --accent: #1a73e8; }
+  body.dark { --bg: #292a2d; --text: #e8eaed; --muted: #9aa0a6; --hover: #3c4043; --sep: #3c4043; --accent: #8ab4f8; }
+  body.private { --bg: #303034; --text: #e8eaed; --muted: #b0b3b8; --hover: #45454a; --sep: #45454a; --accent: #c58af9; }
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; }
+  body { background: var(--bg); color: var(--text); font: 13px "Segoe UI", system-ui, sans-serif; box-sizing: border-box;
+    border: 1px solid var(--sep); padding: 6px 0; }
+  .item { display: flex; align-items: center; height: 30px; padding: 0 14px 0 16px; cursor: default; }
+  .item:hover, .item.kb { background: var(--hover); }
+  .item .label { flex: 1; }
+  .item .key { color: var(--muted); font-size: 12px; }
+  .item .check { width: 16px; color: var(--accent); margin-left: -4px; margin-right: 4px; }
+  .sep { height: 1px; background: var(--sep); margin: 6px 0; }
+  .zoom { display: flex; align-items: center; height: 34px; padding: 0 8px 0 16px; }
+  .zoom .label { flex: 1; }
+  .zoom button { border: none; background: transparent; color: var(--text); width: 34px; height: 30px; border-radius: 4px; font-size: 16px; }
+  .zoom button:hover { background: var(--hover); }
+  .zoom .pct { width: 48px; text-align: center; }
+  .zoom .fs { margin-left: 6px; border-left: 1px solid var(--sep) !important; border-radius: 0 4px 4px 0; }
+</style></head>
+<body>
+<div class="item" data-a="newTab"><span class="label">New tab</span><span class="key">Ctrl+T</span></div>
+<div class="item" data-a="newWindow"><span class="label">New window</span><span class="key">Ctrl+N</span></div>
+<div class="item" data-a="newPrivateWindow"><span class="label">New private window</span><span class="key">Ctrl+Shift+N</span></div>
+<div class="sep"></div>
+<div class="item" data-a="history"><span class="label">History</span><span class="key">Ctrl+H</span></div>
+<div class="item" data-a="downloads"><span class="label">Downloads</span><span class="key">Ctrl+J</span></div>
+<div class="item" data-a="bookmarks"><span class="label">Bookmark manager</span><span class="key">Ctrl+Shift+O</span></div>
+<div class="item" data-a="toggleBookmarksBar"><span class="check" id="bm-check"></span><span class="label">Show bookmarks bar</span><span class="key">Ctrl+Shift+B</span></div>
+<div class="sep"></div>
+<div class="zoom"><span class="label">Zoom</span>
+  <button data-a="zoomOut" data-keep="1" title="Zoom out (Ctrl+-)">&minus;</button><span class="pct" id="pct">100%</span>
+  <button data-a="zoomIn" data-keep="1" title="Zoom in (Ctrl++)">+</button>
+  <button class="fs" data-a="fullscreen" title="Full screen (F11)">&#x26F6;</button></div>
+<div class="sep"></div>
+<div class="item" data-a="find"><span class="label">Find...</span><span class="key">Ctrl+F</span></div>
+<div class="item" data-a="print"><span class="label">Print...</span><span class="key">Ctrl+P</span></div>
+<div class="item" data-a="devtools"><span class="label">Developer tools</span><span class="key">F12</span></div>
+<div class="sep"></div>
+<div class="item" data-a="settings"><span class="label">Settings</span><span class="key">Ctrl+,</span></div>
+<div class="item" data-a="shortcuts"><span class="label">Keyboard shortcuts</span><span class="key">Ctrl+/</span></div>
+<div class="item" data-a="closeWindow"><span class="label">Close window</span><span class="key">Ctrl+Shift+W</span></div>
+<div class="item" data-a="exit"><span class="label">Exit</span></div>
+<script>
+  const post = (m) => window.ipc.postMessage(JSON.stringify(m));
+  window.menuState = (s) => {
+    document.body.classList.toggle("dark", !!s.dark && !s.private);
+    document.body.classList.toggle("private", !!s.private);
+    document.getElementById("pct").textContent = Math.round((s.zoom || 1) * 100) + "%";
+    document.getElementById("bm-check").textContent = s.bookmarksBar ? "✓" : "";
+  };
+  window.menuState(__STATE__);
+  document.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-a]");
+    if (el) post({ cmd: "menuAction", action: el.dataset.a, keep: !!el.dataset.keep });
+  });
+  // keyboard navigation
+  const items = [...document.querySelectorAll(".item")];
+  let kb = -1;
+  const mark = () => items.forEach((it, i) => it.classList.toggle("kb", i === kb));
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") post({ cmd: "menuClose" });
+    else if (e.key === "ArrowDown") { kb = (kb + 1) % items.length; mark(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { kb = (kb - 1 + items.length) % items.length; mark(); e.preventDefault(); }
+    else if (e.key === "Enter" && kb >= 0) post({ cmd: "menuAction", action: items[kb].dataset.a, keep: false });
+  });
+  window.addEventListener("blur", () => post({ cmd: "menuClose" }));
+  window.addEventListener("contextmenu", (e) => e.preventDefault());
+</script>
+</body></html>

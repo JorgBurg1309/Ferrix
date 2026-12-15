@@ -30,11 +30,18 @@ const CHROME_HTML: &str = include_str!("../ui/chrome.html");
 const SHORTCUTS_JS: &str = include_str!("../ui/shortcuts.js");
 const CONTENT_JS: &str = include_str!("../ui/content.js");
 const FIND_JS: &str = include_str!("../ui/find.js");
+const MENU_HTML: &str = include_str!("../ui/menu.html");
+const MENU_W: f64 = 300.0;
+const MENU_H: f64 = 492.0;
 
 /// Events posted from webview callbacks to the event loop.
 #[derive(Debug)]
 pub enum UserEvent {
     ChromeIpc {
+        window: WindowId,
+        body: String,
+    },
+    PopupIpc {
         window: WindowId,
         body: String,
     },
@@ -339,6 +346,8 @@ impl App {
             chrome_ready: false,
             show_bookmarks_bar: self.profile(private).settings.show_bookmarks_bar,
             pending_chrome_js: Vec::new(),
+            popup: None,
+            popup_closed_at: None,
         };
         bw.layout();
         self.windows.insert(wid, bw);
@@ -407,7 +416,93 @@ impl App {
         }
     }
 
+    fn menu_state(&self, wid: WindowId) -> serde_json::Value {
+        let w = &self.windows[&wid];
+        json!({
+            "dark": self.is_dark(wid),
+            "private": w.private,
+            "zoom": w.active_tab().map(|t| t.zoom).unwrap_or(1.0),
+            "bookmarksBar": w.show_bookmarks_bar,
+        })
+    }
+
+    /// Toggle the ⋮ menu. `x`,`y`: bottom-right corner of the menu button (logical px).
+    fn toggle_menu(&mut self, wid: WindowId, x: f64, y: f64) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        if w.popup.is_some() {
+            self.close_menu(wid);
+            return;
+        }
+        // The click on ⋮ blurred (and closed) the open menu just before this message.
+        if w.popup_closed_at
+            .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(300))
+        {
+            return;
+        }
+        let private = w.private;
+        let size = w
+            .window
+            .inner_size()
+            .to_logical::<f64>(w.window.scale_factor());
+        let left = (x - MENU_W).clamp(0.0, (size.width - MENU_W).max(0.0));
+        let top = y.min((size.height - MENU_H).max(0.0));
+        let html = MENU_HTML.replace("__STATE__", &self.menu_state(wid).to_string());
+        let theme = self.wry_theme();
+        let proxy = self.proxy.clone();
+        let popup = WebViewBuilder::new_with_web_context(Self::context(
+            &mut self.web_context,
+            &mut self.private_context,
+            private,
+        ))
+        .with_html(html)
+        .with_bounds(wry::Rect {
+            position: wry::dpi::LogicalPosition::new(left, top).into(),
+            size: wry::dpi::LogicalSize::new(MENU_W, MENU_H).into(),
+        })
+        .with_ipc_handler(move |req| {
+            let _ = proxy.send_event(UserEvent::PopupIpc {
+                window: wid,
+                body: req.into_body(),
+            });
+        })
+        .with_navigation_handler(|url| !(url.starts_with("http") || url.starts_with("file")))
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_browser_accelerator_keys(false)
+        .with_default_context_menus(false)
+        .with_hotkeys_zoom(false)
+        .with_incognito(private)
+        .with_theme(theme)
+        .with_focused(true)
+        .build_as_child(&self.windows[&wid].window);
+        match popup {
+            Ok(p) => {
+                let _ = p.focus();
+                if let Some(w) = self.windows.get_mut(&wid) {
+                    w.popup = Some(p);
+                }
+            }
+            Err(e) => eprintln!("[menu] popup failed: {e}"),
+        }
+    }
+
+    fn close_menu(&mut self, wid: WindowId) {
+        if let Some(w) = self.windows.get_mut(&wid)
+            && w.popup.take().is_some()
+        {
+            w.popup_closed_at = Some(std::time::Instant::now());
+        }
+    }
+
+    fn update_menu(&self, wid: WindowId) {
+        if let Some(p) = self.windows.get(&wid).and_then(|w| w.popup.as_ref()) {
+            let _ = p.evaluate_script(&js_call("menuState", &self.menu_state(wid)));
+        }
+    }
+
     pub fn on_resized(&mut self, wid: WindowId) {
+        self.close_menu(wid);
         if let Some(w) = self.windows.get(&wid) {
             w.layout();
         }
@@ -539,6 +634,7 @@ impl App {
     }
 
     fn activate_index(&mut self, wid: WindowId, idx: usize) {
+        self.close_menu(wid);
         let Some(w) = self.windows.get_mut(&wid) else {
             return;
         };
@@ -1247,6 +1343,26 @@ impl App {
                     eprintln!("[ipc] bad chrome message: {body}");
                 }
             }
+            UserEvent::PopupIpc { window, body } => match Msg::parse(&body) {
+                Some((Msg::MenuAction { action, keep }, _)) => {
+                    if !keep {
+                        self.close_menu(window);
+                    }
+                    if action == "exit" {
+                        let ids: Vec<_> = self.windows.keys().copied().collect();
+                        for id in ids {
+                            self.close_window(id);
+                        }
+                        return;
+                    }
+                    self.shortcut(target, window, &action);
+                    if keep {
+                        self.update_menu(window);
+                    }
+                }
+                Some((Msg::MenuClose, _)) => self.close_menu(window),
+                _ => {}
+            },
             UserEvent::ContentIpc { tab, url, body } => {
                 let Some(wid) = self.window_of_tab(tab) else {
                     return;
@@ -1645,6 +1761,7 @@ impl App {
                 p.history.clear();
                 p.history_dirty = true;
             }
+            Msg::Menu { x, y } => self.toggle_menu(wid, x, y),
             other => eprintln!("[app] unhandled message: {other:?}"),
         }
     }
@@ -1751,6 +1868,7 @@ impl App {
             "bookmarks" => self.open_internal(wid, "bookmarks"),
             "downloads" => self.open_internal(wid, "downloads"),
             "settings" => self.open_internal(wid, "settings"),
+            "shortcuts" => self.open_internal(wid, "shortcuts"),
             "clearData" => {
                 let url = url_util::internal_to_real("rb://settings#clear");
                 self.create_tab(wid, &url, None, true);

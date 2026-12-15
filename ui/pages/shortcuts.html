@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Keyboard shortcuts</title>
+<link rel="stylesheet" href="/_rb/common.css"><script src="/_rb/common.js"></script>
+<style>
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 9px 16px; border-top: 1px solid var(--border); }
+  tr:first-child td { border-top: none; }
+  td:last-child { text-align: right; white-space: nowrap; }
+  kbd { font: 12px "Segoe UI", sans-serif; background: var(--input); border: 1px solid var(--border); border-bottom-width: 2px;
+    border-radius: 4px; padding: 2px 6px; margin-left: 4px; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  .card { margin-bottom: 0; }
+</style></head>
+<body>
+<header class="top"><h1>Keyboard shortcuts</h1></header>
+<main style="max-width:1100px">
+<div class="grid" id="grid"></div>
+</main>
+<script>
+  const groups = [
+    ["Tabs and windows", [
+      ["New tab", "Ctrl+T"], ["Close tab", "Ctrl+W", "Ctrl+F4"], ["Reopen closed tab", "Ctrl+Shift+T"],
+      ["Next tab", "Ctrl+Tab", "Ctrl+PgDn"], ["Previous tab", "Ctrl+Shift+Tab", "Ctrl+PgUp"],
+      ["Go to tab 1-8", "Ctrl+1 ... Ctrl+8"], ["Go to last tab", "Ctrl+9"],
+      ["New window", "Ctrl+N"], ["New private window", "Ctrl+Shift+N"], ["Close window", "Ctrl+Shift+W"],
+      ["Reorder tabs", "Drag a tab"], ["Move tab to a new window", "Drag a tab out of the tab strip"],
+      ["Close a tab", "Middle-click the tab"]]],
+    ["Navigation", [
+      ["Focus address bar", "Ctrl+L", "Alt+D", "F6"], ["Back", "Alt+Left"], ["Forward", "Alt+Right"],
+      ["Reload", "Ctrl+R", "F5"], ["Stop loading", "Esc"], ["Home page", "Alt+Home"],
+      ["Open address in a new tab", "Alt+Enter (in address bar)"], ["Search instead of opening a URL", "Start with ?"]]],
+    ["Page", [
+      ["Find in page", "Ctrl+F"], ["Next / previous match", "Enter / Shift+Enter", "F3 / Shift+F3"], ["Close find bar", "Esc"],
+      ["Zoom in", "Ctrl++", "Ctrl+wheel"], ["Zoom out", "Ctrl+-"], ["Reset zoom", "Ctrl+0"],
+      ["Full screen", "F11"], ["Print", "Ctrl+P"], ["Developer tools", "F12", "Ctrl+Shift+I"]]],
+    ["Browser", [
+      ["Bookmark this page", "Ctrl+D"], ["Show / hide bookmarks bar", "Ctrl+Shift+B"], ["Bookmark manager", "Ctrl+Shift+O"],
+      ["History", "Ctrl+H"], ["Downloads", "Ctrl+J"], ["Settings", "Ctrl+,"], ["Clear browsing data", "Ctrl+Shift+Delete"],
+      ["Keyboard shortcuts", "Ctrl+/"]]],
+  ];
+  const kbd = (s) => s.split(" / ").map((p) => '<kbd>' + rb.esc(p) + '</kbd>').join(" / ");
+  document.getElementById("grid").innerHTML = groups.map(([title, rows]) =>
+    '<div class="card"><h2>' + rb.esc(title) + '</h2><table>' +
+    rows.map(([what, ...keys]) => '<tr><td>' + rb.esc(what) + '</td><td>' + keys.map(kbd).join(' ') + '</td></tr>').join("") +
+    '</table></div>').join("");
+  rb.send({ cmd: "newtab.data" }); // only to receive the theme
+</script>
+</body></html>
