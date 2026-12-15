@@ -2,6 +2,8 @@
 //! routing of IPC messages / webview events.
 
 use crate::automation;
+use crate::download_hook::{self, DownloadEvent};
+use crate::downloads::{self, DownloadState};
 use crate::internal_pages;
 use crate::ipc::{self, Msg};
 use crate::profile::Profile;
@@ -9,11 +11,15 @@ use crate::storage::Storage;
 use crate::url_util::{self, NEW_TAB_URL};
 use crate::window::{BrowserWindow, FindState, Tab, TabId, js_call, step_zoom};
 use serde_json::json;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::rc::Rc;
 use tao::dpi::LogicalSize;
 use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
+use tao::platform::windows::WindowExtWindows;
 use tao::window::{Fullscreen, WindowBuilder, WindowId};
+use wry::WebViewExtWindows;
 use wry::{
     NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
 };
@@ -51,17 +57,18 @@ pub enum UserEvent {
         tab: TabId,
         url: String,
     },
-    DownloadStarted {
-        tab: TabId,
-        url: String,
-        path: PathBuf,
-    },
-    DownloadCompleted {
-        url: String,
-        path: Option<PathBuf>,
-        success: bool,
-    },
+    Download(DownloadEvent),
     Automation(automation::Command),
+}
+
+/// A running download and where it lives.
+#[derive(Debug, Clone, Copy)]
+struct DownloadOp {
+    private: bool,
+    /// Id in the profile's download list.
+    id: u64,
+    /// Tab whose webview performs the download.
+    tab: TabId,
 }
 
 pub struct App {
@@ -74,6 +81,12 @@ pub struct App {
     token: String,
     /// Recently closed tabs (window privacy, url) for Ctrl+Shift+T.
     closed_tabs: Vec<(bool, String)>,
+    /// Where downloads are saved (shared with the download hooks).
+    download_dir: Rc<RefCell<PathBuf>>,
+    /// Live download operations by operation id.
+    download_ops: HashMap<u64, DownloadOp>,
+    /// Closed tabs whose (hidden) webview still hosts running downloads.
+    parked: Vec<(WindowId, Tab)>,
     /// Window that most recently had focus.
     last_focused: Option<WindowId>,
 }
@@ -122,6 +135,9 @@ impl App {
             next_tab_id: 1,
             token: random_token(),
             closed_tabs: Vec::new(),
+            download_dir: Rc::new(RefCell::new(downloads::default_download_dir())),
+            download_ops: HashMap::new(),
+            parked: Vec::new(),
             last_focused: None,
         }
     }
@@ -237,12 +253,36 @@ impl App {
     }
 
     pub fn close_window(&mut self, wid: WindowId) {
-        if let Some(w) = self.windows.remove(&wid) {
-            for t in w.tabs.iter() {
+        let Some(mut w) = self.windows.remove(&wid) else {
+            return;
+        };
+        // Webviews with running downloads move (hidden) to another window so the
+        // downloads survive; without another window they are interrupted.
+        let mut keep: Vec<Tab> = Vec::new();
+        while let Some(t) = w.tabs.remove(0) {
+            if t.has_document {
                 self.closed_tabs.push((w.private, t.url.clone()));
             }
-            drop(w);
+            if self.download_ops.values().any(|o| o.tab == t.id) {
+                keep.push(t);
+            }
         }
+        let (mine, others): (Vec<_>, Vec<_>) = std::mem::take(&mut self.parked)
+            .into_iter()
+            .partition(|(pw, _)| *pw == wid);
+        self.parked = others;
+        keep.extend(mine.into_iter().map(|(_, t)| t));
+        if let Some((hid, host)) = self.windows.iter().next() {
+            let hwnd = host.window.hwnd();
+            for t in keep {
+                let _ = t.webview.reparent(hwnd);
+                let _ = t.webview.set_visible(false);
+                self.parked.push((*hid, t));
+            }
+        } else {
+            drop(keep);
+        }
+        drop(w);
         if !self.windows.values().any(|w| w.private) {
             // Last private window closed: discard the private profile.
             self.private_profile = None;
@@ -278,9 +318,7 @@ impl App {
         let p_title = self.proxy.clone();
         let p_nav = self.proxy.clone();
         let p_new = self.proxy.clone();
-        let p_dl = self.proxy.clone();
-        let p_dl2 = self.proxy.clone();
-        WebViewBuilder::new_with_web_context(&mut self.web_context)
+        let webview = WebViewBuilder::new_with_web_context(&mut self.web_context)
             .with_url(url)
             .with_bounds(rect)
             .with_visible(visible)
@@ -315,17 +353,6 @@ impl App {
                 let _ = p_new.send_event(UserEvent::NewWindowRequest { tab, url });
                 NewWindowResponse::Deny
             })
-            .with_download_started_handler(move |url, path| {
-                let _ = p_dl.send_event(UserEvent::DownloadStarted {
-                    tab,
-                    url,
-                    path: path.clone(),
-                });
-                true
-            })
-            .with_download_completed_handler(move |url, path, success| {
-                let _ = p_dl2.send_event(UserEvent::DownloadCompleted { url, path, success });
-            })
             .with_browser_accelerator_keys(false)
             .with_hotkeys_zoom(false)
             .with_devtools(true)
@@ -333,7 +360,21 @@ impl App {
             .with_background_color((255, 255, 255, 255))
             .build_as_child(&w.window)
             .map_err(|e| eprintln!("[app] content webview failed: {e}"))
-            .ok()
+            .ok()?;
+        let dir = self.download_dir.clone();
+        let hooked = download_hook::attach(&webview, tab, self.proxy.clone(), move |suggested| {
+            let name = suggested
+                .file_name()
+                .map(|n| downloads::strip_dup_suffix(&n.to_string_lossy()))
+                .unwrap_or_else(|| "download".into());
+            let dir = downloads::normalize_dir(&dir.borrow());
+            let _ = std::fs::create_dir_all(&dir);
+            downloads::unique_path(&dir, &name, |p| p.exists())
+        });
+        if let Err(e) = hooked {
+            eprintln!("[app] download hook failed: {e}");
+        }
+        Some(webview)
     }
 
     /// Create a tab loading `url` (real URL). `index` None = append at end.
@@ -359,6 +400,7 @@ impl App {
             can_back: false,
             can_forward: false,
             recorded_url: String::new(),
+            has_document: false,
         };
         let idx = w.tabs.insert(index.unwrap_or(usize::MAX), tab);
         if activate || w.tabs.len() == 1 {
@@ -397,9 +439,16 @@ impl App {
         let was_active = idx == w.tabs.active_index();
         let tab = w.tabs.remove(idx);
         if let Some(t) = tab {
-            self.closed_tabs.push((w.private, t.url.clone()));
-            if self.closed_tabs.len() > 50 {
-                self.closed_tabs.remove(0);
+            if t.has_document {
+                self.closed_tabs.push((w.private, t.url.clone()));
+                if self.closed_tabs.len() > 50 {
+                    self.closed_tabs.remove(0);
+                }
+            }
+            if self.download_ops.values().any(|o| o.tab == id) {
+                // Keep the webview alive (hidden) so its downloads can finish.
+                let _ = t.webview.set_visible(false);
+                self.parked.push((wid, t));
             }
         }
         if w.tabs.is_empty() {
@@ -539,6 +588,157 @@ impl App {
         }
     }
 
+    /// Drop a parked webview once none of its downloads are running.
+    fn release_parked(&mut self, tab: TabId) {
+        if !self.download_ops.values().any(|o| o.tab == tab) {
+            self.parked.retain(|(_, t)| t.id != tab);
+        }
+    }
+
+    fn download_json(d: &downloads::Download) -> serde_json::Value {
+        json!({
+            "id": d.id, "url": d.url, "path": d.path, "filename": d.filename,
+            "state": d.state, "receivedBytes": d.received_bytes, "totalBytes": d.total_bytes,
+            "started": d.started, "finished": d.finished, "error": d.error,
+            "exists": d.state != DownloadState::Completed || std::path::Path::new(&d.path).exists(),
+        })
+    }
+
+    fn downloads_json(&self, private: bool) -> serde_json::Value {
+        let items: Vec<_> = self
+            .profile(private)
+            .downloads
+            .items()
+            .iter()
+            .map(Self::download_json)
+            .collect();
+        json!({"type": "downloads", "items": items})
+    }
+
+    fn windows_of(&self, private: bool) -> Vec<WindowId> {
+        self.windows
+            .iter()
+            .filter(|(_, w)| w.private == private)
+            .map(|(id, _)| *id)
+            .collect()
+    }
+
+    /// Update rb://downloads pages (one item, or the whole list).
+    fn refresh_downloads(&mut self, private: bool, item: Option<u64>) {
+        let msg = match item.and_then(|id| self.profile(private).downloads.get(id)) {
+            Some(d) => json!({"type": "downloadUpdate", "item": Self::download_json(d)}),
+            None => self.downloads_json(private),
+        };
+        for wid in self.windows_of(private) {
+            let pages: Vec<TabId> = self.windows[&wid]
+                .tabs
+                .iter()
+                .filter(|t| url_util::internal_page_name(&t.url).as_deref() == Some("downloads"))
+                .map(|t| t.id)
+                .collect();
+            for tab in pages {
+                self.send_to_tab(tab, msg.clone());
+            }
+        }
+    }
+
+    fn push_state_all(&mut self, private: bool) {
+        for wid in self.windows_of(private) {
+            self.push_state(wid);
+        }
+    }
+
+    fn on_download(&mut self, ev: DownloadEvent) {
+        let now = crate::storage::now_ms();
+        match ev {
+            DownloadEvent::Started {
+                tab,
+                id: op,
+                url,
+                path,
+                total,
+            } => {
+                let wid = self.window_of_tab(tab);
+                let private = wid.is_some_and(|w| self.is_private(w));
+                let p = self.profile_mut(private);
+                let did = p.downloads.start(&url, &path, total, now);
+                p.downloads_dirty = true;
+                p.downloads_seen = true;
+                self.download_ops.insert(
+                    op,
+                    DownloadOp {
+                        private,
+                        id: did,
+                        tab,
+                    },
+                );
+                if let Some(wid) = wid {
+                    let w = self.windows.get_mut(&wid).unwrap();
+                    let close =
+                        w.tabs.len() > 1 && w.tabs.iter().any(|t| t.id == tab && !t.has_document);
+                    if close {
+                        // The tab was opened only for this download (e.g. target=_blank).
+                        self.close_tab(wid, tab);
+                    } else if let Some(t) = w.tab_mut(tab) {
+                        // The page stays; undo the optimistic address-bar URL.
+                        if let Ok(u) = t.webview.url() {
+                            t.url = u;
+                        }
+                        t.loading = false;
+                    }
+                }
+                self.push_state_all(private);
+                self.refresh_downloads(private, Some(did));
+            }
+            DownloadEvent::Progress {
+                id: op,
+                received,
+                total,
+            } => {
+                if let Some(&DownloadOp { private, id, .. }) = self.download_ops.get(&op) {
+                    self.profile_mut(private)
+                        .downloads
+                        .progress(id, received, total);
+                    self.refresh_downloads(private, Some(id));
+                }
+            }
+            DownloadEvent::Paused { id: op, paused } => {
+                if let Some(&DownloadOp { private, id, .. }) = self.download_ops.get(&op) {
+                    self.profile_mut(private).downloads.set_paused(id, paused);
+                    self.refresh_downloads(private, Some(id));
+                }
+            }
+            DownloadEvent::Finished {
+                id: op,
+                completed,
+                cancelled,
+                path,
+                reason,
+            } => {
+                if let Some(DownloadOp {
+                    private,
+                    id: did,
+                    tab,
+                }) = self.download_ops.remove(&op)
+                {
+                    self.release_parked(tab);
+                    let state = if completed {
+                        DownloadState::Completed
+                    } else if cancelled {
+                        DownloadState::Cancelled
+                    } else {
+                        DownloadState::Failed
+                    };
+                    let p = self.profile_mut(private);
+                    p.downloads.finish(did, state, path.as_deref(), reason, now);
+                    p.downloads_dirty = true;
+                    self.push_state_all(private);
+                    self.refresh_downloads(private, Some(did));
+                }
+            }
+        }
+    }
+
     /// Save changed stores to disk.
     pub fn flush(&mut self) {
         self.profile.flush();
@@ -622,8 +822,8 @@ impl App {
                 "count": w.find.count,
                 "index": w.find.index,
             },
-            "downloadsVisible": false,
-            "downloadsActive": 0,
+            "downloadsVisible": profile.downloads_seen || profile.downloads.active_count() > 0,
+            "downloadsActive": profile.downloads.active_count(),
         });
         let js = js_call("rb.setState", &state);
         if let Some(w) = self.windows.get_mut(&wid) {
@@ -747,7 +947,7 @@ impl App {
                     self.create_tab(wid, &url, idx, true);
                 }
             }
-            UserEvent::DownloadStarted { .. } | UserEvent::DownloadCompleted { .. } => {}
+            UserEvent::Download(ev) => self.on_download(ev),
             UserEvent::Automation(cmd) => self.automation(target, cmd),
         }
     }
@@ -761,6 +961,7 @@ impl App {
     /// Execute a test-automation command (see automation.rs).
     fn automation(&mut self, target: &EventLoopWindowTarget<UserEvent>, cmd: automation::Command) {
         use automation::Command as C;
+        eprintln!("[automation] {cmd:?}");
         let Some(wid) = self.focused_window() else {
             automation::log("no window");
             return;
@@ -934,6 +1135,7 @@ impl App {
                             t.title = title;
                         }
                         t.favicon = favicon.or_else(|| url_util::default_favicon(&url));
+                        t.has_document = true;
                         t.refresh_nav_state();
                     }
                     self.update_history(wid, tab, true);
@@ -1001,6 +1203,62 @@ impl App {
                 let private = self.is_private(wid);
                 self.profile_mut(private).bookmarks.move_to(id, index);
                 self.bookmarks_changed(private);
+            }
+            Msg::DownloadsList => {
+                if let Some(tab) = from_tab {
+                    let msg = self.downloads_json(self.is_private(wid));
+                    self.send_to_tab(tab, msg);
+                }
+            }
+            Msg::DownloadsOpen { id } | Msg::DownloadsShow { id } => {
+                let select = matches!(msg, Msg::DownloadsShow { .. });
+                let private = self.is_private(wid);
+                if let Some(d) = self.profile(private).downloads.get(id) {
+                    let path = PathBuf::from(&d.path);
+                    if path.exists() {
+                        let mut cmd = std::process::Command::new("explorer.exe");
+                        if select {
+                            cmd.arg(format!("/select,{}", path.display()));
+                        } else {
+                            cmd.arg(&path);
+                        }
+                        if let Err(e) = cmd.spawn() {
+                            eprintln!("[downloads] explorer failed: {e}");
+                        }
+                    }
+                }
+            }
+            Msg::DownloadsRemove { id } => {
+                let private = self.is_private(wid);
+                let p = self.profile_mut(private);
+                if p.downloads.remove(id) {
+                    p.downloads_dirty = true;
+                }
+                self.refresh_downloads(private, None);
+            }
+            Msg::DownloadsClear => {
+                let private = self.is_private(wid);
+                let p = self.profile_mut(private);
+                p.downloads.clear_finished();
+                p.downloads_dirty = true;
+                self.refresh_downloads(private, None);
+            }
+            Msg::DownloadsCancel { id }
+            | Msg::DownloadsPause { id }
+            | Msg::DownloadsResume { id } => {
+                let private = self.is_private(wid);
+                let op = self
+                    .download_ops
+                    .iter()
+                    .find(|(_, o)| o.private == private && o.id == id)
+                    .map(|(op, _)| *op);
+                if let Some(op) = op {
+                    match msg {
+                        Msg::DownloadsCancel { .. } => download_hook::cancel(op),
+                        Msg::DownloadsPause { .. } => download_hook::pause(op),
+                        _ => download_hook::resume(op),
+                    };
+                }
             }
             Msg::HistoryClear => {
                 let p = self.profile_mut(self.is_private(wid));
@@ -1088,6 +1346,7 @@ impl App {
                     self.handle_msg(target, wid, None, Msg::Stop);
                 }
             }
+            "closeWindow" => self.close_window(wid),
             "newWindow" => {
                 self.open_window(target, false, vec![]);
             }
@@ -1096,6 +1355,7 @@ impl App {
             }
             "history" => self.open_internal(wid, "history"),
             "bookmarks" => self.open_internal(wid, "bookmarks"),
+            "downloads" => self.open_internal(wid, "downloads"),
             "bookmark" => self.toggle_bookmark(wid),
             "toggleBookmarksBar" => {
                 let show = !self.profile.settings.show_bookmarks_bar;

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Downloads</title>
+<link rel="stylesheet" href="/_rb/common.css"><script src="/_rb/common.js"></script>
+<style>
+  .dl { display: flex; gap: 16px; padding: 16px; border-bottom: 1px solid var(--border); align-items: flex-start; }
+  .dl:last-child { border-bottom: none; }
+  .dl .ficon { width: 32px; height: 32px; flex: none; border-radius: 6px; background: var(--input); display: flex; align-items: center;
+    justify-content: center; font-size: 10px; font-weight: 600; color: var(--muted); text-transform: uppercase; overflow: hidden; }
+  .dl .info { flex: 1; min-width: 0; }
+  .dl .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dl .name a { color: var(--text); text-decoration: none; cursor: pointer; }
+  .dl .name a:hover { text-decoration: underline; }
+  .dl.gone .name { text-decoration: line-through; color: var(--muted); font-weight: 400; }
+  .dl .url { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .dl .status { font-size: 12px; margin-top: 6px; color: var(--muted); }
+  .dl .status.err { color: var(--danger); }
+  .bar { height: 4px; border-radius: 2px; background: var(--input); margin-top: 8px; overflow: hidden; }
+  .bar div { height: 100%; background: var(--accent); width: 0; transition: width 0.2s; }
+  .bar.indet div { width: 30%; animation: indet 1.2s infinite linear; }
+  @keyframes indet { from { transform: translateX(-100%); } to { transform: translateX(350%); } }
+  .dl .acts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .dl .acts button { padding: 4px 12px; font-size: 13px; }
+  .toolbar { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+</style></head>
+<body>
+<header class="top">
+  <h1>Downloads</h1>
+  <div class="search">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
+    <input id="q" type="search" placeholder="Search downloads">
+  </div>
+</header>
+<main>
+  <div class="toolbar"><button class="btn" id="clear">Clear all</button></div>
+  <div class="card" id="list"></div>
+</main>
+<script>
+  let items = [];
+  const q = document.getElementById("q");
+  const list = document.getElementById("list");
+
+  function fmtBytes(n) {
+    if (n == null) return "";
+    const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; let v = n;
+    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+    return i ? v.toFixed(1) + " " + u[i] : n + " B";
+  }
+  function ext(name) { const i = name.lastIndexOf("."); return i > 0 ? name.slice(i + 1, i + 5) : "file"; }
+
+  function statusHtml(d) {
+    switch (d.state) {
+      case "inprogress":
+      case "paused": {
+        const pct = d.totalBytes ? Math.min(100, Math.round(d.receivedBytes * 100 / d.totalBytes)) : null;
+        const txt = (d.state === "paused" ? "Paused - " : "") + fmtBytes(d.receivedBytes) + (d.totalBytes ? " of " + fmtBytes(d.totalBytes) + " (" + pct + "%)" : "");
+        return '<div class="status">' + txt + '</div><div class="bar' + (pct == null && d.state !== "paused" ? " indet" : "") + '"><div style="width:' + (pct || 0) + '%"></div></div>';
+      }
+      case "completed": return '<div class="status">' + fmtBytes(d.totalBytes || d.receivedBytes) + (d.exists ? "" : " - Deleted") + "</div>";
+      case "cancelled": return '<div class="status">Cancelled</div>';
+      default: return '<div class="status err">Failed' + (d.error ? " - " + rb.esc(d.error) : "") + "</div>";
+    }
+  }
+
+  function actsHtml(d) {
+    const b = (cls, label, extra) => '<button class="btn ' + (extra || "") + '" data-act="' + cls + '">' + label + "</button>";
+    if (d.state === "inprogress") return b("pause", "Pause") + b("cancel", "Cancel", "danger");
+    if (d.state === "paused") return b("resume", "Resume") + b("cancel", "Cancel", "danger");
+    let s = "";
+    if (d.state === "completed" && d.exists) s += b("show", "Show in folder");
+    s += b("retry", "Download again") + b("remove", "Remove from list");
+    return s;
+  }
+
+  function rowHtml(d) {
+    const gone = d.state === "completed" && !d.exists;
+    return '<div class="dl' + (gone ? " gone" : "") + '" data-id="' + d.id + '">' +
+      '<div class="ficon">' + rb.esc(ext(d.filename)) + "</div>" +
+      '<div class="info"><div class="name">' + (d.state === "completed" && d.exists ? '<a data-act="open" title="' + rb.esc(d.path) + '">' + rb.esc(d.filename) + "</a>" : rb.esc(d.filename)) + "</div>" +
+      '<div class="url" title="' + rb.esc(d.url) + '">' + rb.esc(d.url) + "</div>" + statusHtml(d) +
+      '<div class="acts">' + actsHtml(d) + "</div></div></div>";
+  }
+
+  function render() {
+    const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = items.filter((d) => words.every((w) => (d.filename + " " + d.url).toLowerCase().includes(w)));
+    list.innerHTML = shown.length ? shown.map(rowHtml).join("")
+      : '<div class="empty">' + (items.length ? "No matching downloads" : "Files you download appear here") + "</div>";
+  }
+
+  rb.on("downloads", (m) => { items = m.items; render(); });
+  rb.on("downloadUpdate", (m) => {
+    const i = items.findIndex((d) => d.id === m.item.id);
+    if (i < 0) { items.unshift(m.item); render(); return; }
+    items[i] = m.item;
+    const el = list.querySelector('.dl[data-id="' + m.item.id + '"]');
+    if (el) el.outerHTML = rowHtml(m.item); else render();
+  });
+  q.addEventListener("input", render);
+  list.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-act]");
+    if (!btn) return;
+    const id = Number(btn.closest(".dl").dataset.id);
+    const d = items.find((x) => x.id === id);
+    const act = btn.dataset.act;
+    if (act === "retry") { rb.send({ cmd: "openUrl", url: d.url, newTab: false }); return; }
+    rb.send({ cmd: "downloads." + act, id });
+  });
+  document.getElementById("clear").onclick = () => rb.send({ cmd: "downloads.clear" });
+  rb.send({ cmd: "downloads.list" });
+</script>
+</body></html>

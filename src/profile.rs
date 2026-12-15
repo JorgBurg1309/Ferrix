@@ -2,6 +2,7 @@
 //! is disk-backed; the private profile is memory-only.
 
 use crate::bookmarks::Bookmarks;
+use crate::downloads::Downloads;
 use crate::history::History;
 use crate::settings::Settings;
 use crate::storage::Storage;
@@ -11,6 +12,10 @@ pub struct Profile {
     pub settings: Settings,
     pub history: History,
     pub bookmarks: Bookmarks,
+    pub downloads: Downloads,
+    pub downloads_dirty: bool,
+    /// A download happened this session (shows the toolbar button).
+    pub downloads_seen: bool,
     /// Stores changed since the last flush.
     pub history_dirty: bool,
 }
@@ -20,7 +25,11 @@ impl Profile {
         let settings = Settings::load(&storage);
         let history = History::load(&storage);
         let bookmarks = Bookmarks::load(&storage);
+        let downloads = Downloads::load(&storage);
         Profile {
+            downloads,
+            downloads_dirty: false,
+            downloads_seen: false,
             storage,
             settings,
             history,
@@ -37,6 +46,9 @@ impl Profile {
             history: History::default(),
             // Private windows see the user's bookmarks; changes stay in memory.
             bookmarks: base.bookmarks.clone(),
+            downloads: Downloads::default(),
+            downloads_dirty: false,
+            downloads_seen: false,
             history_dirty: false,
         }
     }
@@ -46,7 +58,7 @@ impl Profile {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.history_dirty
+        self.history_dirty || self.downloads_dirty
     }
 
     /// Write changed stores to disk (no-op for memory-only storage).
@@ -54,6 +66,10 @@ impl Profile {
         if self.history_dirty {
             self.history.save(&self.storage);
             self.history_dirty = false;
+        }
+        if self.downloads_dirty {
+            self.downloads.save(&self.storage);
+            self.downloads_dirty = false;
         }
     }
 

@@ -120,6 +120,18 @@ pub enum Msg {
     DownloadsRemove {
         id: u64,
     },
+    #[serde(rename = "downloads.cancel")]
+    DownloadsCancel {
+        id: u64,
+    },
+    #[serde(rename = "downloads.pause")]
+    DownloadsPause {
+        id: u64,
+    },
+    #[serde(rename = "downloads.resume")]
+    DownloadsResume {
+        id: u64,
+    },
     #[serde(rename = "downloads.clear")]
     DownloadsClear,
     #[serde(rename = "settings.get")]
@@ -173,6 +185,9 @@ impl Msg {
                 | Msg::DownloadsShow { .. }
                 | Msg::DownloadsRemove { .. }
                 | Msg::DownloadsClear
+                | Msg::DownloadsCancel { .. }
+                | Msg::DownloadsPause { .. }
+                | Msg::DownloadsResume { .. }
                 | Msg::SettingsGet
                 | Msg::SettingsSet { .. }
                 | Msg::SettingsClearData { .. }

@@ -45,7 +45,7 @@
     "Ctrl+H": "history", "Ctrl+J": "downloads", "Ctrl+D": "bookmark", "Ctrl+Shift+B": "toggleBookmarksBar",
     "Ctrl+Shift+O": "bookmarks", "Ctrl+N": "newWindow", "Ctrl+Shift+N": "newPrivateWindow",
     "F12": "devtools", "Ctrl+Shift+I": "devtools", "Ctrl+P": "print", "Ctrl+Shift+Delete": "clearData",
-    "Ctrl+,": "settings", "Ctrl+/": "shortcuts",
+    "Ctrl+,": "settings", "Ctrl+/": "shortcuts", "Ctrl+Shift+W": "closeWindow",
   };
   for (let i = 1; i <= 9; i++) MAP["Ctrl+" + i] = "tab" + i;
 

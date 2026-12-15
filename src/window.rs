@@ -53,6 +53,8 @@ pub struct Tab {
     pub can_forward: bool,
     /// Last URL recorded in history for this tab (avoids double-counting reloads).
     pub recorded_url: String,
+    /// A document has loaded in this tab (false for tabs opened only to download).
+    pub has_document: bool,
 }
 
 impl Tab {
