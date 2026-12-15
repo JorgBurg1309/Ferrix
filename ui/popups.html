@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+/*@THEME@*/
+</style>
+<style>
+  html { background: var(--surface); }
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
+  body { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
+    padding: 14px 16px 12px; box-sizing: border-box; animation: fx-pop 140ms var(--ease); font-size: 13px;
+    display: flex; flex-direction: column; }
+  @keyframes fx-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { body { animation: none; } }
+  h1 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
+  p { margin: 0 0 8px; color: var(--text-muted); font-size: 12px; }
+  #list { flex: 1; overflow: hidden; margin: 0 -8px; }
+  .row { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: var(--r-btn); }
+  .row:hover, .row:focus-visible { background: var(--hover); outline: none; }
+  .row:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+  .row .ic { color: var(--text-muted); display: flex; }
+  .row .u { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--secondary); }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+  .btn { height: 30px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--border-strong); background: var(--surface-2);
+    color: var(--text); font: inherit; font-size: 12px; cursor: default; }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn.primary:hover { background: var(--accent-hover); }
+  .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+</style></head>
+<body role="dialog" aria-labelledby="t">
+<h1 id="t">Pop-ups blocked</h1>
+<p>This page tried to open these windows without you asking.</p>
+<div id="list" role="list"></div>
+<div class="actions"><button class="btn" id="done">Done</button><button class="btn primary" id="allow">Always allow on this site</button></div>
+<script>
+//@ICONS@
+</script>
+<script>
+  const post = (m) => window.ipc.postMessage(JSON.stringify(m));
+  const S = __STATE__;
+  document.documentElement.classList.toggle("dark", !!S.dark && !S.private);
+  document.documentElement.classList.toggle("private", !!S.private);
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  // Newest first; indexes refer to the app's list (newest last).
+  const n = S.urls.length;
+  document.getElementById("list").innerHTML = S.urls.map((u, i) => [u, i]).reverse().slice(0, 5).map(([u, i]) =>
+    '<div class="row" role="listitem" tabindex="0" data-i="' + i + '" title="Open ' + esc(u) + '"><span class="ic">' + fxIcon("external", 16) +
+    '</span><span class="u">' + esc(u.replace(/^https?:\/\//, "")) + "</span></div>").join("");
+  document.getElementById("list").addEventListener("click", (e) => {
+    const r = e.target.closest(".row");
+    if (r) post({ cmd: "menuAction", action: "popups:open:" + r.dataset.i, keep: false });
+  });
+  document.getElementById("list").addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && e.target.closest(".row")) { e.preventDefault(); e.target.click(); }
+  });
+  const allow = document.getElementById("allow");
+  if (!S.site) allow.style.display = "none";
+  allow.title = S.site ? "Pop-ups from " + S.site + " will open without asking" : "";
+  allow.onclick = () => post({ cmd: "menuAction", action: "popups:allow", keep: false });
+  document.getElementById("done").onclick = () => post({ cmd: "menuClose" });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") post({ cmd: "menuClose" }); });
+  window.addEventListener("blur", () => post({ cmd: "menuClose" }));
+  (allow.style.display === "none" ? document.getElementById("done") : allow).focus();
+</script>
+</body></html>

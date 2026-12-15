@@ -77,6 +77,8 @@ pub struct Tab {
     pub upgraded: Option<(String, String)>,
     /// The tab shows a page's source (WebView2 reports the page's own address).
     pub view_source: bool,
+    /// Pop-ups the page tried to open (blocked), newest last.
+    pub blocked_popups: Vec<String>,
     /// Pinned tabs sit compactly at the start of the strip.
     pub pinned: bool,
     pub muted: bool,

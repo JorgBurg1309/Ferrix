@@ -56,6 +56,8 @@ pub struct Settings {
     pub block_ads: bool,
     /// Sites where the blocker is off.
     pub adblock_allowed: Vec<String>,
+    /// Sites that may open pop-ups without a click.
+    pub popups_allowed: Vec<String>,
 }
 
 impl Default for Settings {
@@ -73,6 +75,7 @@ impl Default for Settings {
             newtab_hidden: Vec::new(),
             block_ads: true,
             adblock_allowed: Vec::new(),
+            popups_allowed: Vec::new(),
         }
     }
 }

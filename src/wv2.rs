@@ -416,3 +416,45 @@ pub fn attach_blocker(
     }
     Ok(())
 }
+
+thread_local! {
+    /// Whether each new-window request (by tab and address) came from a click or key press.
+    static NEW_WINDOW_GESTURE: std::cell::RefCell<std::collections::HashMap<(TabId, String), bool>> =
+        Default::default();
+}
+
+/// Record whether a tab's new-window requests are user initiated (wry does not say), for
+/// the pop-up blocker: see `new_window_user_initiated`.
+pub fn attach_new_window_gesture(webview: &WebView, tab: TabId) -> windows::core::Result<()> {
+    use webview2_com::NewWindowRequestedEventHandler;
+    let core = webview.webview();
+    let mut token = 0i64;
+    unsafe {
+        core.add_NewWindowRequested(
+            &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else {
+                    return Ok(());
+                };
+                let mut uri = PWSTR::null();
+                args.Uri(&mut uri)?;
+                let mut user = BOOL::default();
+                args.IsUserInitiated(&mut user)?;
+                NEW_WINDOW_GESTURE.with(|m| {
+                    let mut m = m.borrow_mut();
+                    if m.len() > 64 {
+                        m.clear();
+                    }
+                    m.insert((tab, take_pwstr(uri)), user.as_bool());
+                });
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+    Ok(())
+}
+
+/// Whether the new-window request of `tab` for `url` was user initiated (None: unknown).
+pub fn new_window_user_initiated(tab: TabId, url: &str) -> Option<bool> {
+    NEW_WINDOW_GESTURE.with(|m| m.borrow_mut().remove(&(tab, url.to_string())))
+}

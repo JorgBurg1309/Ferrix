@@ -53,6 +53,10 @@ const HOVERCARD_THUMB_H: f64 = 158.0;
 const SITE_INFO_HTML: &str = include_str!("../ui/siteinfo.html");
 const SITE_INFO_W: f64 = 320.0;
 const SITE_INFO_H: f64 = 118.0;
+const POPUPS_INFO_HTML: &str = include_str!("../ui/popups.html");
+const POPUPS_INFO_W: f64 = 340.0;
+/// Pop-ups panel without its list rows.
+const POPUPS_INFO_H: f64 = 124.0;
 /// The ad blocker row of the site info popup.
 const SITE_INFO_BLOCKER_H: f64 = 58.0;
 const OMNI_HTML: &str = include_str!("../ui/omnibox.html");
@@ -1033,6 +1037,9 @@ impl App {
         if let Err(e) = crate::wv2::attach_blocker(&webview, tab, private, self.blocker.clone()) {
             eprintln!("[app] blocker hook failed: {e}");
         }
+        if let Err(e) = crate::wv2::attach_new_window_gesture(&webview, tab) {
+            eprintln!("[app] pop-up hook failed: {e}");
+        }
         if let Err(e) = crate::wv2::attach_context_menu(&webview, tab, self.proxy.clone()) {
             eprintln!("[app] context menu hook failed: {e}");
         }
@@ -1076,6 +1083,7 @@ impl App {
             upgraded: None,
             quiet_at: None,
             view_source: url.starts_with("view-source:"),
+            blocked_popups: Vec::new(),
             pinned: false,
             muted: false,
             audible: false,
@@ -1723,6 +1731,76 @@ impl App {
         self.refresh_settings_pages(private);
     }
 
+    /// The "pop-ups blocked" panel under the address bar indicator.
+    fn open_popups_info(&mut self, wid: WindowId, x: f64, y: f64) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        if w.popup.is_some() {
+            self.close_menu(wid);
+            return;
+        }
+        let Some(t) = w.active_tab() else {
+            return;
+        };
+        let state = json!({
+            "urls": t.blocked_popups,
+            "site": url_util::site_key(&t.url),
+            "dark": self.is_dark(wid),
+            "private": w.private,
+        });
+        let rows = t.blocked_popups.len().min(5) as f64;
+        let height = POPUPS_INFO_H + 32.0 * rows;
+        let html = crate::internal_pages::compose(POPUPS_INFO_HTML)
+            .replace("__STATE__", &state.to_string());
+        self.open_popup(wid, html, x, y, POPUPS_INFO_W, height, true);
+    }
+
+    /// A choice in the pop-ups panel: "open:<index>" or "allow" (always, for the site).
+    fn popups_action(
+        &mut self,
+        _target: &EventLoopWindowTarget<UserEvent>,
+        wid: WindowId,
+        action: &str,
+    ) {
+        let private = self.is_private(wid);
+        let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) else {
+            return;
+        };
+        let (tab, opener) = (t.id, t.url.clone());
+        if let Some(i) = action
+            .strip_prefix("open:")
+            .and_then(|i| i.parse::<usize>().ok())
+        {
+            let url = self
+                .windows
+                .get_mut(&wid)
+                .and_then(|w| w.tab_mut(tab))
+                .and_then(|t| (i < t.blocked_popups.len()).then(|| t.blocked_popups.remove(i)));
+            if let Some(url) = url {
+                let idx = self.windows[&wid].tab_index(tab).map(|i| i + 1);
+                self.create_tab(wid, &url, idx, true);
+            }
+        } else if action == "allow" {
+            if let Some(site) = url_util::site_key(&opener) {
+                self.set_setting(private, "popupsAllow", &json!(site));
+            }
+            let urls = self
+                .windows
+                .get_mut(&wid)
+                .and_then(|w| w.tab_mut(tab))
+                .map(|t| std::mem::take(&mut t.blocked_popups))
+                .unwrap_or_default();
+            // Open what was blocked, like the site had been allowed all along.
+            let mut idx = self.windows[&wid].tab_index(tab).map(|i| i + 1);
+            for url in urls {
+                self.create_tab(wid, &url, idx, false);
+                idx = idx.map(|i| i + 1);
+            }
+        }
+        self.after_change(wid);
+    }
+
     /// Send the current settings to every open settings page of this profile.
     fn refresh_settings_pages(&mut self, private: bool) {
         let tabs: Vec<TabId> = self
@@ -1801,6 +1879,7 @@ impl App {
             "canForward": active.is_some_and(|t| t.can_forward),
             "loading": active.is_some_and(|t| t.loading),
             "zoom": active.map(|t| t.zoom).unwrap_or(1.0),
+            "popupsBlocked": active.map_or(0, |t| t.blocked_popups.len()),
             "bookmarked": active.is_some_and(|t| profile.bookmarks.is_bookmarked(&t.url)),
             "bookmarks": profile.bookmarks.items().iter().map(|b| json!({
                 "id": b.id, "title": b.title, "url": url_util::real_to_display(&b.url), "favicon": b.favicon,
@@ -1951,6 +2030,7 @@ impl App {
             "httpsOnly": s.https_only,
             "blockAds": s.block_ads,
             "adblockAllowed": s.adblock_allowed,
+            "popupsAllowed": s.popups_allowed,
             "verticalTabs": s.vertical_tabs,
             "downloadDir": self.download_dir.borrow().display().to_string(),
         })
@@ -1991,6 +2071,15 @@ impl App {
                 if !private && self.private_profile.is_none() {
                     self.blocker.set_enabled(true, as_bool);
                 }
+            }
+            "popupsAllow" | "popupsBlock" => {
+                let list = &mut self.profile_mut(private).settings.popups_allowed;
+                list.retain(|s| *s != as_str);
+                if key == "popupsAllow" && !as_str.is_empty() {
+                    list.push(as_str.clone());
+                    list.sort();
+                }
+                self.refresh_settings_pages(private);
             }
             "adblockAllow" | "adblockBlock" => {
                 // Blocking off / on again for one site.
@@ -2153,6 +2242,10 @@ impl App {
                         self.revoke_cert(window);
                         return;
                     }
+                    if let Some(rest) = action.strip_prefix("popups:") {
+                        self.popups_action(target, window, rest);
+                        return;
+                    }
                     if action == "site:toggleBlocking" {
                         self.toggle_site_blocking(window);
                         return;
@@ -2311,12 +2404,30 @@ impl App {
                         && !url.starts_with("javascript:")
                     {
                         t.loading = true;
+                        // A new page: its pop-ups are its own.
+                        t.blocked_popups.clear();
                     }
                     self.after_change(wid);
                 }
             }
             UserEvent::NewWindowRequest { tab, url } => {
                 if let Some(wid) = self.window_of_tab(tab) {
+                    let private = self.is_private(wid);
+                    let user = crate::wv2::new_window_user_initiated(tab, &url);
+                    let opener = self.windows[&wid]
+                        .tab(tab)
+                        .map(|t| t.url.clone())
+                        .unwrap_or_default();
+                    let allowed = url_util::site_key(&opener).is_some_and(|s| {
+                        self.profile(private).settings.popups_allowed.contains(&s)
+                    });
+                    if crate::popups::should_block(user, allowed) {
+                        if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) {
+                            crate::popups::remember(&mut t.blocked_popups, &url);
+                        }
+                        self.after_change(wid);
+                        return;
+                    }
                     let idx = self.windows[&wid].tab_index(tab).map(|i| i + 1);
                     self.create_tab(wid, &url, idx, true);
                 }
@@ -2375,10 +2486,11 @@ impl App {
                 None => automation::log(&format!("bad msg {body}")),
             },
             C::Dump => automation::log(&format!("dump {}", self.debug_state())),
-            C::RightClick(x, y) => {
+            C::Click(right, x, y) => {
                 if let Some(t) = self.windows[&wid].active_tab() {
+                    let button = if right { "right" } else { "left" };
                     for kind in ["mousePressed", "mouseReleased"] {
-                        let p = json!({"type": kind, "x": x, "y": y, "button": "right", "clickCount": 1});
+                        let p = json!({"type": kind, "x": x, "y": y, "button": button, "clickCount": 1});
                         crate::wv2::cdp(&t.webview, "Input.dispatchMouseEvent", &p.to_string());
                     }
                 }
@@ -2424,6 +2536,7 @@ impl App {
                     "tabs": w.tabs.iter().map(|t| json!({
                         "id": t.id, "url": t.url, "display": t.display_url(), "title": t.display_title(),
                         "blocked": self.blocker.blocked_count(t.id),
+                        "popupsBlocked": t.blocked_popups,
                         "favicon": t.favicon, "loading": t.loading, "zoom": t.zoom,
                         "thumb": t.thumb.as_ref().map(String::len),
                         "canBack": t.can_back, "canForward": t.can_forward,
@@ -3820,6 +3933,7 @@ impl App {
             }
             Msg::OmniHide => self.hide_omni(wid),
             Msg::SiteInfo { x, y } => self.open_site_info(wid, x, y),
+            Msg::PopupsInfo { x, y } => self.open_popups_info(wid, x, y),
             Msg::HidingCss => {
                 let private = self.is_private(wid);
                 let Some(t) = from_tab.and_then(|id| self.windows.get(&wid)?.tab(id)) else {

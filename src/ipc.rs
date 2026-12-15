@@ -82,6 +82,11 @@ pub enum Msg {
         new_tab: bool,
     },
     /// Click on the security indicator: show the site info popup at client (`x`, `y`).
+    /// Click on the "pop-ups blocked" indicator in the address bar.
+    PopupsInfo {
+        x: f64,
+        y: f64,
+    },
     SiteInfo {
         x: f64,
         y: f64,

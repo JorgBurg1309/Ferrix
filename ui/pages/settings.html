@@ -97,6 +97,10 @@
       <div class="label">Sites where ads are allowed<div class="muted" id="allowed-empty">None</div>
         <ul class="sitelist" id="allowed"></ul></div>
     </div>
+    <div class="set sites">
+      <div class="label">Sites that may open pop-ups<div class="muted" id="popups-empty">None. Pop-ups that open without a click are blocked; the address bar shows them.</div>
+        <ul class="sitelist" id="popups"></ul></div>
+    </div>
   </div>
 
   <div class="card" id="privacy">
@@ -128,6 +132,10 @@
     $("blockads").checked = m.blockAds !== false;
     const allowed = m.adblockAllowed || [];
     $("allowed-empty").hidden = allowed.length > 0;
+    const pops = m.popupsAllowed || [];
+    $("popups-empty").hidden = pops.length > 0;
+    $("popups").innerHTML = pops.map((s) => '<li><span>' + rb.esc(s) + '</span><button class="btn quiet" data-site="' +
+      rb.esc(s) + '" aria-label="Block pop-ups on ' + rb.esc(s) + ' again">Remove</button></li>').join("");
     $("allowed").innerHTML = allowed.map((s) => '<li><span>' + rb.esc(s) + '</span><button class="btn quiet" data-site="' +
       rb.esc(s) + '" aria-label="Block ads on ' + rb.esc(s) + ' again">Remove</button></li>').join("");
     $("vtabs").checked = !!m.verticalTabs;
@@ -147,6 +155,10 @@
   $("restore").onchange = () => set("restoreSession", $("restore").checked);
   $("httpsonly").onchange = () => set("httpsOnly", $("httpsonly").checked);
   $("blockads").onchange = () => set("blockAds", $("blockads").checked);
+  $("popups").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-site]");
+    if (b) set("popupsBlock", b.dataset.site);
+  });
   $("allowed").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-site]");
     if (b) set("adblockBlock", b.dataset.site);

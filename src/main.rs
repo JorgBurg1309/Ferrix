@@ -16,6 +16,7 @@ mod nav_errors;
 mod net;
 mod omnibox;
 mod page_menu;
+mod popups;
 mod profile;
 mod session;
 mod settings;

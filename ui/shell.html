@@ -48,6 +48,8 @@
   #zoom-ind { display: none; font-size: 11px; font-weight: 600; color: var(--text-muted); background: var(--surface-2);
     border-radius: var(--r-pill); padding: 2px 8px; border: none; }
   #zoom-ind.show { display: block; }
+  #popup-ind { display: none; width: 28px; height: 28px; border-radius: var(--r-pill); color: var(--warning); }
+  #popup-ind.show { display: flex; }
   #star { width: 28px; height: 28px; border-radius: var(--r-pill); }
   #star.on { color: var(--accent); }
   #star.on svg { fill: currentColor; }
@@ -204,6 +206,7 @@
   <div id="omnibox">
     <span id="sec" role="button" aria-live="polite"></span>
     <input id="address" spellcheck="false" autocomplete="off" aria-label="Address and search bar" placeholder="Search or type a web address">
+    <button class="ibtn" id="popup-ind" title="Pop-ups blocked" aria-label="Pop-ups blocked"><i data-icon="popupBlocked"></i></button>
     <button id="zoom-ind" title="Reset zoom (Ctrl+0)" aria-label="Reset zoom"></button>
     <button class="ibtn" id="star" aria-label="Bookmark this tab" title="Bookmark this tab (Ctrl+D)"><i data-icon="star"></i></button>
     <div id="progress"></div>
@@ -366,6 +369,10 @@
     post({ cmd: "siteInfo", x: Math.max(4, r.left - 8), y: $("omnibox").getBoundingClientRect().bottom + 6 });
   }
   $("sec").addEventListener("click", openSiteInfo);
+  $("popup-ind").addEventListener("click", () => {
+    const r = $("popup-ind").getBoundingClientRect();
+    post({ cmd: "popupsInfo", x: r.right + 8, y: $("omnibox").getBoundingClientRect().bottom + 6 });
+  });
   $("sec").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openSiteInfo(); } });
 
   // Vertical offsets of the bars below the command bar.
@@ -423,6 +430,10 @@
       const z = Math.round((s.zoom || 1) * 100);
       $("zoom-ind").textContent = z + "%";
       $("zoom-ind").classList.toggle("show", z !== 100);
+      const np = s.popupsBlocked || 0;
+      $("popup-ind").classList.toggle("show", np > 0);
+      $("popup-ind").title = np === 1 ? "Pop-up blocked" : np + " pop-ups blocked";
+      $("popup-ind").setAttribute("aria-label", $("popup-ind").title);
       $("dl-btn").classList.toggle("show", !!s.downloadsVisible);
       $("dl-btn").classList.toggle("active", (s.downloadsActive || 0) > 0);
       $("dl-badge").textContent = s.downloadsActive || "";
