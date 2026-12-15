@@ -53,6 +53,9 @@ const HOVERCARD_THUMB_H: f64 = 158.0;
 const SITE_INFO_HTML: &str = include_str!("../ui/siteinfo.html");
 const SITE_INFO_W: f64 = 320.0;
 const SITE_INFO_H: f64 = 118.0;
+const PERMISSION_HTML: &str = include_str!("../ui/permission.html");
+const PERMISSION_W: f64 = 340.0;
+const PERMISSION_H: f64 = 132.0;
 const POPUPS_INFO_HTML: &str = include_str!("../ui/popups.html");
 const POPUPS_INFO_W: f64 = 340.0;
 /// Pop-ups panel without its list rows.
@@ -102,6 +105,18 @@ pub enum UserEvent {
         tab: TabId,
         playing: bool,
         muted: bool,
+    },
+    /// Show the next waiting permission prompt of a window, if any.
+    PermissionNext {
+        window: WindowId,
+    },
+    /// A site asks for a permission (`kind`: WebView2's permission kind); answer with
+    /// `wv2::finish_permission(id, ..)`.
+    PermissionRequest {
+        tab: TabId,
+        id: u64,
+        url: String,
+        kind: i32,
     },
     /// Right-click in a page: show the page menu.
     PageMenu(crate::page_menu::Request),
@@ -550,6 +565,8 @@ impl App {
             omni_remote: (String::new(), Vec::new()),
             ntp_query: None,
             page_menu: None,
+            perm_queue: Default::default(),
+            perm_open: None,
         };
         bw.layout();
         self.windows.insert(wid, bw);
@@ -883,10 +900,35 @@ impl App {
         }
     }
 
+    /// Give the keyboard back to the active page (after a popup that belongs to it).
+    fn focus_page(&self, wid: WindowId) {
+        if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
+            let _ = t.webview.focus();
+        }
+    }
+
     fn close_menu(&mut self, wid: WindowId) {
+        let page_popup = self
+            .windows
+            .get(&wid)
+            .is_some_and(|w| w.popup.is_some() && (w.page_menu.is_some() || w.perm_open.is_some()));
         // A page menu closed without a choice: let the engine know.
         if let Some(req) = self.windows.get_mut(&wid).and_then(|w| w.page_menu.take()) {
             crate::wv2::finish_page_menu(req.tab, None);
+        }
+        // A permission prompt closed without an answer: no for now (asked again next time).
+        let dismissed = self
+            .windows
+            .get_mut(&wid)
+            .filter(|w| w.popup.is_some())
+            .and_then(|w| w.perm_open.take());
+        if let Some(p) = dismissed {
+            for id in p.ids {
+                crate::wv2::finish_permission(id, false);
+            }
+            let proxy = self.proxy.clone();
+            // The next request (if any) once this popup is gone.
+            let _ = proxy.send_event(UserEvent::PermissionNext { window: wid });
         }
         if let Some(w) = self.windows.get_mut(&wid)
             && w.popup.take().is_some()
@@ -897,6 +939,9 @@ impl App {
                 self.tab_search_open = None;
                 self.tab_search_closed = Some(wid);
             }
+        }
+        if page_popup {
+            self.focus_page(wid);
         }
     }
 
@@ -1037,6 +1082,9 @@ impl App {
         if let Err(e) = crate::wv2::attach_blocker(&webview, tab, private, self.blocker.clone()) {
             eprintln!("[app] blocker hook failed: {e}");
         }
+        if let Err(e) = crate::wv2::attach_permissions(&webview, tab, self.proxy.clone()) {
+            eprintln!("[app] permission hook failed: {e}");
+        }
         if let Err(e) = crate::wv2::attach_new_window_gesture(&webview, tab) {
             eprintln!("[app] pop-up hook failed: {e}");
         }
@@ -1142,6 +1190,15 @@ impl App {
         };
         let was_active = idx == w.tabs.active_index();
         self.blocker.forget_tab(id);
+        // Its permission requests go unanswered: no.
+        w.perm_queue.retain(|p| {
+            if p.tab == id {
+                p.ids
+                    .iter()
+                    .for_each(|i| crate::wv2::finish_permission(*i, false));
+            }
+            p.tab != id
+        });
         let tab = w.tabs.remove(idx);
         if let Some(t) = tab {
             if t.has_document {
@@ -1650,6 +1707,8 @@ impl App {
         if let Some(w) = self.windows.get(&wid) {
             w.update_title();
         }
+        // The active tab may have a permission request waiting.
+        self.show_permission_prompt(wid);
     }
 
     /// The page is from a host whose certificate failed this session (and loads only
@@ -1729,6 +1788,130 @@ impl App {
         self.profile(private).save_settings();
         self.push_state_all(private);
         self.refresh_settings_pages(private);
+    }
+
+    /// A site asks for a permission: answer from the stored decision, or ask the user.
+    fn on_permission_request(&mut self, tab: TabId, id: u64, url: &str, kind: i32) {
+        use crate::permissions::{Decision, Kind, Pending};
+        let kind = Kind::from_webview2(kind);
+        let (Some(wid), Some(origin)) =
+            (self.window_of_tab(tab), crate::permissions::origin_of(url))
+        else {
+            crate::wv2::finish_permission(id, false);
+            return;
+        };
+        match self
+            .profile(self.is_private(wid))
+            .permissions
+            .get(&origin, kind)
+        {
+            Some(d) => crate::wv2::finish_permission(id, d == Decision::Allow),
+            None => {
+                if let Some(w) = self.windows.get_mut(&wid) {
+                    let p = Pending {
+                        ids: vec![id],
+                        tab,
+                        origin: origin.clone(),
+                        kind,
+                    };
+                    // Another request for what the open prompt asks joins it.
+                    match &mut w.perm_open {
+                        Some(o) if o.tab == tab && o.origin == origin && o.kind == kind => {
+                            o.ids.push(id)
+                        }
+                        _ => crate::permissions::enqueue(&mut w.perm_queue, p),
+                    }
+                }
+                self.show_permission_prompt(wid);
+            }
+        }
+    }
+
+    /// Ask about the first waiting request of the active tab (one prompt at a time).
+    fn show_permission_prompt(&mut self, wid: WindowId) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        if w.perm_open.is_some() || w.popup.is_some() || w.fullscreen {
+            return;
+        }
+        let active = w.active_tab().map(|t| t.id);
+        let Some(pos) = w.perm_queue.iter().position(|p| Some(p.tab) == active) else {
+            return;
+        };
+        w.perm_open = w.perm_queue.remove(pos);
+        // The browser UI answers with where the site icon is (Msg::PermissionAnchor).
+        w.chrome_js("rb.permAnchor()".into());
+    }
+
+    fn open_permission_prompt(&mut self, wid: WindowId, x: f64, y: f64) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        let Some(p) = w.perm_open.clone() else {
+            return;
+        };
+        if w.popup.is_some() {
+            return;
+        }
+        let state = json!({
+            "host": url_util::host_for_display(&p.origin),
+            "ask": p.kind.ask(),
+            "icon": p.kind.icon(),
+            "dark": self.is_dark(wid),
+            "private": w.private,
+        });
+        let html = crate::internal_pages::compose(PERMISSION_HTML)
+            .replace("__STATE__", &state.to_string());
+        self.open_popup(wid, html, x, y, PERMISSION_W, PERMISSION_H, false);
+        // open_popup closes other popups (and with them a prompt): keep this one.
+        if let Some(w) = self.windows.get_mut(&wid) {
+            if w.popup.is_some() {
+                w.perm_open = Some(p);
+            } else {
+                for id in p.ids {
+                    crate::wv2::finish_permission(id, false);
+                }
+            }
+        }
+    }
+
+    /// The user answered the prompt: remember it for the site and tell the page.
+    fn answer_permission(&mut self, wid: WindowId, allow: bool) {
+        use crate::permissions::Decision;
+        let Some(p) = self.windows.get_mut(&wid).and_then(|w| w.perm_open.take()) else {
+            return;
+        };
+        self.close_menu(wid);
+        let private = self.is_private(wid);
+        let decision = if allow {
+            Decision::Allow
+        } else {
+            Decision::Block
+        };
+        self.profile_mut(private)
+            .permissions
+            .set(&p.origin, p.kind, Some(decision));
+        self.profile(private).save_permissions();
+        for id in p.ids {
+            crate::wv2::finish_permission(id, allow);
+        }
+        self.focus_page(wid);
+        // Other requests of the same site for the same thing get the same answer.
+        if let Some(w) = self.windows.get_mut(&wid) {
+            let (same, rest): (Vec<_>, Vec<_>) = w
+                .perm_queue
+                .drain(..)
+                .partition(|q| q.origin == p.origin && q.kind == p.kind);
+            w.perm_queue = rest.into();
+            for q in same {
+                for id in q.ids {
+                    crate::wv2::finish_permission(id, allow);
+                }
+            }
+        }
+        self.refresh_settings_pages(private);
+        self.show_permission_prompt(wid);
     }
 
     /// The "pop-ups blocked" panel under the address bar indicator.
@@ -2031,6 +2214,7 @@ impl App {
             "blockAds": s.block_ads,
             "adblockAllowed": s.adblock_allowed,
             "popupsAllowed": s.popups_allowed,
+            "permissions": self.profile(private).permissions.json(),
             "verticalTabs": s.vertical_tabs,
             "downloadDir": self.download_dir.borrow().display().to_string(),
         })
@@ -2071,6 +2255,29 @@ impl App {
                 if !private && self.private_profile.is_none() {
                     self.blocker.set_enabled(true, as_bool);
                 }
+            }
+            "permission" => {
+                // {origin, kind, decision: "allow" | "block" | "ask"}
+                use crate::permissions::{Decision, Kind};
+                let origin = value["origin"].as_str().unwrap_or_default().to_string();
+                let Some(kind) = value["kind"].as_str().and_then(Kind::from_id) else {
+                    return;
+                };
+                let d = match value["decision"].as_str() {
+                    Some("allow") => Some(Decision::Allow),
+                    Some("block") => Some(Decision::Block),
+                    _ => None,
+                };
+                self.profile_mut(private).permissions.set(&origin, kind, d);
+                self.profile(private).save_permissions();
+                self.refresh_settings_pages(private);
+                return;
+            }
+            "permissionsClearSite" => {
+                self.profile_mut(private).permissions.clear_site(&as_str);
+                self.profile(private).save_permissions();
+                self.refresh_settings_pages(private);
+                return;
             }
             "popupsAllow" | "popupsBlock" => {
                 let list = &mut self.profile_mut(private).settings.popups_allowed;
@@ -2217,6 +2424,9 @@ impl App {
                 }
             }
             UserEvent::PopupIpc { window, body } => match Msg::parse(&body) {
+                Some((Msg::MenuAction { action, .. }, _)) if action.starts_with("perm:") => {
+                    self.answer_permission(window, action == "perm:allow");
+                }
                 Some((Msg::MenuAction { action, .. }, _)) if action.starts_with("page:") => {
                     let req = self
                         .windows
@@ -2370,6 +2580,10 @@ impl App {
             }
             UserEvent::HttpsUpgrade { tab, from, to } => self.https_upgrade(tab, from, to),
             UserEvent::PageMenu(req) => self.open_page_menu(req),
+            UserEvent::PermissionNext { window } => self.show_permission_prompt(window),
+            UserEvent::PermissionRequest { tab, id, url, kind } => {
+                self.on_permission_request(tab, id, &url, kind)
+            }
             UserEvent::RemoteSuggestions {
                 window,
                 text,
@@ -3657,6 +3871,7 @@ impl App {
         req: crate::page_menu::Request,
         action: &str,
     ) {
+        self.focus_page(wid);
         if let Some(id) = action.strip_prefix("native:").and_then(|i| i.parse().ok()) {
             crate::wv2::finish_page_menu(req.tab, Some(id));
             return;
@@ -3934,6 +4149,7 @@ impl App {
             Msg::OmniHide => self.hide_omni(wid),
             Msg::SiteInfo { x, y } => self.open_site_info(wid, x, y),
             Msg::PopupsInfo { x, y } => self.open_popups_info(wid, x, y),
+            Msg::PermissionAnchor { x, y } => self.open_permission_prompt(wid, x, y),
             Msg::HidingCss => {
                 let private = self.is_private(wid);
                 let Some(t) = from_tab.and_then(|id| self.windows.get(&wid)?.tab(id)) else {

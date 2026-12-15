@@ -468,6 +468,11 @@
       f.select();
     },
   };
+  // Where a permission prompt goes: under the site icon, like the site info popup.
+  rb.permAnchor = () => {
+    const r = $("sec").getBoundingClientRect();
+    post({ cmd: "permissionAnchor", x: Math.max(4, r.left - 8), y: $("omnibox").getBoundingClientRect().bottom + 6 });
+  };
 
   // ---- command bar ----
   $("back").onclick = () => post({ cmd: "back" });

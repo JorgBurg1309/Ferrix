@@ -458,3 +458,77 @@ pub fn attach_new_window_gesture(webview: &WebView, tab: TabId) -> windows::core
 pub fn new_window_user_initiated(tab: TabId, url: &str) -> Option<bool> {
     NEW_WINDOW_GESTURE.with(|m| m.borrow_mut().remove(&(tab, url.to_string())))
 }
+
+thread_local! {
+    /// Permission requests waiting for the user's (or the stored) decision, by request id.
+    static PENDING_PERMISSIONS: std::cell::RefCell<
+        std::collections::HashMap<
+            u64,
+            (
+                webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2PermissionRequestedEventArgs,
+                webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Deferral,
+            ),
+        >,
+    > = Default::default();
+    static NEXT_PERMISSION_ID: std::cell::Cell<u64> = const { std::cell::Cell::new(1) };
+}
+
+/// Ferrix decides site permissions (not WebView2's own store): every request is reported
+/// as `UserEvent::PermissionRequest` and answered with `finish_permission`.
+pub fn attach_permissions(
+    webview: &WebView,
+    tab: TabId,
+    proxy: EventLoopProxy<UserEvent>,
+) -> windows::core::Result<()> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use webview2_com::PermissionRequestedEventHandler;
+    let core = webview.webview();
+    let mut token = 0i64;
+    unsafe {
+        core.add_PermissionRequested(
+            &PermissionRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else {
+                    return Ok(());
+                };
+                if let Ok(a3) = args.cast::<ICoreWebView2PermissionRequestedEventArgs3>() {
+                    let _ = a3.SetSavesInProfile(false);
+                }
+                let mut uri = PWSTR::null();
+                args.Uri(&mut uri)?;
+                let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
+                args.PermissionKind(&mut kind)?;
+                let deferral = args.GetDeferral()?;
+                let id = NEXT_PERMISSION_ID.with(|n| {
+                    let id = n.get();
+                    n.set(id + 1);
+                    id
+                });
+                PENDING_PERMISSIONS.with(|p| p.borrow_mut().insert(id, (args, deferral)));
+                let _ = proxy.send_event(UserEvent::PermissionRequest {
+                    tab,
+                    id,
+                    url: take_pwstr(uri),
+                    kind: kind.0,
+                });
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+    Ok(())
+}
+
+/// Answer a permission request: allow, or deny (`false`).
+pub fn finish_permission(id: u64, allow: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    if let Some((args, deferral)) = PENDING_PERMISSIONS.with(|p| p.borrow_mut().remove(&id)) {
+        unsafe {
+            let _ = args.SetState(if allow {
+                COREWEBVIEW2_PERMISSION_STATE_ALLOW
+            } else {
+                COREWEBVIEW2_PERMISSION_STATE_DENY
+            });
+            let _ = deferral.Complete();
+        }
+    }
+}

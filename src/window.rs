@@ -162,6 +162,10 @@ pub struct BrowserWindow {
     /// The latest input in a new tab page's search box: (tab, text), to refresh its
     /// suggestions when the search engine answers.
     pub ntp_query: Option<(TabId, String)>,
+    /// Permission requests waiting for a prompt (shown when their tab is active).
+    pub perm_queue: std::collections::VecDeque<crate::permissions::Pending>,
+    /// The permission prompt being shown (or about to open).
+    pub perm_open: Option<crate::permissions::Pending>,
     /// The right-click the open page menu belongs to.
     pub page_menu: Option<crate::page_menu::Request>,
 }

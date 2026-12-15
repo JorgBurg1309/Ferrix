@@ -11,6 +11,12 @@
   .sitelist { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
   .sitelist li { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 0; }
   .sitelist li span { flex: 1; }
+  .perm-site { padding: 12px 16px; border-top: 1px solid var(--border); }
+  .perm-site .head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+  .perm-site .head b { flex: 1; font-weight: 600; word-break: break-all; }
+  .perm-row { display: flex; align-items: center; gap: 12px; padding: 4px 0 4px 4px; }
+  .perm-row .ic { color: var(--text-muted); display: flex; }
+  .perm-row .name { flex: 1; }
   .radios { display: flex; flex-direction: column; gap: 8px; }
   .radios label { display: flex; align-items: center; gap: 8px; }
   .checks { display: flex; flex-direction: column; gap: 10px; padding: 6px 16px 14px; }
@@ -28,7 +34,7 @@
 <body>
 <header class="top"><h1>Settings</h1><span class="saved" id="saved">Saved</span></header>
 <nav class="side"><a href="#startup">On startup</a><a href="#search">Search engine</a><a href="#appearance">Appearance</a>
-  <a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#privacy">Clear data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
+  <a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#permissions">Site permissions</a><a href="#privacy">Clear data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
 <main>
   <div class="card private-only"><div class="note">This is a private window: changes made here apply only to this private session and are not saved.</div></div>
 
@@ -103,6 +109,12 @@
     </div>
   </div>
 
+  <div class="card" id="permissions">
+    <h2>Site permissions</h2>
+    <div class="note" id="perm-empty">Sites ask before they use your camera, microphone, location, notifications or clipboard. Your answers appear here.</div>
+    <div id="perm-list"></div>
+  </div>
+
   <div class="card" id="privacy">
     <h2>Clear browsing data</h2>
     <div class="checks">
@@ -132,6 +144,17 @@
     $("blockads").checked = m.blockAds !== false;
     const allowed = m.adblockAllowed || [];
     $("allowed-empty").hidden = allowed.length > 0;
+    const perms = m.permissions || [];
+    $("perm-empty").hidden = perms.length > 0;
+    $("perm-list").innerHTML = perms.map((s) => '<div class="perm-site" data-origin="' + rb.esc(s.origin) + '"><div class="head"><b>' +
+      rb.esc(s.origin.replace(/^https?:\/\//, "")) + '</b><button class="btn quiet" data-reset aria-label="Reset permissions of ' +
+      rb.esc(s.origin) + '">Reset</button></div>' + s.items.map((it) => '<div class="perm-row"><span class="ic">' + fxIcon(it.icon, 16) +
+      '</span><span class="name">' + rb.esc(it.label) + '</span><select data-kind="' + rb.esc(it.kind) + '" aria-label="' + rb.esc(it.label) +
+      ' for ' + rb.esc(s.origin) + '"><option value="allow">Allow</option><option value="block">Block</option><option value="ask">Ask</option></select></div>').join("") +
+      "</div>").join("");
+    perms.forEach((s, i) => s.items.forEach((it) => {
+      $("perm-list").children[i].querySelector('select[data-kind="' + it.kind + '"]').value = it.decision;
+    }));
     const pops = m.popupsAllowed || [];
     $("popups-empty").hidden = pops.length > 0;
     $("popups").innerHTML = pops.map((s) => '<li><span>' + rb.esc(s) + '</span><button class="btn quiet" data-site="' +
@@ -155,6 +178,16 @@
   $("restore").onchange = () => set("restoreSession", $("restore").checked);
   $("httpsonly").onchange = () => set("httpsOnly", $("httpsonly").checked);
   $("blockads").onchange = () => set("blockAds", $("blockads").checked);
+  $("perm-list").addEventListener("change", (e) => {
+    const sel = e.target.closest("select[data-kind]");
+    if (!sel) return;
+    const origin = sel.closest(".perm-site").dataset.origin;
+    set("permission", { origin, kind: sel.dataset.kind, decision: sel.value });
+  });
+  $("perm-list").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-reset]");
+    if (b) set("permissionsClearSite", b.closest(".perm-site").dataset.origin);
+  });
   $("popups").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-site]");
     if (b) set("popupsBlock", b.dataset.site);

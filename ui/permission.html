@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+/*@THEME@*/
+</style>
+<style>
+  html { background: var(--surface); }
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
+  body { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
+    padding: 14px 16px 12px; box-sizing: border-box; animation: fx-pop 140ms var(--ease); font-size: 13px; }
+  @keyframes fx-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { body { animation: none; } }
+  h1 { font-size: 14px; font-weight: 600; margin: 0 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .what { display: flex; align-items: center; gap: 10px; color: var(--text); }
+  .what .ic { width: 28px; height: 28px; border-radius: 8px; flex: none; display: flex; align-items: center; justify-content: center;
+    background: var(--secondary-soft); color: var(--secondary); }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .btn { height: 30px; min-width: 76px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--border-strong);
+    background: var(--surface-2); color: var(--text); font: inherit; font-size: 12px; cursor: default; }
+  .btn:hover { background: var(--hover); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .btn.primary:hover { background: var(--accent-hover); }
+  .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+</style></head>
+<body role="dialog" aria-labelledby="t" aria-describedby="w">
+<h1 id="t"></h1>
+<div class="what" id="w"><span class="ic"></span><span class="txt"></span></div>
+<div class="actions"><button class="btn" id="block">Block</button><button class="btn primary" id="allow">Allow</button></div>
+<script>
+//@ICONS@
+</script>
+<script>
+  const post = (m) => window.ipc.postMessage(JSON.stringify(m));
+  const S = __STATE__;
+  document.documentElement.classList.toggle("dark", !!S.dark && !S.private);
+  document.documentElement.classList.toggle("private", !!S.private);
+  document.getElementById("t").textContent = S.host + " wants to";
+  document.querySelector(".what .ic").innerHTML = fxIcon(S.icon, 16);
+  document.querySelector(".what .txt").textContent = S.ask;
+  document.getElementById("allow").onclick = () => post({ cmd: "menuAction", action: "perm:allow", keep: false });
+  document.getElementById("block").onclick = () => post({ cmd: "menuAction", action: "perm:block", keep: false });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") post({ cmd: "menuClose" }); });
+  window.addEventListener("blur", () => post({ cmd: "menuClose" }));
+  // Not pre-selected: a stray Enter must not grant anything.
+  document.getElementById("block").focus();
+</script>
+</body></html>

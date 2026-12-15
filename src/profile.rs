@@ -4,6 +4,7 @@
 use crate::bookmarks::Bookmarks;
 use crate::downloads::Downloads;
 use crate::history::History;
+use crate::permissions::Permissions;
 use crate::settings::Settings;
 use crate::storage::Storage;
 
@@ -13,6 +14,8 @@ pub struct Profile {
     pub history: History,
     pub bookmarks: Bookmarks,
     pub downloads: Downloads,
+    /// Site permission decisions.
+    pub permissions: Permissions,
     pub downloads_dirty: bool,
     /// A download happened this session (shows the toolbar button).
     pub downloads_seen: bool,
@@ -26,7 +29,9 @@ impl Profile {
         let history = History::load(&storage);
         let bookmarks = Bookmarks::load(&storage);
         let downloads = Downloads::load(&storage);
+        let permissions = Permissions::load(&storage);
         Profile {
+            permissions,
             downloads,
             downloads_dirty: false,
             downloads_seen: false,
@@ -47,6 +52,7 @@ impl Profile {
             // Private windows see the user's bookmarks; changes stay in memory.
             bookmarks: base.bookmarks.clone(),
             downloads: Downloads::default(),
+            permissions: base.permissions.blocks_only(),
             downloads_dirty: false,
             downloads_seen: false,
             history_dirty: false,
@@ -71,6 +77,10 @@ impl Profile {
 
     pub fn save_bookmarks(&self) {
         self.bookmarks.save(&self.storage);
+    }
+
+    pub fn save_permissions(&self) {
+        self.permissions.save(&self.storage);
     }
 
     pub fn save_settings(&self) {
