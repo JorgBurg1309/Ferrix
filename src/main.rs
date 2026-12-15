@@ -26,6 +26,7 @@ use tao::event_loop::{ControlFlow, EventLoopBuilder};
 
 fn main() {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    app::cleanup_stale_private_dirs();
     let mut app = App::new(event_loop.create_proxy(), storage::default_data_dir());
     automation::start(event_loop.create_proxy());
 
@@ -70,7 +71,10 @@ fn main() {
             Event::UserEvent(ev) => {
                 app.handle_user_event(target, ev);
             }
-            Event::LoopDestroyed => app.flush(),
+            Event::LoopDestroyed => {
+                app.flush();
+                app.cleanup_private_data(true);
+            }
             _ => {}
         }
         if app.windows.is_empty() {

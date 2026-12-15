@@ -80,6 +80,11 @@ pub struct App {
     profile: Profile,
     private_profile: Option<Profile>,
     web_context: WebContext,
+    /// Throwaway WebView2 folder for private windows (InPrivate on top), so a
+    /// private session never touches the user's profile. Deleted at exit.
+    private_context: Option<(WebContext, PathBuf)>,
+    /// Background deletions of private data folders (joined at exit).
+    pending_cleanups: Vec<std::thread::JoinHandle<()>>,
     next_tab_id: TabId,
     token: String,
     /// Recently closed tabs (window privacy, url) for Ctrl+Shift+T.
@@ -94,6 +99,47 @@ pub struct App {
     parked: Vec<(WindowId, Tab)>,
     /// Window that most recently had focus.
     last_focused: Option<WindowId>,
+}
+
+/// A fresh folder for one private session's WebView2 data.
+fn new_private_data_dir() -> PathBuf {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static N: AtomicU32 = AtomicU32::new(0);
+    std::env::temp_dir().join(format!(
+        "RustBrowser-private-{}-{}",
+        std::process::id(),
+        N.fetch_add(1, Ordering::Relaxed)
+    ))
+}
+
+/// WebView2 browser processes exit asynchronously; retry deletion for a few seconds.
+fn remove_dir_with_retry(dir: &std::path::Path) {
+    for _ in 0..30 {
+        if !dir.exists() || std::fs::remove_dir_all(dir).is_ok() {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    eprintln!("[private] could not delete {}", dir.display());
+}
+
+/// Remove private-data folders left behind by earlier runs that crashed.
+pub fn cleanup_stale_private_dirs() {
+    let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
+        return;
+    };
+    let own = format!("RustBrowser-private-{}-", std::process::id());
+    for e in entries.flatten() {
+        let p = e.path();
+        let stale = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(|n| n.starts_with("RustBrowser-private-") && !n.starts_with(&own));
+        if stale {
+            // Fails harmlessly if another running instance still uses it.
+            let _ = std::fs::remove_dir_all(&p);
+        }
+    }
 }
 
 fn random_token() -> String {
@@ -144,6 +190,8 @@ impl App {
             profile,
             private_profile: None,
             web_context,
+            private_context: None,
+            pending_cleanups: Vec::new(),
             next_tab_id: 1,
             token: random_token(),
             closed_tabs: Vec::new(),
@@ -171,6 +219,43 @@ impl App {
             self.private_profile.as_mut().unwrap()
         } else {
             &mut self.profile
+        }
+    }
+
+    /// The WebView2 context for normal or private webviews (created on first use).
+    fn context<'a>(
+        normal: &'a mut WebContext,
+        private_ctx: &'a mut Option<(WebContext, PathBuf)>,
+        private: bool,
+    ) -> &'a mut WebContext {
+        if private {
+            &mut private_ctx
+                .get_or_insert_with(|| {
+                    let dir = new_private_data_dir();
+                    (WebContext::new(Some(dir.clone())), dir)
+                })
+                .0
+        } else {
+            normal
+        }
+    }
+
+    /// Delete the private WebView2 folder once no private window is left.
+    /// `wait`: block until deleted (at exit) instead of deleting in the background.
+    pub fn cleanup_private_data(&mut self, wait: bool) {
+        if let Some((ctx, dir)) = self.private_context.take() {
+            drop(ctx);
+            if wait {
+                remove_dir_with_retry(&dir);
+            } else {
+                self.pending_cleanups
+                    .push(std::thread::spawn(move || remove_dir_with_retry(&dir)));
+            }
+        }
+        if wait {
+            for h in self.pending_cleanups.drain(..) {
+                let _ = h.join();
+            }
         }
     }
 
@@ -218,27 +303,31 @@ impl App {
 
         let proxy = self.proxy.clone();
         let theme = self.wry_theme();
-        let chrome = WebViewBuilder::new_with_web_context(&mut self.web_context)
-            .with_html(CHROME_HTML)
-            .with_initialization_script(chrome_init_script(&self.token))
-            .with_ipc_handler(move |req| {
-                let _ = proxy.send_event(UserEvent::ChromeIpc {
-                    window: wid,
-                    body: req.into_body(),
-                });
-            })
-            // The UI webview never navigates anywhere.
-            .with_navigation_handler(|url| !(url.starts_with("http") || url.starts_with("file")))
-            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
-            .with_browser_accelerator_keys(false)
-            .with_default_context_menus(false)
-            .with_hotkeys_zoom(false)
-            .with_incognito(private)
-            .with_theme(theme)
-            .with_background_color((255, 255, 255, 255))
-            .build_as_child(&window)
-            .map_err(|e| eprintln!("[app] chrome webview failed: {e}"))
-            .ok()?;
+        let chrome = WebViewBuilder::new_with_web_context(Self::context(
+            &mut self.web_context,
+            &mut self.private_context,
+            private,
+        ))
+        .with_html(CHROME_HTML)
+        .with_initialization_script(chrome_init_script(&self.token))
+        .with_ipc_handler(move |req| {
+            let _ = proxy.send_event(UserEvent::ChromeIpc {
+                window: wid,
+                body: req.into_body(),
+            });
+        })
+        // The UI webview never navigates anywhere.
+        .with_navigation_handler(|url| !(url.starts_with("http") || url.starts_with("file")))
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_browser_accelerator_keys(false)
+        .with_default_context_menus(false)
+        .with_hotkeys_zoom(false)
+        .with_incognito(private)
+        .with_theme(theme)
+        .with_background_color((255, 255, 255, 255))
+        .build_as_child(&window)
+        .map_err(|e| eprintln!("[app] chrome webview failed: {e}"))
+        .ok()?;
 
         let bw = BrowserWindow {
             window,
@@ -311,8 +400,10 @@ impl App {
         }
         drop(w);
         if !self.windows.values().any(|w| w.private) {
-            // Last private window closed: discard the private profile.
+            // Last private window closed: discard everything from the private session.
             self.private_profile = None;
+            self.closed_tabs.retain(|(p, _)| !*p);
+            self.cleanup_private_data(false);
         }
     }
 
@@ -351,50 +442,54 @@ impl App {
         let p_title = self.proxy.clone();
         let p_nav = self.proxy.clone();
         let p_new = self.proxy.clone();
-        let webview = WebViewBuilder::new_with_web_context(&mut self.web_context)
-            .with_url(url)
-            .with_bounds(rect)
-            .with_visible(visible)
-            .with_focused(visible)
-            .with_initialization_script(page_init_script(&self.token))
-            .with_custom_protocol(url_util::INTERNAL_SCHEME.into(), |_id, req| {
-                internal_pages::handle(req)
-            })
-            .with_ipc_handler(move |req| {
-                let url = req.uri().to_string();
-                let _ = p_ipc.send_event(UserEvent::ContentIpc {
-                    tab,
-                    url,
-                    body: req.into_body(),
-                });
-            })
-            .with_on_page_load_handler(move |ev, url| {
-                let _ = p_load.send_event(UserEvent::PageLoad {
-                    tab,
-                    started: matches!(ev, PageLoadEvent::Started),
-                    url,
-                });
-            })
-            .with_document_title_changed_handler(move |title| {
-                let _ = p_title.send_event(UserEvent::TitleChanged { tab, title });
-            })
-            .with_navigation_handler(move |url| {
-                let _ = p_nav.send_event(UserEvent::Navigating { tab, url });
-                true
-            })
-            .with_new_window_req_handler(move |url, _features| {
-                let _ = p_new.send_event(UserEvent::NewWindowRequest { tab, url });
-                NewWindowResponse::Deny
-            })
-            .with_browser_accelerator_keys(false)
-            .with_hotkeys_zoom(false)
-            .with_devtools(true)
-            .with_incognito(private)
-            .with_theme(theme)
-            .with_background_color(background)
-            .build_as_child(&w.window)
-            .map_err(|e| eprintln!("[app] content webview failed: {e}"))
-            .ok()?;
+        let webview = WebViewBuilder::new_with_web_context(Self::context(
+            &mut self.web_context,
+            &mut self.private_context,
+            private,
+        ))
+        .with_url(url)
+        .with_bounds(rect)
+        .with_visible(visible)
+        .with_focused(visible)
+        .with_initialization_script(page_init_script(&self.token))
+        .with_custom_protocol(url_util::INTERNAL_SCHEME.into(), |_id, req| {
+            internal_pages::handle(req)
+        })
+        .with_ipc_handler(move |req| {
+            let url = req.uri().to_string();
+            let _ = p_ipc.send_event(UserEvent::ContentIpc {
+                tab,
+                url,
+                body: req.into_body(),
+            });
+        })
+        .with_on_page_load_handler(move |ev, url| {
+            let _ = p_load.send_event(UserEvent::PageLoad {
+                tab,
+                started: matches!(ev, PageLoadEvent::Started),
+                url,
+            });
+        })
+        .with_document_title_changed_handler(move |title| {
+            let _ = p_title.send_event(UserEvent::TitleChanged { tab, title });
+        })
+        .with_navigation_handler(move |url| {
+            let _ = p_nav.send_event(UserEvent::Navigating { tab, url });
+            true
+        })
+        .with_new_window_req_handler(move |url, _features| {
+            let _ = p_new.send_event(UserEvent::NewWindowRequest { tab, url });
+            NewWindowResponse::Deny
+        })
+        .with_browser_accelerator_keys(false)
+        .with_hotkeys_zoom(false)
+        .with_devtools(true)
+        .with_incognito(private)
+        .with_theme(theme)
+        .with_background_color(background)
+        .build_as_child(&w.window)
+        .map_err(|e| eprintln!("[app] content webview failed: {e}"))
+        .ok()?;
         let dir = self.download_dir.clone();
         let hooked = download_hook::attach(&webview, tab, self.proxy.clone(), move |suggested| {
             let name = suggested
