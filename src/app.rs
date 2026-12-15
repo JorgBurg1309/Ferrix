@@ -93,6 +93,8 @@ pub struct App {
     pub windows: HashMap<WindowId, BrowserWindow>,
     profile: Profile,
     private_profile: Option<Profile>,
+    /// Geometry for the next window built (session restore): bounds and maximized.
+    next_geometry: Option<(Option<[f64; 4]>, bool)>,
     web_context: WebContext,
     /// Throwaway WebView2 folder for private windows (InPrivate on top), so a
     /// private session never touches the user's profile. Deleted at exit.
@@ -205,6 +207,7 @@ impl App {
             windows: HashMap::new(),
             profile,
             private_profile: None,
+            next_geometry: None,
             web_context,
             private_context: None,
             pending_cleanups: Vec::new(),
@@ -326,6 +329,7 @@ impl App {
         if private {
             self.profile_mut(true);
         }
+        let (bounds, maximized) = self.next_geometry.take().unwrap_or((None, false));
         let mut builder = WindowBuilder::new()
             .with_title(if private {
                 "Ferrix (Private)"
@@ -339,6 +343,10 @@ impl App {
         if let Some((x, y)) = pos {
             builder = builder.with_position(tao::dpi::LogicalPosition::new(x, y));
         }
+        if bounds.is_some() {
+            // Shown after it has been moved to its saved place (below).
+            builder = builder.with_visible(false);
+        }
         let window = builder
             .build(target)
             .map_err(|e| eprintln!("[app] window creation failed: {e}"))
@@ -346,6 +354,20 @@ impl App {
         let wid = window.id();
         let dark = private || self.dark_for(private, &window);
         let mica = crate::frame::install(HWND(window.hwnd() as _), dark);
+        if let Some([x, y, w, h]) = bounds {
+            let sf = window.scale_factor();
+            crate::frame::set_outer_bounds(
+                HWND(window.hwnd() as _),
+                (x * sf) as i32,
+                (y * sf) as i32,
+                (w * sf) as i32,
+                (h * sf) as i32,
+            );
+            window.set_visible(true);
+        }
+        if maximized {
+            window.set_maximized(true);
+        }
 
         let proxy = self.proxy.clone();
         let theme = self.wry_theme();
@@ -1135,7 +1157,21 @@ impl App {
         let mut s = Session::default();
         for w in self.windows.values().filter(|w| !w.private) {
             let urls: Vec<String> = w.tabs.iter().map(|t| t.url.clone()).collect();
-            s.push_window(&urls, w.tabs.active_index());
+            if let Some(sw) = s.push_window(&urls, w.tabs.active_index()) {
+                // The restored (not maximized) outer rectangle. Outer, because the inner
+                // size is not stable across restarts (the custom frame removes the caption
+                // after creation).
+                let sf = w.window.scale_factor();
+                if let Some(r) = crate::frame::normal_bounds(w.hwnd()) {
+                    sw.bounds = Some([
+                        r.left as f64 / sf,
+                        r.top as f64 / sf,
+                        (r.right - r.left) as f64 / sf,
+                        (r.bottom - r.top) as f64 / sf,
+                    ]);
+                }
+                sw.maximized = w.window.is_maximized();
+            }
         }
         s
     }
@@ -1151,7 +1187,17 @@ impl App {
         if urls.is_empty() && !private && self.profile.settings.restore_session {
             let session = Session::load(&self.profile.storage);
             let mut opened = false;
+            let screens: Vec<[f64; 4]> = target
+                .available_monitors()
+                .map(|m| {
+                    let sf = m.scale_factor();
+                    let p = m.position().to_logical::<f64>(sf);
+                    let z = m.size().to_logical::<f64>(sf);
+                    [p.x, p.y, z.width, z.height]
+                })
+                .collect();
             for sw in session.windows {
+                self.next_geometry = Some((sw.usable_bounds(&screens), sw.maximized));
                 if let Some(wid) = self.open_window(target, false, sw.tabs) {
                     opened = true;
                     if let Some(w) = self.windows.get(&wid)
@@ -1633,6 +1679,9 @@ impl App {
                     "title": w.window.title(),
                     "chromeHeight": w.chrome_height(),
                     "menuOpen": w.popup.is_some(),
+                    "maximized": w.window.is_maximized(),
+                    "verticalTabs": w.vertical_tabs,
+                    "outer": [w.window.outer_size().width, w.window.outer_size().height],
                     "find": {"open": w.find.open, "query": w.find.query, "count": w.find.count, "index": w.find.index},
                     "active": w.tabs.active_index(),
                     "tabs": w.tabs.iter().map(|t| json!({

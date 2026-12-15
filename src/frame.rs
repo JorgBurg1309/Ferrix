@@ -25,11 +25,11 @@ use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetSystemMenu, GetWindowLongW, GetWindowRect, HTCAPTION, HTCLIENT, HTTOP, HTTOPLEFT,
-    HTTOPRIGHT, HWND_BOTTOM, IsZoomed, NCCALCSIZE_PARAMS, PostMessageW, SM_CXPADDEDBORDER,
-    SM_CYFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
-    SetWindowPos, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_ACTIVATE, WM_CLOSE,
-    WM_NCCALCSIZE, WM_NCHITTEST, WM_SIZE, WM_SYSCOMMAND, WS_CAPTION,
+    GWL_STYLE, GetSystemMenu, GetWindowLongW, GetWindowPlacement, GetWindowRect, HTCAPTION,
+    HTCLIENT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, IsZoomed, NCCALCSIZE_PARAMS, PostMessageW,
+    SM_CXPADDEDBORDER, SM_CYFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SetWindowPos, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOWPLACEMENT,
+    WM_ACTIVATE, WM_CLOSE, WM_NCCALCSIZE, WM_NCHITTEST, WM_SIZE, WM_SYSCOMMAND, WS_CAPTION,
 };
 use windows::core::BOOL;
 
@@ -62,6 +62,23 @@ pub fn install(hwnd: HWND, dark: bool) -> bool {
             SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
         );
         mica
+    }
+}
+
+/// The window's restored (not maximized/minimized) outer rectangle, physical px.
+pub fn normal_bounds(hwnd: HWND) -> Option<RECT> {
+    let mut wp = WINDOWPLACEMENT {
+        length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
+        ..Default::default()
+    };
+    unsafe { GetWindowPlacement(hwnd, &mut wp).ok()? };
+    Some(wp.rcNormalPosition)
+}
+
+/// Move/resize a top-level window to an outer rectangle in physical screen px.
+pub fn set_outer_bounds(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) {
+    unsafe {
+        let _ = SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
 
