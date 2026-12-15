@@ -33,7 +33,12 @@ const CONTENT_JS: &str = include_str!("../ui/content.js");
 const FIND_JS: &str = include_str!("../ui/find.js");
 const MENU_HTML: &str = include_str!("../ui/menu.html");
 const MENU_W: f64 = 300.0;
-const MENU_H: f64 = 630.0;
+const MENU_H: f64 = 620.0;
+/// Recently closed tabs listed in the menu, and the height each adds.
+const MENU_CLOSED_MAX: usize = 5;
+const MENU_CLOSED_ROW_H: f64 = 32.0;
+/// Section header + separator above the recently closed rows.
+const MENU_CLOSED_HEAD_H: f64 = 37.0;
 
 /// Events posted from webview callbacks to the event loop.
 #[derive(Debug)]
@@ -111,7 +116,7 @@ pub struct App {
     next_tab_id: TabId,
     token: String,
     /// Recently closed tabs (window privacy, url) for Ctrl+Shift+T.
-    closed_tabs: Vec<(bool, String)>,
+    closed_tabs: crate::closed_tabs::ClosedTabs,
     /// Where downloads are saved (shared with the download hooks).
     download_dir: Rc<RefCell<PathBuf>>,
     /// Open normal windows changed since the session was last saved.
@@ -220,7 +225,7 @@ impl App {
             pending_cleanups: Vec::new(),
             next_tab_id: 1,
             token: random_token(),
-            closed_tabs: Vec::new(),
+            closed_tabs: Default::default(),
             download_dir: Rc::new(RefCell::new(download_dir)),
             download_ops: HashMap::new(),
             parked: Vec::new(),
@@ -596,10 +601,19 @@ impl App {
         // Webviews with running downloads move (hidden) to another window so the
         // downloads survive; without another window they are interrupted.
         let mut keep: Vec<Tab> = Vec::new();
+        let mut index = 0;
         while let Some(t) = w.tabs.remove(0) {
             if t.has_document {
-                self.closed_tabs.push((w.private, t.url.clone()));
+                self.closed_tabs.push(
+                    w.private,
+                    &t.url,
+                    &t.display_title(),
+                    t.favicon.clone(),
+                    index,
+                    crate::storage::now_ms(),
+                );
             }
+            index += 1;
             if self.download_ops.values().any(|o| o.tab == t.id) {
                 keep.push(t);
             }
@@ -623,7 +637,7 @@ impl App {
         if !self.windows.values().any(|w| w.private) {
             // Last private window closed: discard everything from the private session.
             self.private_profile = None;
-            self.closed_tabs.retain(|(p, _)| !*p);
+            self.closed_tabs.clear(true);
             self.cleanup_private_data(false);
         }
     }
@@ -637,6 +651,7 @@ impl App {
             "bookmarksBar": w.show_bookmarks_bar,
             "verticalTabs": w.vertical_tabs,
             "theme": self.profile.settings.theme.id(),
+            "closed": self.closed_json(w.private, MENU_CLOSED_MAX),
         })
     }
 
@@ -660,8 +675,15 @@ impl App {
             .window
             .inner_size()
             .to_logical::<f64>(w.window.scale_factor());
+        let closed = self.closed_tabs.recent(private, MENU_CLOSED_MAX).len();
+        let menu_h = MENU_H
+            + if closed > 0 {
+                MENU_CLOSED_HEAD_H + closed as f64 * MENU_CLOSED_ROW_H
+            } else {
+                0.0
+            };
         let left = (x - MENU_W).clamp(0.0, (size.width - MENU_W).max(0.0));
-        let top = y.min((size.height - MENU_H).max(0.0));
+        let top = y.min((size.height - menu_h).max(0.0));
         let html = crate::internal_pages::compose(MENU_HTML)
             .replace("__STATE__", &self.menu_state(wid).to_string());
         let theme = self.wry_theme();
@@ -681,7 +703,7 @@ impl App {
         .with_html(html)
         .with_bounds(wry::Rect {
             position: wry::dpi::LogicalPosition::new(left, top).into(),
-            size: wry::dpi::LogicalSize::new(MENU_W, MENU_H).into(),
+            size: wry::dpi::LogicalSize::new(MENU_W, menu_h).into(),
         })
         .with_ipc_handler(move |req| {
             let _ = proxy.send_event(UserEvent::PopupIpc {
@@ -706,7 +728,7 @@ impl App {
                 crate::frame::round_corners(
                     p.hwnd(),
                     (MENU_W * sf).round() as i32,
-                    (MENU_H * sf).round() as i32,
+                    (menu_h * sf).round() as i32,
                     (10.0 * sf).round() as i32,
                 );
                 let _ = p.focus();
@@ -908,10 +930,14 @@ impl App {
         let tab = w.tabs.remove(idx);
         if let Some(t) = tab {
             if t.has_document {
-                self.closed_tabs.push((w.private, t.url.clone()));
-                if self.closed_tabs.len() > 50 {
-                    self.closed_tabs.remove(0);
-                }
+                self.closed_tabs.push(
+                    w.private,
+                    &t.url,
+                    &t.display_title(),
+                    t.favicon.clone(),
+                    idx,
+                    crate::storage::now_ms(),
+                );
             }
             if self.download_ops.values().any(|o| o.tab == id) {
                 // Keep the webview alive (hidden) so its downloads can finish.
@@ -919,12 +945,14 @@ impl App {
                 self.parked.push((wid, t));
             }
         }
-        if w.tabs.is_empty() {
+        let (private, empty) = (w.private, w.tabs.is_empty());
+        self.closed_changed(private);
+        if empty {
             self.close_window(wid);
             return;
         }
         if was_active {
-            let a = w.tabs.active_index();
+            let a = self.windows[&wid].tabs.active_index();
             self.activate_index(wid, a);
         } else {
             self.after_change(wid);
@@ -1594,7 +1622,9 @@ impl App {
             }
             what.push("cookies and cache");
         }
-        self.closed_tabs.retain(|(p, _)| *p != private || !history);
+        if history {
+            self.closed_tabs.clear(private);
+        }
         self.refresh_downloads(private, None);
         self.push_state_all(private);
         if let Some(t) = self
@@ -1870,6 +1900,46 @@ impl App {
         self.after_change(wid);
     }
 
+    /// Open a recently closed tab again, where it was.
+    fn reopen_closed(&mut self, wid: WindowId, t: crate::closed_tabs::ClosedTab) {
+        let len = self.windows.get(&wid).map_or(0, |w| w.tabs.len());
+        self.create_tab(wid, &t.url, Some(t.index.min(len)), true);
+        self.closed_changed(self.is_private(wid));
+    }
+
+    /// The recently closed list for UI (newest first), with display URLs.
+    fn closed_json(&self, private: bool, n: usize) -> serde_json::Value {
+        json!(
+            self.closed_tabs
+                .recent(private, n)
+                .iter()
+                .map(|t| json!({
+                    "id": t.id,
+                    "title": t.title,
+                    "url": url_util::real_to_display(&t.url),
+                    "favicon": t.favicon,
+                    "closedAt": t.closed_at,
+                }))
+                .collect::<Vec<_>>()
+        )
+    }
+
+    /// Refresh lists that show recently closed tabs (open history pages).
+    fn closed_changed(&mut self, private: bool) {
+        let tabs: Vec<TabId> = self
+            .windows
+            .values()
+            .filter(|w| w.private == private)
+            .flat_map(|w| w.tabs.iter())
+            .filter(|t| url_util::internal_page_name(&t.url).as_deref() == Some("history"))
+            .map(|t| t.id)
+            .collect();
+        let list = self.closed_json(private, 10);
+        for t in tabs {
+            self.send_to_tab(t, json!({"type": "closed", "items": list}));
+        }
+    }
+
     /// Replace a failed page with Ferrix's error page.
     fn show_error_page(&mut self, tab: TabId, url: &str, status: i32) {
         let Some(wid) = self.window_of_tab(tab) else {
@@ -2061,6 +2131,13 @@ impl App {
                 }
             }
             Msg::Shortcut { name } => self.shortcut(target, wid, &name),
+            Msg::HistoryClosed => {
+                if let Some(tab) = from_tab {
+                    let list = self.closed_json(self.is_private(wid), 10);
+                    self.send_to_tab(tab, json!({"type": "closed", "items": list}));
+                }
+            }
+            Msg::HistoryReopen { id } => self.shortcut(target, wid, &format!("reopenClosed:{id}")),
             Msg::NewtabData => {
                 if let Some(tab) = from_tab {
                     let p = self.profile(self.is_private(wid));
@@ -2222,9 +2299,18 @@ impl App {
             }
             "reopenTab" => {
                 let private = self.is_private(wid);
-                if let Some(pos) = self.closed_tabs.iter().rposition(|(p, _)| *p == private) {
-                    let (_, url) = self.closed_tabs.remove(pos);
-                    self.create_tab(wid, &url, None, true);
+                if let Some(t) = self.closed_tabs.pop_latest(private) {
+                    self.reopen_closed(wid, t);
+                }
+            }
+            n if n.starts_with("reopenClosed:") => {
+                let private = self.is_private(wid);
+                if let Some(t) = n["reopenClosed:".len()..]
+                    .parse()
+                    .ok()
+                    .and_then(|id| self.closed_tabs.take(id, private))
+                {
+                    self.reopen_closed(wid, t);
                 }
             }
             "nextTab" | "prevTab" => {

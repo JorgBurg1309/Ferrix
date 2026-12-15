@@ -4,6 +4,7 @@
 mod app;
 mod automation;
 mod bookmarks;
+mod closed_tabs;
 mod download_hook;
 mod downloads;
 mod frame;

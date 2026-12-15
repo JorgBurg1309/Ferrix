@@ -103,6 +103,14 @@ pub enum Msg {
     },
     #[serde(rename = "history.clear")]
     HistoryClear,
+    /// Ask for the recently closed tabs list.
+    #[serde(rename = "history.closed")]
+    HistoryClosed,
+    /// Reopen a recently closed tab (by its id in the list).
+    #[serde(rename = "history.reopen")]
+    HistoryReopen {
+        id: u64,
+    },
     #[serde(rename = "bookmarks.list")]
     BookmarksList,
     #[serde(rename = "bookmarks.add")]
@@ -194,6 +202,8 @@ impl Msg {
                 | Msg::HistoryQuery { .. }
                 | Msg::HistoryDelete { .. }
                 | Msg::HistoryClear
+                | Msg::HistoryClosed
+                | Msg::HistoryReopen { .. }
                 | Msg::BookmarksList
                 | Msg::BookmarksAdd { .. }
                 | Msg::BookmarksUpdate { .. }

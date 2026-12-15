@@ -22,6 +22,7 @@
     <span class="count" id="count"></span>
     <button class="btn danger" id="clear">Clear browsing history</button>
   </div>
+  <div class="card" id="closed-card" hidden><h2>Recently closed</h2><div id="closed"></div></div>
   <div id="list"></div>
 </main>
 <script>
@@ -71,6 +72,20 @@
       setTimeout(query, 50);
     }
   });
+  rb.on("closed", (m) => {
+    const card = document.getElementById("closed-card");
+    card.hidden = !m.items.length || !!q.value;
+    document.getElementById("closed").innerHTML = m.items.map((t) =>
+      '<div class="row" data-closed="' + t.id + '">' +
+      '<span class="time">' + rb.fmtTime(t.closedAt) + "</span>" + rb.favicon(t.favicon) +
+      '<div class="main"><div class="title"><a href="#" class="reopen" title="Reopen ' + rb.esc(t.url) + '">' + rb.esc(t.title || t.url) +
+      '</a> <span class="sub" style="display:inline">' + rb.esc(t.url) + "</span></div></div></div>").join("");
+  });
+  document.getElementById("closed").addEventListener("click", (e) => {
+    const row = e.target.closest("[data-closed]");
+    if (row) { e.preventDefault(); rb.send({ cmd: "history.reopen", id: Number(row.dataset.closed) }); }
+  });
+  q.addEventListener("input", () => rb.send({ cmd: "history.closed" }));
   document.getElementById("clear").onclick = () => {
     if (confirm("Clear all browsing history? This cannot be undone.")) {
       rb.send({ cmd: "history.clear" });
@@ -78,5 +93,6 @@
     }
   };
   query();
+  rb.send({ cmd: "history.closed" });
 </script>
 </body></html>

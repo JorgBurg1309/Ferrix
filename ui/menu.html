@@ -25,6 +25,10 @@
   .zoom .ibtn { width: 30px; height: 28px; border-radius: var(--r-pill); }
   #theme-seg .ibtn.on { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
   .zoom .pct { width: 46px; text-align: center; font-size: 12px; font-weight: 600; }
+  .head { height: 28px; display: flex; align-items: flex-end; padding: 0 10px 4px; font-size: 11px; font-weight: 600;
+    color: var(--text-muted); letter-spacing: 0.04em; text-transform: uppercase; }
+  .item .fav { width: 16px; height: 16px; flex: none; }
+  .item .label.trunc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   .brand { display: flex; align-items: center; gap: 8px; padding: 6px 10px 8px; color: var(--text-muted); font-size: 12px; }
   .brand svg { width: 16px; height: 16px; }
 </style></head>
@@ -32,6 +36,7 @@
 <div class="item" role="menuitem" tabindex="-1" data-a="newTab"><i data-icon="plus"></i><span class="label">New tab</span><span class="key">Ctrl+T</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-a="newWindow"><i data-icon="window"></i><span class="label">New window</span><span class="key">Ctrl+N</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-a="newPrivateWindow"><i data-icon="private"></i><span class="label">New private window</span><span class="key">Ctrl+Shift+N</span></div>
+<div id="closed"></div>
 <div class="sep"></div>
 <div class="item" role="menuitem" tabindex="-1" data-a="history"><i data-icon="history"></i><span class="label">History</span><span class="key">Ctrl+H</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-a="downloads"><i data-icon="download"></i><span class="label">Downloads</span><span class="key">Ctrl+J</span></div>
@@ -83,22 +88,35 @@
       b.setAttribute("aria-checked", b.dataset.theme === s.theme);
     });
   };
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  function renderClosed(list) {
+    const el = document.getElementById("closed");
+    if (!list || !list.length) { el.innerHTML = ""; return; }
+    el.innerHTML = '<div class="sep"></div><div class="head">Recently closed</div>' + list.map((t, i) =>
+      '<div class="item" role="menuitem" tabindex="-1" data-a="reopenClosed:' + t.id + '" title="' + esc(t.title + "\n" + t.url) + '">' +
+      (t.favicon ? '<img class="fav" alt="" src="' + esc(t.favicon) + '" onerror="this.outerHTML=fxIcon(\'globe\', 18)">' : fxIcon("globe", 18)) +
+      '<span class="label trunc">' + esc(t.title || t.url) + '</span>' +
+      (i === 0 ? '<span class="key">Ctrl+Shift+T</span>' : "") + '</div>').join("");
+  }
+  const baseState = window.menuState;
+  window.menuState = (s) => { baseState(s); renderClosed(s.closed); };
   window.menuState(__STATE__);
   document.addEventListener("click", (e) => {
     const el = e.target.closest("[data-a]");
     if (el) { e.preventDefault(); post({ cmd: "menuAction", action: el.dataset.a, keep: !!el.dataset.keep }); }
   });
   // Keyboard: arrows move between items (real focus, so the focus ring shows), Enter runs.
-  const items = [...document.querySelectorAll(".item")];
+  const items = () => [...document.querySelectorAll(".item")];
   let kb = -1;
-  const mark = () => { if (items[kb]) items[kb].focus(); };
+  const mark = () => { const it = items(); if (it[kb]) it[kb].focus(); };
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") post({ cmd: "menuClose" });
-    else if (e.key === "ArrowDown") { kb = (kb + 1) % items.length; mark(); e.preventDefault(); }
-    else if (e.key === "ArrowUp") { kb = (kb - 1 + items.length) % items.length; mark(); e.preventDefault(); }
+    const n = items().length;
+    if (e.key === "ArrowDown") { kb = (kb + 1) % n; mark(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { kb = (kb - 1 + n) % n; mark(); e.preventDefault(); }
     else if (e.key === "Home") { kb = 0; mark(); e.preventDefault(); }
-    else if (e.key === "End") { kb = items.length - 1; mark(); e.preventDefault(); }
-    else if ((e.key === "Enter" || e.key === " ") && kb >= 0) { post({ cmd: "menuAction", action: items[kb].dataset.a, keep: false }); e.preventDefault(); }
+    else if (e.key === "End") { kb = n - 1; mark(); e.preventDefault(); }
+    else if ((e.key === "Enter" || e.key === " ") && kb >= 0) { post({ cmd: "menuAction", action: items()[kb].dataset.a, keep: false }); e.preventDefault(); }
   });
   window.addEventListener("blur", () => post({ cmd: "menuClose" }));
   window.addEventListener("contextmenu", (e) => e.preventDefault());
