@@ -818,10 +818,10 @@ impl App {
             for sw in session.windows {
                 if let Some(wid) = self.open_window(target, false, sw.tabs) {
                     opened = true;
-                    if let Some(w) = self.windows.get(&wid) {
-                        if sw.active < w.tabs.len() {
-                            self.activate_index(wid, sw.active);
-                        }
+                    if let Some(w) = self.windows.get(&wid)
+                        && sw.active < w.tabs.len()
+                    {
+                        self.activate_index(wid, sw.active);
                     }
                 }
             }
@@ -1079,10 +1079,10 @@ impl App {
         }
         if cookies {
             // Clears cookies, cache and site storage for the whole WebView2 profile.
-            if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
-                if let Err(e) = t.webview.clear_all_browsing_data() {
-                    eprintln!("[settings] clearing browsing data failed: {e}");
-                }
+            if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab())
+                && let Err(e) = t.webview.clear_all_browsing_data()
+            {
+                eprintln!("[settings] clearing browsing data failed: {e}");
             }
             what.push("cookies and cache");
         }
