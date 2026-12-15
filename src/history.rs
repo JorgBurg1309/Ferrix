@@ -34,7 +34,7 @@ pub struct History {
 impl History {
     pub fn load(storage: &Storage) -> History {
         let mut h: History = storage.load(HISTORY_FILE);
-        h.entries.sort_by(|a, b| b.last_visit.cmp(&a.last_visit));
+        h.entries.sort_by_key(|e| std::cmp::Reverse(e.last_visit));
         h.entries.truncate(MAX_ENTRIES);
         h
     }
@@ -139,7 +139,7 @@ impl History {
     pub fn top_sites(&self, n: usize) -> Vec<&HistoryEntry> {
         let mut v: Vec<&HistoryEntry> = self.entries.iter().collect();
         // stable sort keeps recency order among equal counts
-        v.sort_by(|a, b| b.visit_count.cmp(&a.visit_count));
+        v.sort_by_key(|e| std::cmp::Reverse(e.visit_count));
         v.truncate(n);
         v
     }
