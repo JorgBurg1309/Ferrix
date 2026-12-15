@@ -11,6 +11,7 @@ const NEWTAB: &str = include_str!("../ui/pages/newtab.html");
 const HISTORY: &str = include_str!("../ui/pages/history.html");
 const BOOKMARKS: &str = include_str!("../ui/pages/bookmarks.html");
 const DOWNLOADS: &str = include_str!("../ui/pages/downloads.html");
+const SETTINGS: &str = include_str!("../ui/pages/settings.html");
 
 /// Look up an asset by (page host, path). Returns (mime, body).
 pub fn asset(page: &str, path: &str) -> Option<(&'static str, &'static str)> {
@@ -27,6 +28,7 @@ pub fn asset(page: &str, path: &str) -> Option<(&'static str, &'static str)> {
         "history" => HISTORY,
         "bookmarks" => BOOKMARKS,
         "downloads" => DOWNLOADS,
+        "settings" => SETTINGS,
         _ => return None,
     };
     Some(("text/html", html))

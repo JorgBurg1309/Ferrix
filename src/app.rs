@@ -7,8 +7,10 @@ use crate::downloads::{self, DownloadState};
 use crate::internal_pages;
 use crate::ipc::{self, Msg};
 use crate::profile::Profile;
+use crate::session::Session;
+use crate::settings::Theme;
 use crate::storage::Storage;
-use crate::url_util::{self, NEW_TAB_URL};
+use crate::url_util::{self, NEW_TAB_URL, SearchEngine};
 use crate::window::{BrowserWindow, FindState, Tab, TabId, js_call, step_zoom};
 use serde_json::json;
 use std::cell::RefCell;
@@ -84,6 +86,8 @@ pub struct App {
     closed_tabs: Vec<(bool, String)>,
     /// Where downloads are saved (shared with the download hooks).
     download_dir: Rc<RefCell<PathBuf>>,
+    /// Open normal windows changed since the session was last saved.
+    session_dirty: bool,
     /// Live download operations by operation id.
     download_ops: HashMap<u64, DownloadOp>,
     /// Closed tabs whose (hidden) webview still hosts running downloads.
@@ -127,6 +131,12 @@ pub fn chrome_init_script(token: &str) -> String {
 impl App {
     pub fn new(proxy: EventLoopProxy<UserEvent>, data_dir: PathBuf) -> App {
         let profile = Profile::load(Storage::on_disk(&data_dir));
+        let download_dir = profile
+            .settings
+            .download_dir
+            .as_ref()
+            .map(PathBuf::from)
+            .unwrap_or_else(downloads::default_download_dir);
         let web_context = WebContext::new(Some(data_dir.join("webview2")));
         App {
             proxy,
@@ -137,9 +147,10 @@ impl App {
             next_tab_id: 1,
             token: random_token(),
             closed_tabs: Vec::new(),
-            download_dir: Rc::new(RefCell::new(downloads::default_download_dir())),
+            download_dir: Rc::new(RefCell::new(download_dir)),
             download_ops: HashMap::new(),
             parked: Vec::new(),
+            session_dirty: false,
             last_focused: None,
         }
     }
@@ -206,6 +217,7 @@ impl App {
         let wid = window.id();
 
         let proxy = self.proxy.clone();
+        let theme = self.wry_theme();
         let chrome = WebViewBuilder::new_with_web_context(&mut self.web_context)
             .with_html(CHROME_HTML)
             .with_initialization_script(chrome_init_script(&self.token))
@@ -222,6 +234,7 @@ impl App {
             .with_default_context_menus(false)
             .with_hotkeys_zoom(false)
             .with_incognito(private)
+            .with_theme(theme)
             .with_background_color((255, 255, 255, 255))
             .build_as_child(&window)
             .map_err(|e| eprintln!("[app] chrome webview failed: {e}"))
@@ -255,6 +268,18 @@ impl App {
     }
 
     pub fn close_window(&mut self, wid: WindowId) {
+        let Some(private) = self.windows.get(&wid).map(|w| w.private) else {
+            return;
+        };
+        if !private {
+            if self.windows.values().filter(|w| !w.private).count() == 1 {
+                // Last normal window: remember its tabs for the next start.
+                self.snapshot_session().save(&self.profile.storage);
+                self.session_dirty = false;
+            } else {
+                self.session_dirty = true;
+            }
+        }
         let Some(mut w) = self.windows.remove(&wid) else {
             return;
         };
@@ -315,6 +340,12 @@ impl App {
         let w = self.windows.get(&wid)?;
         let private = w.private;
         let rect = w.content_rect();
+        let theme = self.wry_theme();
+        let background = if self.is_dark(wid) {
+            (32, 33, 36, 255)
+        } else {
+            (255, 255, 255, 255)
+        };
         let p_ipc = self.proxy.clone();
         let p_load = self.proxy.clone();
         let p_title = self.proxy.clone();
@@ -359,7 +390,8 @@ impl App {
             .with_hotkeys_zoom(false)
             .with_devtools(true)
             .with_incognito(private)
-            .with_background_color((255, 255, 255, 255))
+            .with_theme(theme)
+            .with_background_color(background)
             .build_as_child(&w.window)
             .map_err(|e| eprintln!("[app] content webview failed: {e}"))
             .ok()?;
@@ -750,10 +782,54 @@ impl App {
     /// Save changed stores to disk.
     pub fn flush(&mut self) {
         self.profile.flush();
+        if self.session_dirty {
+            self.session_dirty = false;
+            if self.windows.values().any(|w| !w.private) {
+                self.snapshot_session().save(&self.profile.storage);
+            }
+        }
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.profile.is_dirty()
+        self.profile.is_dirty() || self.session_dirty
+    }
+
+    /// Tabs of all open normal (non-private) windows.
+    fn snapshot_session(&self) -> Session {
+        let mut s = Session::default();
+        for w in self.windows.values().filter(|w| !w.private) {
+            let urls: Vec<String> = w.tabs.iter().map(|t| t.url.clone()).collect();
+            s.push_window(&urls, w.tabs.active_index());
+        }
+        s
+    }
+
+    /// Open the startup windows: command-line URLs, the restored session, or the homepage.
+    /// Returns false if no window could be opened.
+    pub fn startup(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        private: bool,
+        urls: Vec<String>,
+    ) -> bool {
+        if urls.is_empty() && !private && self.profile.settings.restore_session {
+            let session = Session::load(&self.profile.storage);
+            let mut opened = false;
+            for sw in session.windows {
+                if let Some(wid) = self.open_window(target, false, sw.tabs) {
+                    opened = true;
+                    if let Some(w) = self.windows.get(&wid) {
+                        if sw.active < w.tabs.len() {
+                            self.activate_index(wid, sw.active);
+                        }
+                    }
+                }
+            }
+            if opened {
+                return true;
+            }
+        }
+        self.open_window(target, private, urls).is_some()
     }
 
     fn history_json(&self, private: bool, query: &str) -> serde_json::Value {
@@ -795,6 +871,9 @@ impl App {
 
     /// Refresh window title, UI state and layout after anything changed.
     fn after_change(&mut self, wid: WindowId) {
+        if !self.is_private(wid) {
+            self.session_dirty = true;
+        }
         self.push_state(wid);
         if let Some(w) = self.windows.get(&wid) {
             w.update_title();
@@ -822,7 +901,7 @@ impl App {
             })).collect::<Vec<_>>(),
             "showBookmarksBar": w.show_bookmarks_bar,
             "private": private,
-            "dark": false,
+            "dark": self.is_dark(wid),
             "engineName": profile.settings.search_engine.name(),
             "find": {
                 "open": w.find.open,
@@ -846,10 +925,7 @@ impl App {
         };
         let w = &self.windows[&wid];
         if let Some(obj) = msg.as_object_mut() {
-            obj.insert(
-                "theme".into(),
-                json!(if w.private { "private" } else { "light" }),
-            );
+            obj.insert("theme".into(), json!(self.page_theme(wid)));
         }
         if let Some(t) = w.tabs.iter().find(|t| t.id == tab) {
             let _ = t
@@ -861,6 +937,167 @@ impl App {
     // ------------------------------------------------------------------
     // navigation
     // ------------------------------------------------------------------
+
+    // ------------------------------------------------------------------
+    // settings & theme
+    // ------------------------------------------------------------------
+
+    fn is_dark(&self, wid: WindowId) -> bool {
+        let Some(w) = self.windows.get(&wid) else {
+            return false;
+        };
+        match self.profile(w.private).settings.theme {
+            Theme::Dark => true,
+            Theme::Light => false,
+            Theme::System => w.window.theme() == tao::window::Theme::Dark,
+        }
+    }
+
+    /// Theme name for internal pages.
+    fn page_theme(&self, wid: WindowId) -> &'static str {
+        if self.is_private(wid) {
+            "private"
+        } else if self.is_dark(wid) {
+            "dark"
+        } else {
+            "light"
+        }
+    }
+
+    fn wry_theme(&self) -> wry::Theme {
+        match self.profile.settings.theme {
+            Theme::Dark => wry::Theme::Dark,
+            Theme::Light => wry::Theme::Light,
+            Theme::System => wry::Theme::Auto,
+        }
+    }
+
+    /// Re-apply the theme everywhere (setting changed or OS theme changed).
+    pub fn apply_theme(&mut self) {
+        let theme = self.wry_theme();
+        let wids: Vec<_> = self.windows.keys().copied().collect();
+        for wid in wids {
+            let w = &self.windows[&wid];
+            let _ = w.chrome.set_theme(theme);
+            let tabs: Vec<TabId> = w.tabs.iter().map(|t| t.id).collect();
+            for t in w.tabs.iter() {
+                let _ = t.webview.set_theme(theme);
+            }
+            self.push_state(wid);
+            for tab in tabs {
+                if self.windows[&wid]
+                    .tabs
+                    .iter()
+                    .any(|t| t.id == tab && url_util::is_internal(&t.url))
+                {
+                    self.send_to_tab(tab, json!({"type": "theme"}));
+                }
+            }
+        }
+    }
+
+    fn settings_json(&self, private: bool) -> serde_json::Value {
+        let s = &self.profile(private).settings;
+        let engines: Vec<_> = SearchEngine::ALL
+            .iter()
+            .map(|e| json!({"id": e.id(), "name": e.name()}))
+            .collect();
+        json!({
+            "type": "settings",
+            "homepage": s.homepage,
+            "searchEngine": s.search_engine.id(),
+            "engines": engines,
+            "themeSetting": s.theme.id(),
+            "showBookmarksBar": s.show_bookmarks_bar,
+            "restoreSession": s.restore_session,
+            "downloadDir": self.download_dir.borrow().display().to_string(),
+        })
+    }
+
+    fn set_setting(&mut self, private: bool, key: &str, value: &serde_json::Value) {
+        let as_str = value.as_str().unwrap_or_default().to_string();
+        let as_bool = value.as_bool().unwrap_or(false);
+        match key {
+            "homepage" => self.profile_mut(private).settings.set_homepage(&as_str),
+            "searchEngine" => {
+                if let Some(e) = SearchEngine::from_id(&as_str) {
+                    self.profile_mut(private).settings.search_engine = e;
+                }
+            }
+            "theme" => {
+                if let Some(t) = Theme::from_id(&as_str) {
+                    self.profile_mut(private).settings.theme = t;
+                }
+            }
+            "restoreSession" => self.profile_mut(private).settings.restore_session = as_bool,
+            "downloadDir" => {
+                let dir = as_str.trim();
+                let dir = if dir.is_empty() {
+                    downloads::default_download_dir()
+                } else {
+                    PathBuf::from(dir)
+                };
+                *self.download_dir.borrow_mut() = dir.clone();
+                self.profile_mut(private).settings.download_dir = Some(dir.display().to_string());
+            }
+            "showBookmarksBar" => {
+                self.set_bookmarks_bar(as_bool);
+                return; // saves itself
+            }
+            other => {
+                eprintln!("[settings] unknown key {other}");
+                return;
+            }
+        }
+        self.profile(private).save_settings();
+        if key == "theme" {
+            self.apply_theme();
+        } else {
+            self.push_state_all(private);
+        }
+    }
+
+    fn clear_browsing_data(
+        &mut self,
+        wid: WindowId,
+        history: bool,
+        downloads: bool,
+        cookies: bool,
+    ) {
+        let private = self.is_private(wid);
+        let mut what = Vec::new();
+        let p = self.profile_mut(private);
+        if history {
+            p.history.clear();
+            p.history_dirty = true;
+            what.push("history");
+        }
+        if downloads {
+            p.downloads.clear_finished();
+            p.downloads_dirty = true;
+            what.push("download history");
+        }
+        if cookies {
+            // Clears cookies, cache and site storage for the whole WebView2 profile.
+            if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
+                if let Err(e) = t.webview.clear_all_browsing_data() {
+                    eprintln!("[settings] clearing browsing data failed: {e}");
+                }
+            }
+            what.push("cookies and cache");
+        }
+        self.closed_tabs.retain(|(p, _)| *p != private || !history);
+        self.refresh_downloads(private, None);
+        self.push_state_all(private);
+        if let Some(t) = self
+            .windows
+            .get(&wid)
+            .and_then(|w| w.active_tab())
+            .map(|t| t.id)
+        {
+            self.send_to_tab(t, json!({"type": "cleared", "what": what}));
+        }
+    }
 
     fn navigate_tab(&mut self, wid: WindowId, tab: TabId, url: &str) {
         let Some(w) = self.windows.get_mut(&wid) else {
@@ -1293,6 +1530,21 @@ impl App {
                     };
                 }
             }
+            Msg::SettingsGet => {
+                if let Some(tab) = from_tab {
+                    let msg = self.settings_json(self.is_private(wid));
+                    self.send_to_tab(tab, msg);
+                }
+            }
+            Msg::SettingsSet { key, value } => {
+                let private = self.is_private(wid);
+                self.set_setting(private, &key, &value);
+            }
+            Msg::SettingsClearData {
+                history,
+                downloads,
+                cookies,
+            } => self.clear_browsing_data(wid, history, downloads, cookies),
             Msg::HistoryClear => {
                 let p = self.profile_mut(self.is_private(wid));
                 p.history.clear();
@@ -1403,6 +1655,11 @@ impl App {
             "history" => self.open_internal(wid, "history"),
             "bookmarks" => self.open_internal(wid, "bookmarks"),
             "downloads" => self.open_internal(wid, "downloads"),
+            "settings" => self.open_internal(wid, "settings"),
+            "clearData" => {
+                let url = url_util::internal_to_real("rb://settings#clear");
+                self.create_tab(wid, &url, None, true);
+            }
             "bookmark" => self.toggle_bookmark(wid),
             "toggleBookmarksBar" => {
                 let show = !self.profile.settings.show_bookmarks_bar;

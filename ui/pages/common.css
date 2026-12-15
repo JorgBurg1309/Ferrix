@@ -1,7 +1,13 @@
 :root { --bg: #ffffff; --panel: #ffffff; --text: #202124; --muted: #5f6368; --border: #dadce0; --accent: #1a73e8;
   --hover: #f1f3f4; --danger: #d93025; --input: #f1f3f4; color-scheme: light; }
+/* Dark: explicit class from the browser, or the WebView's preferred color scheme
+   (which the browser sets from the theme setting) unless the browser says light. */
 html.dark { --bg: #202124; --panel: #292a2d; --text: #e8eaed; --muted: #9aa0a6; --border: #3c4043; --accent: #8ab4f8;
   --hover: #35363a; --danger: #f28b82; --input: #35363a; color-scheme: dark; }
+@media (prefers-color-scheme: dark) {
+  html:not(.light) { --bg: #202124; --panel: #292a2d; --text: #e8eaed; --muted: #9aa0a6; --border: #3c4043; --accent: #8ab4f8;
+    --hover: #35363a; --danger: #f28b82; --input: #35363a; color-scheme: dark; }
+}
 html.private { --bg: #1d1d1f; --panel: #28282b; --text: #e8eaed; --muted: #b0b3b8; --border: #3c3c40; --accent: #c58af9;
   --hover: #3c3c40; --danger: #f28b82; --input: #3c3c40; color-scheme: dark; }
 * { box-sizing: border-box; }

@@ -16,6 +16,14 @@ pub enum Theme {
 }
 
 impl Theme {
+    pub fn id(self) -> &'static str {
+        match self {
+            Theme::System => "system",
+            Theme::Light => "light",
+            Theme::Dark => "dark",
+        }
+    }
+
     pub fn from_id(id: &str) -> Option<Theme> {
         match id {
             "system" => Some(Theme::System),
@@ -34,6 +42,8 @@ pub struct Settings {
     pub show_bookmarks_bar: bool,
     pub theme: Theme,
     pub restore_session: bool,
+    /// Download folder; None = the user's Downloads folder.
+    pub download_dir: Option<String>,
 }
 
 impl Default for Settings {
@@ -44,6 +54,7 @@ impl Default for Settings {
             show_bookmarks_bar: true,
             theme: Theme::System,
             restore_session: true,
+            download_dir: None,
         }
     }
 }
@@ -126,5 +137,8 @@ mod tests {
         assert_eq!(s.homepage, "https://rust-lang.org/");
         assert_eq!(Theme::from_id("dark"), Some(Theme::Dark));
         assert_eq!(Theme::from_id("x"), None);
+        for t in [Theme::System, Theme::Light, Theme::Dark] {
+            assert_eq!(Theme::from_id(t.id()), Some(t));
+        }
     }
 }

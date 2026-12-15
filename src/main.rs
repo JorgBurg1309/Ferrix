@@ -12,6 +12,7 @@ mod history;
 mod internal_pages;
 mod ipc;
 mod profile;
+mod session;
 mod settings;
 mod storage;
 mod tabs;
@@ -46,7 +47,7 @@ fn main() {
         match event {
             Event::NewEvents(StartCause::Init) => {
                 let urls = startup.take().unwrap_or_default();
-                if app.open_window(target, private, urls).is_none() {
+                if !app.startup(target, private, urls) {
                     eprintln!(
                         "Failed to open the browser window (is the WebView2 runtime installed?)"
                     );
@@ -63,6 +64,7 @@ fn main() {
                     app.on_resized(window_id)
                 }
                 WindowEvent::Focused(true) => app.on_focused(window_id),
+                WindowEvent::ThemeChanged(_) => app.apply_theme(),
                 _ => {}
             },
             Event::UserEvent(ev) => {

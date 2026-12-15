@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Settings</title>
+<link rel="stylesheet" href="/_rb/common.css"><script src="/_rb/common.js"></script>
+<style>
+  .set { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-top: 1px solid var(--border); }
+  .card h2 + .set { border-top: none; }
+  .set .label { flex: 1; }
+  .set .label .muted { font-size: 12px; margin-top: 2px; }
+  .set input[type=text] { width: 320px; }
+  .radios { display: flex; flex-direction: column; gap: 8px; }
+  .radios label { display: flex; align-items: center; gap: 8px; }
+  .checks { display: flex; flex-direction: column; gap: 10px; padding: 6px 16px 14px; }
+  .checks label { display: flex; align-items: center; gap: 10px; }
+  .toggle { width: 36px; height: 20px; appearance: none; -webkit-appearance: none; background: var(--border); border-radius: 10px; position: relative; cursor: pointer; flex: none; }
+  .toggle::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #fff; top: 2px; left: 2px; transition: left .15s; }
+  .toggle:checked { background: var(--accent); }
+  .toggle:checked::after { left: 18px; }
+  .note { padding: 10px 16px; font-size: 13px; color: var(--muted); }
+  .saved { color: var(--accent); font-size: 12px; opacity: 0; transition: opacity .3s; }
+  .saved.on { opacity: 1; }
+  .private-only { display: none; }
+  html.private .private-only { display: block; }
+  nav.side { position: fixed; left: 24px; top: 90px; display: flex; flex-direction: column; gap: 4px; }
+  nav.side a { color: var(--text); text-decoration: none; padding: 6px 12px; border-radius: 16px; }
+  nav.side a:hover { background: var(--hover); }
+  @media (max-width: 1100px) { nav.side { display: none; } }
+</style></head>
+<body>
+<header class="top"><h1>Settings</h1><span class="saved" id="saved">Saved</span></header>
+<nav class="side"><a href="#startup">On startup</a><a href="#search">Search engine</a><a href="#appearance">Appearance</a>
+  <a href="#downloads">Downloads</a><a href="#privacy">Privacy</a><a href="rb://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
+<main>
+  <div class="card private-only"><div class="note">This is a private window: changes made here apply only to this private session and are not saved.</div></div>
+
+  <div class="card" id="startup">
+    <h2>On startup and home</h2>
+    <div class="set">
+      <div class="label">Home page<div class="muted">Opened by the Home button and in new windows</div></div>
+      <div class="radios">
+        <label><input type="radio" name="home" value="newtab" id="home-newtab"> New tab page</label>
+        <label><input type="radio" name="home" value="custom" id="home-custom"> <input type="text" id="home-url" placeholder="Enter custom web address"></label>
+      </div>
+    </div>
+    <div class="set">
+      <div class="label">Continue where you left off<div class="muted">Reopen the tabs from your last session at startup</div></div>
+      <input type="checkbox" class="toggle" id="restore">
+    </div>
+  </div>
+
+  <div class="card" id="search">
+    <h2>Search engine</h2>
+    <div class="set">
+      <div class="label">Search engine used in the address bar</div>
+      <select id="engine"></select>
+    </div>
+  </div>
+
+  <div class="card" id="appearance">
+    <h2>Appearance</h2>
+    <div class="set">
+      <div class="label">Theme</div>
+      <select id="theme"><option value="system">System default</option><option value="light">Light</option><option value="dark">Dark</option></select>
+    </div>
+    <div class="set">
+      <div class="label">Show bookmarks bar<div class="muted">Ctrl+Shift+B</div></div>
+      <input type="checkbox" class="toggle" id="bmbar">
+    </div>
+  </div>
+
+  <div class="card" id="downloads">
+    <h2>Downloads</h2>
+    <div class="set">
+      <div class="label">Location<div class="muted">Folder where downloaded files are saved</div></div>
+      <input type="text" id="dldir">
+    </div>
+  </div>
+
+  <div class="card" id="privacy">
+    <h2>Clear browsing data</h2>
+    <div class="checks">
+      <label><input type="checkbox" id="c-history" checked> Browsing history</label>
+      <label><input type="checkbox" id="c-downloads" checked> Download history <span class="muted">(files are not deleted)</span></label>
+      <label><input type="checkbox" id="c-cookies" checked> Cookies, site data and cached files</label>
+    </div>
+    <div class="set" style="justify-content:flex-end"><span class="muted" id="cleared"></span><button class="btn danger" id="clear">Clear data</button></div>
+  </div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  let loaded = false;
+  const set = (key, value) => {
+    rb.send({ cmd: "settings.set", key, value });
+    const s = $("saved"); s.classList.add("on"); clearTimeout(set.t); set.t = setTimeout(() => s.classList.remove("on"), 1200);
+  };
+
+  rb.on("settings", (m) => {
+    $("engine").innerHTML = m.engines.map((e) => '<option value="' + e.id + '">' + rb.esc(e.name) + "</option>").join("");
+    $("engine").value = m.searchEngine;
+    $("theme").value = m.themeSetting;
+    $("bmbar").checked = m.showBookmarksBar;
+    $("restore").checked = m.restoreSession;
+    $("dldir").value = m.downloadDir;
+    const isNewtab = m.homepage === "rb://newtab";
+    $("home-newtab").checked = isNewtab;
+    $("home-custom").checked = !isNewtab;
+    if (!isNewtab) $("home-url").value = m.homepage;
+    loaded = true;
+  });
+  rb.on("cleared", (m) => { $("cleared").textContent = "Cleared " + m.what.join(", "); });
+
+  $("engine").onchange = () => set("searchEngine", $("engine").value);
+  $("theme").onchange = () => set("theme", $("theme").value);
+  $("bmbar").onchange = () => set("showBookmarksBar", $("bmbar").checked);
+  $("restore").onchange = () => set("restoreSession", $("restore").checked);
+  $("dldir").onchange = () => set("downloadDir", $("dldir").value);
+  $("home-newtab").onchange = () => set("homepage", "rb://newtab");
+  $("home-custom").onchange = () => { if ($("home-url").value.trim()) set("homepage", $("home-url").value); else $("home-url").focus(); };
+  $("home-url").addEventListener("change", () => { $("home-custom").checked = true; set("homepage", $("home-url").value || "rb://newtab"); });
+  $("home-url").addEventListener("focus", () => { $("home-custom").checked = true; });
+  $("clear").onclick = () => {
+    rb.send({ cmd: "settings.clearData", history: $("c-history").checked, downloads: $("c-downloads").checked, cookies: $("c-cookies").checked });
+  };
+  $("shortcuts-link").onclick = (e) => { e.preventDefault(); rb.send({ cmd: "openUrl", url: "rb://shortcuts", newTab: false }); };
+  if (location.hash === "#clear") setTimeout(() => $("privacy").scrollIntoView(), 100);
+  rb.send({ cmd: "settings.get" });
+</script>
+</body></html>

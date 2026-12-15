@@ -24,6 +24,7 @@ const rb = {
 window.rbReceive = (msg) => {
   if (msg.theme) {
     document.documentElement.classList.toggle("dark", msg.theme === "dark");
+    document.documentElement.classList.toggle("light", msg.theme === "light");
     document.documentElement.classList.toggle("private", msg.theme === "private");
   }
   const h = rb.handlers[msg.type];
