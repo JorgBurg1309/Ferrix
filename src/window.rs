@@ -152,6 +152,9 @@ pub struct BrowserWindow {
     pub omni_query: Option<(String, f64, f64, f64, bool)>,
     /// The search engine's latest suggestions: (query, phrases).
     pub omni_remote: (String, Vec<String>),
+    /// The latest input in a new tab page's search box: (tab, text), to refresh its
+    /// suggestions when the search engine answers.
+    pub ntp_query: Option<(TabId, String)>,
 }
 
 impl BrowserWindow {

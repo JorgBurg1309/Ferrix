@@ -528,6 +528,7 @@ impl App {
             omni_rows: Vec::new(),
             omni_query: None,
             omni_remote: (String::new(), Vec::new()),
+            ntp_query: None,
         };
         bw.layout();
         self.windows.insert(wid, bw);
@@ -2692,6 +2693,67 @@ impl App {
         }
     }
 
+    /// Tiles and search engine name for a new tab page.
+    fn send_newtab_data(&mut self, wid: WindowId, tab: TabId) {
+        let p = self.profile(self.is_private(wid));
+        let tiles = p.history.top_sites(8, &p.settings.newtab_hidden);
+        let msg = json!({
+            "type": "newtab",
+            "engineName": p.settings.search_engine.name(),
+            "tiles": tiles,
+            "hidden": p.settings.newtab_hidden.len(),
+        });
+        self.send_to_tab(tab, msg);
+    }
+
+    /// Re-send the tiles to every open new tab page of this profile.
+    fn refresh_newtabs(&mut self, private: bool) {
+        let tabs: Vec<(WindowId, TabId)> = self
+            .windows
+            .iter()
+            .filter(|(_, w)| w.private == private)
+            .flat_map(|(wid, w)| {
+                w.tabs
+                    .iter()
+                    .filter(|t| url_util::internal_page_name(&t.url).as_deref() == Some("newtab"))
+                    .map(|t| (*wid, t.id))
+            })
+            .collect();
+        for (wid, tab) in tabs {
+            self.send_newtab_data(wid, tab);
+        }
+    }
+
+    /// Suggestions for the new tab page's search box (no inline completion there).
+    fn send_ntp_suggestions(&mut self, wid: WindowId, tab: TabId, text: &str) {
+        // History rows only ever go to the new tab page itself.
+        let on_newtab = self
+            .windows
+            .get(&wid)
+            .and_then(|w| w.tab(tab))
+            .is_some_and(|t| url_util::internal_page_name(&t.url).as_deref() == Some("newtab"));
+        if !on_newtab {
+            return;
+        }
+        let private = self.is_private(wid);
+        let remote = self.cached_remote(wid, text);
+        let sugg = self.omni_suggest(private, text, &remote, false);
+        let rows: Vec<_> = sugg
+            .rows
+            .iter()
+            .map(|r| {
+                json!({
+                    "kind": r.kind.id(), "title": r.title, "url": r.url,
+                    "target": r.target, "favicon": r.favicon,
+                })
+            })
+            .collect();
+        self.send_to_tab(
+            tab,
+            json!({"type": "ntpSuggest", "text": text, "rows": rows}),
+        );
+    }
+
     /// Pages the user knows, for address bar suggestions: history (most recent first),
     /// then bookmarks that are not in the history.
     fn omni_suggest(
@@ -2893,6 +2955,12 @@ impl App {
             return;
         };
         w.omni_remote = (text, phrases);
+        if let Some((tab, t)) = w.ntp_query.clone() {
+            self.send_ntp_suggestions(wid, tab, &t);
+        }
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
         // Refresh the open dropdown if it still shows (a prefix of) the same input.
         if w.omni_rows.is_empty() {
             return;
@@ -3649,15 +3717,35 @@ impl App {
             Msg::HistoryReopen { id } => self.shortcut(target, wid, &format!("reopenClosed:{id}")),
             Msg::NewtabData => {
                 if let Some(tab) = from_tab {
-                    let p = self.profile(self.is_private(wid));
-                    let tiles: Vec<_> = p
-                        .history
-                        .top_sites(10)
-                        .iter()
-                        .map(|e| json!({"url": e.url, "title": e.title, "favicon": e.favicon}))
-                        .collect();
-                    let msg = json!({"type": "newtab", "engineName": p.settings.search_engine.name(), "tiles": tiles});
-                    self.send_to_tab(tab, msg);
+                    self.send_newtab_data(wid, tab);
+                }
+            }
+            Msg::NewtabHide { site } => {
+                let private = self.is_private(wid);
+                let hidden = &mut self.profile_mut(private).settings.newtab_hidden;
+                if !hidden.contains(&site) {
+                    hidden.push(site);
+                }
+                self.profile(private).save_settings();
+                self.refresh_newtabs(private);
+            }
+            Msg::NewtabRestore { site } => {
+                let private = self.is_private(wid);
+                let hidden = &mut self.profile_mut(private).settings.newtab_hidden;
+                match site {
+                    Some(s) => hidden.retain(|h| *h != s),
+                    None => hidden.clear(),
+                }
+                self.profile(private).save_settings();
+                self.refresh_newtabs(private);
+            }
+            Msg::NewtabSuggest { text } => {
+                if let Some(tab) = from_tab {
+                    if let Some(w) = self.windows.get_mut(&wid) {
+                        w.ntp_query = Some((tab, text.clone()));
+                    }
+                    self.send_ntp_suggestions(wid, tab, &text);
+                    self.fetch_remote_suggestions(wid, &text);
                 }
             }
             Msg::HistoryQuery { query } => {

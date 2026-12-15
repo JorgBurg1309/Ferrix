@@ -50,6 +50,8 @@ pub struct Settings {
     pub vertical_tabs: bool,
     /// Download folder; None = the user's Downloads folder.
     pub download_dir: Option<String>,
+    /// Sites (see `url_util::site_key`) the user removed from the new tab page.
+    pub newtab_hidden: Vec<String>,
 }
 
 impl Default for Settings {
@@ -64,6 +66,7 @@ impl Default for Settings {
             https_only: false,
             vertical_tabs: false,
             download_dir: None,
+            newtab_hidden: Vec::new(),
         }
     }
 }

@@ -178,6 +178,22 @@ pub enum Msg {
     // ---- internal ferrix:// pages ----
     #[serde(rename = "newtab.data")]
     NewtabData,
+    /// Remove a site's tile from the new tab page.
+    #[serde(rename = "newtab.hide")]
+    NewtabHide {
+        site: String,
+    },
+    /// Bring back a removed tile (`site`), or all of them (None).
+    #[serde(rename = "newtab.restore")]
+    NewtabRestore {
+        #[serde(default)]
+        site: Option<String>,
+    },
+    /// Text typed in the new tab page's search box: answer with suggestions.
+    #[serde(rename = "newtab.suggest")]
+    NewtabSuggest {
+        text: String,
+    },
     #[serde(rename = "history.query")]
     HistoryQuery {
         #[serde(default)]
@@ -290,6 +306,9 @@ impl Msg {
             Msg::Navigate { .. }
                 | Msg::OpenUrl { .. }
                 | Msg::NewtabData
+                | Msg::NewtabHide { .. }
+                | Msg::NewtabRestore { .. }
+                | Msg::NewtabSuggest { .. }
                 | Msg::HistoryQuery { .. }
                 | Msg::HistoryDelete { .. }
                 | Msg::HistoryClear

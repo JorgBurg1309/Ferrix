@@ -354,6 +354,17 @@ pub fn https_upgrade(url: &str) -> Option<String> {
     Some(u.to_string())
 }
 
+/// The site a web address belongs to, for grouping (host without "www."); None for
+/// anything but http(s) pages.
+pub fn site_key(url: &str) -> Option<String> {
+    let u = Url::parse(url).ok()?;
+    if !matches!(u.scheme(), "http" | "https") || is_internal(url) {
+        return None;
+    }
+    let host = u.host_str()?.to_ascii_lowercase();
+    Some(host.strip_prefix("www.").unwrap_or(&host).to_string())
+}
+
 pub fn is_internal(url: &str) -> bool {
     internal_page_name(url).is_some()
 }
@@ -382,6 +393,26 @@ pub fn default_favicon(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn site_keys() {
+        assert_eq!(
+            site_key("https://www.Example.com/a").as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(
+            site_key("http://example.com:8080/").as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(
+            site_key("https://docs.example.com/").as_deref(),
+            Some("docs.example.com")
+        );
+        assert_eq!(site_key("ferrix://history"), None);
+        assert_eq!(site_key("http://ferrix.history/"), None);
+        assert_eq!(site_key("file:///C:/x.html"), None);
+        assert_eq!(site_key("about:blank"), None);
+    }
 
     #[test]
     fn https_upgrade_skips_local_hosts() {

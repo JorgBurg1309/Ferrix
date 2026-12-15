@@ -11,17 +11,46 @@
   .brand { margin-top: 16vh; display: flex; align-items: center; gap: 14px; margin-bottom: 30px; }
   .brand img { width: 56px; height: 56px; }
   .brand .word { font: 600 40px/1 var(--font-display); letter-spacing: -0.02em; }
-  .search { flex: none; width: 600px; max-width: 90vw; height: 50px; padding: 0 20px; box-shadow: var(--shadow); }
+  .searchwrap { position: relative; width: 600px; max-width: 90vw; z-index: 2; }
+  .search { flex: none; width: 100%; box-sizing: border-box; height: 50px; padding: 0 20px; box-shadow: var(--shadow); }
   .search input { font-size: 16px; }
+  .searchwrap.open .search { border-radius: 25px 25px 0 0; border-bottom-color: transparent; }
+  .sugg { display: none; position: absolute; left: 0; right: 0; top: 50px; padding: 4px 6px 8px; box-sizing: border-box;
+    background: var(--surface); border: 1px solid var(--border); border-top: none; border-radius: 0 0 25px 25px; box-shadow: var(--shadow); }
+  .searchwrap.open .sugg { display: block; }
+  .sugg .row { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 14px; border-radius: var(--r-btn);
+    font-size: 14px; white-space: nowrap; overflow: hidden; cursor: pointer; }
+  .sugg .row:hover { background: var(--hover); }
+  .sugg .row.sel { background: var(--accent-soft); }
+  .sugg .ic { width: 16px; height: 16px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
+  .sugg .ic img { width: 16px; height: 16px; }
+  .sugg .row.sel .ic { color: var(--accent); }
+  .sugg .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+  .sugg .sep { color: var(--text-muted); flex: none; }
+  .sugg .u { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; color: var(--secondary); }
+  .sugg .row[data-kind="search"] .u { color: var(--text-muted); }
   .tiles { display: grid; grid-template-columns: repeat(4, 132px); gap: 12px; margin-top: 40px; }
   @media (max-width: 640px) { .tiles { grid-template-columns: repeat(2, 132px); } }
-  .tile { display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px 8px 12px; border-radius: var(--r-tile);
+  .tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 16px 8px 12px; border-radius: var(--r-tile);
     text-decoration: none; color: var(--text); background: color-mix(in srgb, var(--surface) 70%, transparent);
     border: 1px solid transparent; transition: background-color 120ms, border-color 120ms, transform 120ms var(--ease); }
   .tile:hover { background: var(--surface); border-color: var(--border); transform: translateY(-1px); }
   .tile .chip { width: 44px; height: 44px; border-radius: 12px; background: var(--surface-2); display: flex; align-items: center; justify-content: center; }
   .tile .chip img, .tile .chip svg { width: 22px; height: 22px; }
   .tile span { font-size: 12px; max-width: 112px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tile .rm { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; border: none; padding: 0;
+    display: flex; align-items: center; justify-content: center; background: transparent; color: var(--text-muted);
+    cursor: pointer; opacity: 0; transition: opacity 120ms, background-color 120ms; }
+  .tile:hover .rm, .tile:focus-within .rm, .tile .rm:focus-visible { opacity: 1; }
+  .tile .rm:hover { background: var(--hover); color: var(--text); }
+  .restore { margin-top: 16px; }
+  .restore[hidden] { display: none; }
+  .toast { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
+    display: flex; align-items: center; gap: 16px; padding: 8px 8px 8px 18px; border-radius: var(--r-pill);
+    background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); font-size: 13px;
+    transition: opacity 160ms var(--ease), transform 160ms var(--ease); }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
+  @media (prefers-reduced-motion: reduce) { .toast, .tile, .tile .rm { transition: none; } }
   .hint { margin-top: 40px; color: var(--text-muted); font-size: 12px; }
   .private-note { max-width: 600px; margin-top: 36px; color: var(--text-muted); line-height: 1.55; display: none; background: var(--surface);
     border: 1px solid var(--border); border-radius: var(--r-card); padding: 16px 20px; }
@@ -31,27 +60,114 @@
 </style></head>
 <body>
   <div class="brand"><img src="/_rb/logo.svg" alt=""><span class="word">Ferrix</span></div>
-  <form class="search" id="f" role="search">
-    <i data-icon="search"></i>
-    <input id="q" autocomplete="off" aria-label="Search or type a web address" placeholder="Search the web or type a web address">
-  </form>
+  <div class="searchwrap" id="wrap">
+    <form class="search" id="f" role="search">
+      <i data-icon="search"></i>
+      <input id="q" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="sugg"
+        aria-label="Search or type a web address" placeholder="Search the web or type a web address">
+    </form>
+    <div class="sugg" id="sugg" role="listbox" aria-label="Suggestions"></div>
+  </div>
   <div class="tiles" id="tiles" aria-label="Most visited"></div>
   <div class="hint" id="hint"></div>
+  <button class="btn quiet restore" id="restore" hidden>Restore removed sites</button>
+  <div class="toast" id="toast" role="status" aria-live="polite"><span>Site removed</span>
+    <button class="btn quiet" id="undo">Undo</button></div>
   <div class="private-note"><b>You're browsing privately.</b> Pages you view in this window won't appear in your
     history, and cookies, cache and the downloads list are discarded when you close all private windows. Nothing is written to disk.</div>
 <script>
-  document.getElementById("f").addEventListener("submit", (e) => {
+  const $ = (id) => document.getElementById(id);
+  const q = $("q"), wrap = $("wrap"), sugg = $("sugg");
+  let rows = [], sel = -1, lastRemoved = null, toastTimer = 0;
+
+  // ---- search box with suggestions (history, bookmarks, the search engine) ----
+  const KIND_ICON = { search: "search", url: "globe", history: "history", bookmark: "star" };
+  function rowIcon(r) {
+    if ((r.kind === "history" || r.kind === "bookmark") && r.favicon && !/^http:\/\/ferrix\./.test(r.favicon)) return rb.favicon(r.favicon);
+    return fxIcon(KIND_ICON[r.kind] || "globe", 16);
+  }
+  function close() {
+    rows = []; sel = -1; sugg.innerHTML = ""; wrap.classList.remove("open");
+    q.setAttribute("aria-expanded", "false"); q.removeAttribute("aria-activedescendant");
+  }
+  function render() {
+    if (!rows.length || !q.value.trim()) return close();
+    sugg.innerHTML = rows.map((r, i) => {
+      const t = r.kind === "url" ? "" : r.title;
+      return '<div class="row' + (i === sel ? " sel" : "") + '" id="s' + i + '" role="option" data-i="' + i + '" data-kind="' + rb.esc(r.kind) +
+        '" aria-selected="' + (i === sel) + '"><span class="ic">' + rowIcon(r) + "</span>" +
+        (t ? '<span class="t">' + rb.esc(t) + "</span>" : "") + (t && r.url ? '<span class="sep">–</span>' : "") +
+        (r.url ? '<span class="u">' + rb.esc(r.kind === "search" ? r.url : r.url.replace(/^https?:\/\/(www\.)?/, "")) + "</span>" : "") + "</div>";
+    }).join("");
+    wrap.classList.add("open");
+    q.setAttribute("aria-expanded", "true");
+    if (sel >= 0) q.setAttribute("aria-activedescendant", "s" + sel); else q.removeAttribute("aria-activedescendant");
+  }
+  const ask = rb.debounce(() => rb.send({ cmd: "newtab.suggest", text: q.value }), 60);
+  q.addEventListener("input", () => { sel = -1; if (q.value.trim()) ask(); else close(); });
+  q.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (!rows.length) return;
+      e.preventDefault();
+      sel = e.key === "ArrowDown" ? (sel + 1) % rows.length : (sel <= 0 ? rows.length - 1 : sel - 1);
+      render();
+    } else if (e.key === "Escape" && rows.length) {
+      e.preventDefault(); close();
+    }
+  });
+  q.addEventListener("blur", () => setTimeout(close, 150));
+  rb.on("ntpSuggest", (m) => {
+    if (m.text !== q.value || document.activeElement !== q) return; // an older answer
+    rows = m.rows || [];
+    if (sel >= rows.length) sel = -1;
+    render();
+  });
+  sugg.addEventListener("mousedown", (e) => {
+    const r = e.target.closest(".row");
+    if (!r) return;
     e.preventDefault();
-    const v = document.getElementById("q").value.trim();
-    if (v) rb.send({ cmd: "navigate", input: v });
+    go(rows[+r.dataset.i].target);
+  });
+  function go(input) { close(); rb.send({ cmd: "navigate", input }); }
+  $("f").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (sel >= 0 && rows[sel]) return go(rows[sel].target);
+    const v = q.value.trim();
+    if (v) go(v);
+  });
+
+  // ---- most visited tiles ----
+  function showToast() {
+    $("toast").classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => $("toast").classList.remove("show"), 6000);
+  }
+  $("undo").onclick = () => {
+    if (lastRemoved) rb.send({ cmd: "newtab.restore", site: lastRemoved });
+    lastRemoved = null;
+    $("toast").classList.remove("show");
+  };
+  $("restore").onclick = () => rb.send({ cmd: "newtab.restore" });
+  $("tiles").addEventListener("click", (e) => {
+    const b = e.target.closest(".rm");
+    if (!b) return;
+    e.preventDefault();
+    lastRemoved = b.dataset.site;
+    rb.send({ cmd: "newtab.hide", site: lastRemoved });
+    showToast();
   });
   rb.on("newtab", (m) => {
-    if (m.engineName) document.getElementById("q").placeholder = "Search " + m.engineName + " or type a web address";
+    if (m.engineName) q.placeholder = "Search " + m.engineName + " or type a web address";
     const tiles = m.tiles || [];
-    document.getElementById("tiles").innerHTML = tiles.slice(0, 8).map((t) =>
-      '<a class="tile" href="' + rb.esc(t.url) + '" title="' + rb.esc(t.title + "\n" + t.url) + '"><div class="chip">' +
-      rb.favicon(t.favicon) + '</div><span>' + rb.esc(t.title || t.url) + '</span></a>').join("");
-    document.getElementById("hint").textContent = tiles.length ? "" : "Sites you visit often will appear here.";
+    $("tiles").innerHTML = tiles.map((t) => {
+      const name = t.title || t.site;
+      return '<a class="tile" href="' + rb.esc(t.url) + '" title="' + rb.esc(name + "\n" + t.url) + '"><div class="chip">' +
+        rb.favicon(t.favicon) + '</div><span>' + rb.esc(name) + '</span>' +
+        '<button class="rm" data-site="' + rb.esc(t.site) + '" title="Remove" aria-label="Remove ' + rb.esc(name) + '">' +
+        fxIcon("close", 14) + "</button></a>";
+    }).join("");
+    $("hint").textContent = tiles.length ? "" : "Sites you visit often will appear here.";
+    $("restore").hidden = !m.hidden;
   });
   rb.send({ cmd: "newtab.data" });
 </script>
