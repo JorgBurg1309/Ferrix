@@ -142,15 +142,15 @@ pub fn attach(
             let mut t1 = 0i64;
             op.add_BytesReceivedChanged(
                 &BytesReceivedChangedEventHandler::create(Box::new(move |op, _| {
-                    if let Some(op) = op {
-                        if last.get().elapsed() >= Duration::from_millis(250) {
-                            last.set(Instant::now());
-                            let _ = p.send_event(UserEvent::Download(DownloadEvent::Progress {
-                                id,
-                                received: received_of(&op),
-                                total: total_of(&op),
-                            }));
-                        }
+                    if let Some(op) = op
+                        && last.get().elapsed() >= Duration::from_millis(250)
+                    {
+                        last.set(Instant::now());
+                        let _ = p.send_event(UserEvent::Download(DownloadEvent::Progress {
+                            id,
+                            received: received_of(&op),
+                            total: total_of(&op),
+                        }));
                     }
                     Ok(())
                 })),

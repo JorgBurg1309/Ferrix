@@ -222,10 +222,11 @@ pub fn strip_dup_suffix(filename: &str) -> String {
     };
     if let Some(open) = stem.rfind(" (") {
         let inner = &stem[open + 2..];
-        if let Some(num) = inner.strip_suffix(')') {
-            if !num.is_empty() && num.chars().all(|c| c.is_ascii_digit()) {
-                return format!("{}{ext}", &stem[..open]);
-            }
+        if let Some(num) = inner.strip_suffix(')')
+            && !num.is_empty()
+            && num.chars().all(|c| c.is_ascii_digit())
+        {
+            return format!("{}{ext}", &stem[..open]);
         }
     }
     filename.to_string()
