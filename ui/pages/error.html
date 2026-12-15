@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html class="{{THEME}}"><head><meta charset="utf-8"><title>{{TITLE}}</title>
+<style>
+/*@THEME@*/
+</style>
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; align-items: flex-start; justify-content: center; background: var(--bg);
+    color: var(--text); font: 14px/1.55 var(--font); }
+  .box { max-width: 560px; margin: 16vh 32px 48px; }
+  .badge { width: 56px; height: 56px; border-radius: 16px; display: flex; align-items: center; justify-content: center;
+    background: var(--secondary-soft); color: var(--secondary); margin-bottom: 24px; }
+  [data-kind="cert"] .badge { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+  h1 { font: 600 26px/1.25 var(--font-display); margin: 0 0 12px; letter-spacing: -0.01em; }
+  p { margin: 0 0 12px; color: var(--text-muted); }
+  .url { font-weight: 600; color: var(--text); word-break: break-all; }
+  .actions { display: flex; gap: 10px; margin-top: 28px; flex-wrap: wrap; }
+  details { margin-top: 28px; color: var(--text-muted); font-size: 13px; }
+  summary { cursor: pointer; width: max-content; border-radius: 6px; }
+  code { font: 12px Consolas, monospace; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
+  .proceed { color: var(--danger); background: none; border: none; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; }
+  .only-cert { display: none; }
+  [data-kind="cert"] .only-cert { display: block; }
+  [data-kind="cert"] .not-cert { display: none; }
+</style></head>
+<body data-kind="{{KIND}}">
+<div class="box">
+  <div class="badge" aria-hidden="true"><i data-icon="globe" data-size="28" class="not-cert"></i><i data-icon="warn" data-size="28" class="only-cert"></i></div>
+  <h1>{{TITLE}}</h1>
+  <p>{{TEXT}}</p>
+  <p class="url">{{URL}}</p>
+  <div class="actions">
+    <button class="btn primary not-cert" id="retry" autofocus>Try again</button>
+    <button class="btn primary only-cert" id="back">Go back to safety</button>
+    <button class="btn not-cert" id="search">Search the web for {{HOST}}</button>
+  </div>
+  <details>
+    <summary>Details</summary>
+    <p style="margin-top:10px">Error code: <code>{{CODE}}</code></p>
+    <p class="only-cert" id="proceed-wrap">If you understand the risk, you can <button class="proceed" id="proceed">continue to {{HOST}} (unsafe)</button>.</p>
+  </details>
+</div>
+<script>
+//@ICONS@
+</script>
+<script>
+  fxIcons();
+  const url = {{URL_JSON}};
+  document.getElementById("retry").onclick = () => { location.href = url; };
+  document.getElementById("back").onclick = () => { history.length > 2 ? history.go(-2) : (location.href = "about:blank"); };
+  document.getElementById("search").onclick = () => { location.href = {{SEARCH_JSON}}; };
+  document.getElementById("proceed").onclick = () => { window.__rbProceed ? window.__rbProceed(url) : (location.href = url); };
+</script>
+</body></html>

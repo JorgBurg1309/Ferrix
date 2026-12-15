@@ -18,18 +18,18 @@ use windows::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    ClientToScreen, CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_DIFF, ScreenToClient,
-    SetWindowRgn,
+    ClientToScreen, CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_DIFF,
+    ScreenToClient, SetWindowRgn,
 };
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetSystemMenu, GetWindowLongW, GetWindowRect, HTCAPTION, HTCLIENT, HTTOP,
-    HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, IsZoomed, NCCALCSIZE_PARAMS, PostMessageW,
-    SM_CXPADDEDBORDER, SM_CYFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetWindowPos, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_ACTIVATE, WM_CLOSE, WM_SIZE,
-    WM_NCCALCSIZE, WM_NCHITTEST, WM_SYSCOMMAND, WS_CAPTION,
+    GWL_STYLE, GetSystemMenu, GetWindowLongW, GetWindowRect, HTCAPTION, HTCLIENT, HTTOP, HTTOPLEFT,
+    HTTOPRIGHT, HWND_BOTTOM, IsZoomed, NCCALCSIZE_PARAMS, PostMessageW, SM_CXPADDEDBORDER,
+    SM_CYFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetWindowPos, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WM_ACTIVATE, WM_CLOSE,
+    WM_NCCALCSIZE, WM_NCHITTEST, WM_SIZE, WM_SYSCOMMAND, WS_CAPTION,
 };
 use windows::core::BOOL;
 
@@ -46,12 +46,12 @@ pub fn install(hwnd: HWND, dark: bool) -> bool {
         // screenshots, since PrintWindow cannot capture the Mica backdrop).
         let mica = std::env::var_os("RB_NO_MICA").is_none()
             && DwmSetWindowAttribute(
-            hwnd,
-            DWMWA_SYSTEMBACKDROP_TYPE,
-            &backdrop as *const _ as *const _,
-            std::mem::size_of_val(&backdrop) as u32,
-        )
-        .is_ok();
+                hwnd,
+                DWMWA_SYSTEMBACKDROP_TYPE,
+                &backdrop as *const _ as *const _,
+                std::mem::size_of_val(&backdrop) as u32,
+            )
+            .is_ok();
         let _ = SetWindowPos(
             hwnd,
             None,
@@ -186,12 +186,7 @@ pub fn show_system_menu(hwnd: HWND, x: i32, y: i32) {
             None,
         );
         if cmd.0 != 0 {
-            let _ = PostMessageW(
-                Some(hwnd),
-                WM_SYSCOMMAND,
-                WPARAM(cmd.0 as usize),
-                LPARAM(0),
-            );
+            let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(cmd.0 as usize), LPARAM(0));
         }
     }
 }

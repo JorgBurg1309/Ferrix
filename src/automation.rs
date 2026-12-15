@@ -8,8 +8,8 @@
 //! - `msg <json>`           inject a browser-UI IPC message
 //! - `dump`                 log the browser state as JSON
 //! - `shot <name>`          screenshot the window to `shots/<name>.png` (tools/shot.ps1)
-//! - `screen <name>`        capture the window from the screen (tools/screen.ps1; shows Mica
-//!                          and the caption buttons, needs an unlocked desktop)
+//! - `screen <name>`        capture the window from the screen (tools/screen.ps1; shows
+//!   Mica and the caption buttons, needs an unlocked desktop)
 //! - `tool <name>`          run `tools/<name>.ps1` (e.g. `hittest`) and log its output
 //! - `log <text>`           write a marker line to the log
 //! - `quit`                 close all windows and exit

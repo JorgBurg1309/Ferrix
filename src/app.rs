@@ -18,10 +18,10 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use tao::dpi::LogicalSize;
-use windows::Win32::Foundation::HWND;
 use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Fullscreen, WindowBuilder, WindowId};
+use windows::Win32::Foundation::HWND;
 use wry::WebViewExtWindows;
 use wry::{
     NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
@@ -50,6 +50,12 @@ pub enum UserEvent {
         tab: TabId,
         url: String,
         body: String,
+    },
+    /// A navigation failed (connection or certificate error): show the error page.
+    NavError {
+        tab: TabId,
+        url: String,
+        status: i32,
     },
     PageLoad {
         tab: TabId,
@@ -713,6 +719,9 @@ impl App {
         if let Err(e) = hooked {
             eprintln!("[app] download hook failed: {e}");
         }
+        if let Err(e) = crate::nav_errors::attach(&webview, tab, self.proxy.clone()) {
+            eprintln!("[app] navigation hook failed: {e}");
+        }
         Some(webview)
     }
 
@@ -740,6 +749,7 @@ impl App {
             can_forward: false,
             recorded_url: String::new(),
             has_document: false,
+            error_url: None,
         };
         let idx = w.tabs.insert(index.unwrap_or(usize::MAX), tab);
         if activate || w.tabs.len() == 1 {
@@ -821,6 +831,9 @@ impl App {
         let Some(t) = w.tab_mut(tab) else {
             return;
         };
+        if t.error_url.is_some() {
+            return; // failed loads are not history
+        }
         let (url, title, favicon) = (t.url.clone(), t.title.clone(), t.favicon.clone());
         let new_visit = visit && t.recorded_url != url;
         if new_visit {
@@ -1529,6 +1542,7 @@ impl App {
                 }
             }
             UserEvent::PageLoad { tab, started, url } => self.on_page_load(tab, started, url),
+            UserEvent::NavError { tab, url, status } => self.show_error_page(tab, &url, status),
             UserEvent::TitleChanged { tab, title } => {
                 if let Some(wid) = self.window_of_tab(tab) {
                     if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) {
@@ -1639,6 +1653,16 @@ impl App {
         let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) else {
             return;
         };
+        // Our error page is loaded as an HTML string (about:blank); the tab keeps
+        // showing the address that failed.
+        let error_page = t.error_url.is_some() && (url.is_empty() || url.starts_with("about:"));
+        if error_page {
+            t.loading = started;
+            t.refresh_nav_state();
+            self.after_change(wid);
+            return;
+        }
+        t.error_url = None;
         if !url.is_empty() {
             if t.url != url {
                 t.favicon = None;
@@ -1662,6 +1686,27 @@ impl App {
                 self.run_find(wid, &q, true, true);
             }
         }
+        self.after_change(wid);
+    }
+
+    /// Replace a failed page with Ferrix's error page.
+    fn show_error_page(&mut self, tab: TabId, url: &str, status: i32) {
+        let Some(wid) = self.window_of_tab(tab) else {
+            return;
+        };
+        let theme = self.page_theme(wid);
+        let engine = self.profile(self.is_private(wid)).settings.search_engine;
+        let html = crate::nav_errors::render(url, status, theme, |q| engine.search_url(q));
+        let (title, _, _) = crate::nav_errors::describe(status, "");
+        let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) else {
+            return;
+        };
+        t.error_url = Some(url.to_string());
+        t.url = url.to_string();
+        t.title = title;
+        t.favicon = None;
+        t.loading = false;
+        let _ = t.webview.load_html(&html);
         self.after_change(wid);
     }
 
@@ -1813,6 +1858,14 @@ impl App {
             } => {
                 if let Some(tab) = from_tab {
                     if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) {
+                        if t.error_url.is_some() && url.starts_with("about:") {
+                            // The error page reports itself as about:blank; keep the
+                            // failed address and the error title.
+                            t.has_document = true;
+                            t.refresh_nav_state();
+                            self.after_change(wid);
+                            return;
+                        }
                         t.url = url.clone();
                         if !title.is_empty() {
                             t.title = title;

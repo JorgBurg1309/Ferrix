@@ -59,6 +59,8 @@ pub struct Tab {
     pub recorded_url: String,
     /// A document has loaded in this tab (false for tabs opened only to download).
     pub has_document: bool,
+    /// The tab shows Ferrix's error page for this (failed) URL.
+    pub error_url: Option<String>,
 }
 
 impl Tab {
