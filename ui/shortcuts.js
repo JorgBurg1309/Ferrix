@@ -32,7 +32,7 @@
 
   // combo -> command
   const MAP = {
-    "Ctrl+T": "newTab", "Ctrl+Shift+T": "reopenTab", "Ctrl+W": "closeTab", "Ctrl+F4": "closeTab",
+    "Ctrl+T": "newTab", "Ctrl+Shift+T": "reopenTab", "Ctrl+Shift+A": "searchTabs", "Ctrl+W": "closeTab", "Ctrl+F4": "closeTab",
     "Ctrl+Tab": "nextTab", "Ctrl+PageDown": "nextTab", "Ctrl+Shift+Tab": "prevTab", "Ctrl+PageUp": "prevTab",
     "Ctrl+L": "focusAddress", "Alt+D": "focusAddress", "F6": "focusAddress",
     "Ctrl+R": "reload", "F5": "reload", "Ctrl+Shift+R": "hardReload", "Ctrl+F5": "hardReload", "Shift+F5": "hardReload",

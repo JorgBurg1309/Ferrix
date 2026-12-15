@@ -27,6 +27,8 @@ use tao::event_loop::EventLoopProxy;
 pub enum Command {
     Chrome(String),
     Page(String),
+    /// Evaluate JS in the open popup (menu, tab search, ...).
+    Popup(String),
     Shortcut(String),
     Msg(String),
     Dump,
@@ -125,6 +127,7 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                 }
                 "chrome" => Command::Chrome(arg),
                 "page" => Command::Page(arg),
+                "popup" => Command::Popup(arg),
                 "short" => Command::Shortcut(arg),
                 "msg" => Command::Msg(arg),
                 "dump" => Command::Dump,

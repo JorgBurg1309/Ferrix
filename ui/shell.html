@@ -207,6 +207,7 @@
   <div class="cmd-right drag">
     <div class="drag-fill drag"></div>
     <div id="private-badge"><i data-icon="private" data-size="16"></i>Private</div>
+    <button class="ibtn" id="ts-btn" aria-label="Search tabs" aria-haspopup="dialog" title="Search tabs (Ctrl+Shift+A)"><i data-icon="tabSearch"></i></button>
     <button class="ibtn" id="dl-btn" aria-label="Downloads" title="Downloads (Ctrl+J)"><i data-icon="download"></i><span class="badge" id="dl-badge"></span></button>
     <button class="ibtn" id="menu" aria-label="Menu" aria-haspopup="menu" title="Menu (Alt+F)"><i data-icon="menu"></i></button>
     <div id="winbtns">
@@ -442,6 +443,7 @@
   $("home").onclick = () => post({ cmd: "home" });
   $("star").onclick = () => post({ cmd: "shortcut", name: "bookmark" });
   $("dl-btn").onclick = () => post({ cmd: "shortcut", name: "downloads" });
+  $("ts-btn").onclick = () => post({ cmd: "shortcut", name: "searchTabs" });
   $("menu").onclick = () => { const r = $("menu").getBoundingClientRect(); post({ cmd: "menu", x: r.right, y: r.bottom + 4 }); };
   $("newtab").onclick = () => post({ cmd: "newTab" });
   $("side-new").onclick = () => post({ cmd: "newTab" });

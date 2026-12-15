@@ -66,6 +66,18 @@ pub enum Msg {
         #[serde(default)]
         value: String,
     },
+    /// From the tab search popup: rank tabs for this query.
+    TabSearchQuery {
+        query: String,
+    },
+    /// From the tab search popup: switch to this tab (in any window).
+    TabSearchPick {
+        id: u64,
+    },
+    /// From the tab search popup: close this tab and keep the popup open.
+    TabSearchClose {
+        id: u64,
+    },
     /// Start moving the window (pointer down on an empty title-bar area).
     WindowDrag,
     WindowToggleMaximize,

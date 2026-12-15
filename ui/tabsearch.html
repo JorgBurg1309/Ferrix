@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+/*@THEME@*/
+</style>
+<style>
+  html { background: var(--surface); }
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; }
+  body { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
+    box-sizing: border-box; display: flex; flex-direction: column; animation: fx-pop 140ms var(--ease); }
+  @keyframes fx-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  #top { display: flex; align-items: center; gap: 8px; margin: 10px 10px 6px; padding: 0 12px; height: 38px;
+    border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-muted); }
+  #top:focus-within { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+  #q:focus, #q:focus-visible { outline: none; box-shadow: none; }
+  #q { flex: 1; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 14px; }
+  #list { flex: 1; overflow-y: auto; padding: 0 6px 6px; }
+  .head { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted);
+    padding: 10px 10px 4px; }
+  .row { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 6px 0 10px; border-radius: var(--r-btn); cursor: default; }
+  .row:hover { background: var(--hover); }
+  .row.sel { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--focus); }
+  .ic { width: 16px; height: 16px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
+  .ic img { width: 16px; height: 16px; }
+  .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .t, .u { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .t { font-size: 13px; }
+  .u { font-size: 11.5px; color: var(--text-muted); }
+  .t mark, .u mark { background: none; color: inherit; font-weight: 700; }
+  .tag { font-size: 11px; color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--r-pill); padding: 1px 7px; flex: none; }
+  .gdot { width: 8px; height: 8px; border-radius: 50%; background: var(--gc); flex: none; }
+  .x { width: 26px; height: 26px; border: none; border-radius: 50%; background: transparent; color: var(--text-muted);
+    display: flex; align-items: center; justify-content: center; padding: 0; visibility: hidden; flex: none; }
+  .row:hover .x, .row.sel .x { visibility: visible; }
+  .x:hover { background: var(--press); color: var(--text); }
+  #empty { padding: 28px 16px; text-align: center; color: var(--text-muted); font-size: 13px; }
+</style></head>
+<body aria-label="Search tabs">
+<div id="top"><i data-icon="search" data-size="16"></i>
+  <input id="q" type="text" placeholder="Search open and recently closed tabs" aria-label="Search tabs" spellcheck="false"
+    role="combobox" aria-controls="list" aria-expanded="true" aria-autocomplete="list"></div>
+<div id="list" role="listbox" aria-label="Tabs"></div>
+<script>
+//@ICONS@
+</script>
+<script>
+  fxIcons();
+  const post = (m) => window.ipc.postMessage(JSON.stringify(m));
+  const S = __STATE__;
+  document.documentElement.classList.toggle("dark", !!S.dark && !S.private);
+  document.documentElement.classList.toggle("private", !!S.private);
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const q = document.getElementById("q");
+  const list = document.getElementById("list");
+  const GLOBE = fxIcon("globe", 16);
+  let rows = [];   // { kind: "open" | "closed", id }
+  let sel = 0;
+
+  // Bold the query words inside escaped text.
+  function hl(text, words) {
+    let out = esc(text);
+    for (const w of words) {
+      if (!w) continue;
+      const re = new RegExp("(" + esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi");
+      out = out.replace(/(<[^>]*>)|([^<]+)/g, (m, tag, txt) => tag || txt.replace(re, "<mark>$1</mark>"));
+    }
+    return out;
+  }
+
+  function icon(r) {
+    return r.favicon && !/^http:\/\/ferrix\./.test(r.favicon)
+      ? '<img alt="" src="' + esc(r.favicon) + '" onerror="this.replaceWith(document.createRange().createContextualFragment(GLOBE))">'
+      : GLOBE;
+  }
+
+  function row(r, kind, i, words) {
+    const tag = kind === "closed" ? '<span class="tag">Closed</span>'
+      : r.active ? '<span class="tag">Current</span>'
+      : r.otherWindow ? '<span class="tag">Other window</span>' : "";
+    const g = r.group ? '<span class="gdot" title="' + esc(r.group.name || "Tab group") + '" style="--gc: var(--grp-' + esc(r.group.color) + ')"></span>' : "";
+    const title = r.title || r.url || "New Tab";
+    return '<div class="row" role="option" id="r' + i + '" data-i="' + i + '" aria-selected="false" aria-label="' + esc(title + (kind === "closed" ? ", recently closed" : "")) + '">' +
+      '<span class="ic">' + icon(r) + '</span>' +
+      '<span class="txt"><span class="t">' + hl(title, words) + '</span><span class="u">' + hl(r.url, words) + '</span></span>' +
+      g + tag +
+      (kind === "open" ? '<button class="x" tabindex="-1" aria-label="Close tab" title="Close tab">' + fxIcon("close", 14) + '</button>' : "") +
+      '</div>';
+  }
+
+  window.showResults = (res) => {
+    if (res.query !== q.value) return; // an older answer
+    const words = res.query.trim().split(/\s+/);
+    rows = [];
+    let html = "";
+    if (res.open.length) {
+      html += '<div class="head" role="presentation">Open tabs</div>';
+      res.open.forEach((r) => { html += row(r, "open", rows.length, words); rows.push({ kind: "open", id: r.id }); });
+    }
+    if (res.closed.length) {
+      html += '<div class="head" role="presentation">Recently closed</div>';
+      res.closed.forEach((r) => { html += row(r, "closed", rows.length, words); rows.push({ kind: "closed", id: r.id }); });
+    }
+    if (!rows.length) html = '<div id="empty">No tabs match “' + esc(res.query) + '”</div>';
+    list.innerHTML = html;
+    // Without a query, preselect the first tab that is not the current one.
+    const first = res.query ? 0 : res.open.findIndex((r) => !r.active);
+    select(first < 0 ? 0 : first);
+  };
+  window.refresh = () => post({ cmd: "tabSearchQuery", query: q.value });
+
+  function select(i) {
+    if (!rows.length) { q.removeAttribute("aria-activedescendant"); return; }
+    sel = Math.max(0, Math.min(rows.length - 1, i));
+    list.querySelectorAll(".row").forEach((el) => {
+      const on = Number(el.dataset.i) === sel;
+      el.classList.toggle("sel", on);
+      el.setAttribute("aria-selected", String(on));
+      if (on) el.scrollIntoView({ block: "nearest" });
+    });
+    q.setAttribute("aria-activedescendant", "r" + sel);
+  }
+
+  function open(i) {
+    const r = rows[i];
+    if (!r) return;
+    if (r.kind === "open") post({ cmd: "tabSearchPick", id: r.id });
+    else post({ cmd: "menuAction", action: "reopenClosed:" + r.id, keep: false });
+  }
+
+  q.addEventListener("input", () => post({ cmd: "tabSearchQuery", query: q.value }));
+  q.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown") { select(sel + 1); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { select(sel - 1); e.preventDefault(); }
+    else if (e.key === "PageDown") { select(sel + 8); e.preventDefault(); }
+    else if (e.key === "PageUp") { select(sel - 8); e.preventDefault(); }
+    else if (e.key === "Enter") { open(sel); e.preventDefault(); }
+    else if (e.key === "Delete" && e.shiftKey && rows[sel] && rows[sel].kind === "open") {
+      post({ cmd: "tabSearchClose", id: rows[sel].id }); e.preventDefault();
+    }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" || (e.ctrlKey && e.shiftKey && e.code === "KeyA")) { post({ cmd: "menuClose" }); e.preventDefault(); }
+  });
+  list.addEventListener("mousemove", (e) => {
+    const el = e.target.closest(".row");
+    if (el && Number(el.dataset.i) !== sel) select(Number(el.dataset.i));
+  });
+  list.addEventListener("click", (e) => {
+    const el = e.target.closest(".row");
+    if (!el) return;
+    const i = Number(el.dataset.i);
+    if (e.target.closest(".x")) { post({ cmd: "tabSearchClose", id: rows[i].id }); return; }
+    open(i);
+  });
+  list.addEventListener("mousedown", (e) => e.preventDefault()); // keep focus in the box
+  window.menuState = () => {};
+  window.addEventListener("blur", () => post({ cmd: "menuClose" }));
+  window.addEventListener("contextmenu", (e) => { if (e.target !== q) e.preventDefault(); });
+  q.value = "";
+  showResults(S.results);
+  setTimeout(() => q.focus(), 30);
+</script>
+</body></html>

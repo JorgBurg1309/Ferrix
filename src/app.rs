@@ -41,6 +41,11 @@ const GROUP_MENU_HTML: &str = include_str!("../ui/groupmenu.html");
 const GROUP_MENU_W: f64 = 270.0;
 const GROUP_MENU_H: f64 = 214.0;
 const MENU_H: f64 = 620.0;
+const TAB_SEARCH_HTML: &str = include_str!("../ui/tabsearch.html");
+const TAB_SEARCH_W: f64 = 480.0;
+const TAB_SEARCH_H: f64 = 460.0;
+/// Recently closed tabs offered by tab search.
+const TAB_SEARCH_CLOSED_MAX: usize = 10;
 /// Recently closed tabs listed in the menu, and the height each adds.
 const MENU_CLOSED_MAX: usize = 5;
 const MENU_CLOSED_ROW_H: f64 = 32.0;
@@ -128,6 +133,9 @@ pub struct App {
     pending_cleanups: Vec<std::thread::JoinHandle<()>>,
     next_tab_id: TabId,
     next_group_id: GroupId,
+    /// The window whose popup is the tab search (and the one where it closed last).
+    tab_search_open: Option<WindowId>,
+    tab_search_closed: Option<WindowId>,
     token: String,
     /// Recently closed tabs (window privacy, url) for Ctrl+Shift+T.
     closed_tabs: crate::closed_tabs::ClosedTabs,
@@ -239,6 +247,8 @@ impl App {
             pending_cleanups: Vec::new(),
             next_tab_id: 1,
             next_group_id: 0,
+            tab_search_open: None,
+            tab_search_closed: None,
             token: random_token(),
             closed_tabs: Default::default(),
             download_dir: Rc::new(RefCell::new(download_dir)),
@@ -774,6 +784,9 @@ impl App {
                 if let Some(w) = self.windows.get_mut(&wid) {
                     w.popup = Some(p);
                 }
+                if self.tab_search_open == Some(wid) {
+                    self.tab_search_open = None;
+                }
             }
             Err(e) => eprintln!("[menu] popup failed: {e}"),
         }
@@ -784,6 +797,11 @@ impl App {
             && w.popup.take().is_some()
         {
             w.popup_closed_at = Some(std::time::Instant::now());
+            self.tab_search_closed = None;
+            if self.tab_search_open == Some(wid) {
+                self.tab_search_open = None;
+                self.tab_search_closed = Some(wid);
+            }
         }
     }
 
@@ -1823,7 +1841,13 @@ impl App {
                     }
                 }
                 Some((Msg::MenuClose, _)) => self.close_menu(window),
-                Some((m @ Msg::GroupAction { .. }, _)) => self.handle_msg(target, window, None, m),
+                Some((
+                    m @ (Msg::GroupAction { .. }
+                    | Msg::TabSearchQuery { .. }
+                    | Msg::TabSearchPick { .. }
+                    | Msg::TabSearchClose { .. }),
+                    _,
+                )) => self.handle_msg(target, window, None, m),
                 _ => {}
             },
             UserEvent::ContentIpc { tab, url, body } => {
@@ -1913,6 +1937,15 @@ impl App {
                     automation::log(&format!("chrome {label} => {r}"));
                 });
             }
+            C::Popup(js) => match self.windows[&wid].popup.as_ref() {
+                Some(p) => {
+                    let label = js.clone();
+                    let _ = p.evaluate_script_with_callback(&js, move |r| {
+                        automation::log(&format!("popup {label} => {r}"));
+                    });
+                }
+                None => automation::log(&format!("popup {js} => (no popup)")),
+            },
             C::Page(js) => {
                 if let Some(t) = self.windows[&wid].active_tab() {
                     let label = js.clone();
@@ -2170,6 +2203,150 @@ impl App {
                 }
             }
             _ => eprintln!("[tabs] unknown action {verb}"),
+        }
+    }
+
+    /// Tab search popup (Ctrl+Shift+A), centered under the toolbar.
+    fn toggle_tab_search(&mut self, wid: WindowId) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        if w.popup.is_some() {
+            let was_search = self.tab_search_open == Some(wid);
+            self.close_menu(wid);
+            if was_search {
+                return;
+            }
+        } else if self.tab_search_closed == Some(wid)
+            && w.popup_closed_at
+                .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(300))
+        {
+            // The click on the toolbar button blurred (and closed) the popup.
+            return;
+        }
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        let width = w
+            .window
+            .inner_size()
+            .to_logical::<f64>(w.window.scale_factor())
+            .width;
+        let results = self.tab_search_json(wid, "");
+        let count = |k: &str| results[k].as_array().map_or(0, Vec::len);
+        let (open, closed) = (count("open"), count("closed"));
+        // Fit the initial list (search box, section headings, rows), within limits.
+        let height = (62.0
+            + 30.0 * f64::from(u8::from(open > 0) + u8::from(closed > 0))
+            + 44.0 * (open + closed) as f64
+            + 10.0)
+            .clamp(220.0, TAB_SEARCH_H);
+        let state = json!({
+            "dark": self.is_dark(wid),
+            "private": w.private,
+            "results": results,
+        });
+        let html = crate::internal_pages::compose(TAB_SEARCH_HTML)
+            .replace("__STATE__", &state.to_string());
+        let x = ((width - TAB_SEARCH_W) / 2.0).max(0.0);
+        self.open_popup(wid, html, x, 46.0, TAB_SEARCH_W, height, false);
+        if self.windows.get(&wid).is_some_and(|w| w.popup.is_some()) {
+            self.tab_search_open = Some(wid);
+        }
+    }
+
+    /// Open tabs (this window first, then the other windows of the same kind) and recently
+    /// closed tabs that match `query`, best first.
+    fn tab_search_json(&self, wid: WindowId, query: &str) -> serde_json::Value {
+        let Some(cur) = self.windows.get(&wid) else {
+            return json!({});
+        };
+        let private = cur.private;
+        let mut order: Vec<&BrowserWindow> = vec![cur];
+        order.extend(
+            self.windows
+                .iter()
+                .filter(|(id, w)| **id != wid && w.private == private)
+                .map(|(_, w)| w),
+        );
+        let mut open = Vec::new();
+        for (wi, w) in order.iter().enumerate() {
+            let active = w.active_tab().map(|t| t.id);
+            for t in w.tabs.iter() {
+                let group = t
+                    .group
+                    .and_then(|g| w.groups.iter().find(|x| x.id == g))
+                    .map(|g| json!({ "name": g.name, "color": g.color }));
+                open.push((
+                    t.title.clone(),
+                    t.display_url(),
+                    json!({
+                        "id": t.id,
+                        "title": t.title,
+                        "url": t.display_url(),
+                        "favicon": t.favicon,
+                        "active": wi == 0 && active == Some(t.id),
+                        "otherWindow": wi > 0,
+                        "group": group,
+                    }),
+                ));
+            }
+        }
+        let closed: Vec<_> = self
+            .closed_tabs
+            .recent(private, usize::MAX)
+            .into_iter()
+            .map(|c| {
+                let url = url_util::real_to_display(&c.url);
+                (
+                    c.title.clone(),
+                    url.clone(),
+                    json!({ "id": c.id, "title": c.title, "url": url, "favicon": c.favicon }),
+                )
+            })
+            .collect();
+        let pick = |list: &[(String, String, serde_json::Value)], max: usize| {
+            let keys: Vec<(&str, &str)> = list
+                .iter()
+                .map(|(t, u, _)| (t.as_str(), u.as_str()))
+                .collect();
+            crate::tab_search::rank(query, &keys)
+                .into_iter()
+                .take(max)
+                .map(|i| list[i].2.clone())
+                .collect::<Vec<_>>()
+        };
+        json!({
+            "query": query,
+            "open": pick(&open, usize::MAX),
+            "closed": pick(&closed, TAB_SEARCH_CLOSED_MAX),
+        })
+    }
+
+    fn tab_search_results(&self, wid: WindowId, query: &str) {
+        if let Some(p) = self.windows.get(&wid).and_then(|w| w.popup.as_ref()) {
+            let _ = p.evaluate_script(&js_call("showResults", &self.tab_search_json(wid, query)));
+        }
+    }
+
+    /// Ask the popup to search again with its current query (after a tab closed).
+    fn tab_search_refresh(&self, wid: WindowId) {
+        if let Some(p) = self.windows.get(&wid).and_then(|w| w.popup.as_ref()) {
+            let _ = p.evaluate_script("window.refresh && window.refresh()");
+        }
+    }
+
+    /// Bring a tab (in any window) to the front.
+    fn focus_tab(&mut self, id: TabId) {
+        let Some(owner) = self.window_of_tab(id) else {
+            return;
+        };
+        if let Some(idx) = self.windows.get(&owner).and_then(|w| w.tab_index(id)) {
+            self.activate_index(owner, idx);
+        }
+        if let Some(w) = self.windows.get(&owner) {
+            w.window.set_minimized(false);
+            w.window.set_focus();
         }
     }
 
@@ -2569,6 +2746,20 @@ impl App {
                 }
                 self.after_change(wid);
             }
+            Msg::TabSearchQuery { query } => self.tab_search_results(wid, &query),
+            Msg::TabSearchPick { id } => {
+                self.close_menu(wid);
+                self.focus_tab(id);
+            }
+            Msg::TabSearchClose { id } => {
+                if let Some(owner) = self.window_of_tab(id) {
+                    self.close_tab(owner, id);
+                }
+                // The window may be gone (its last tab closed).
+                if self.windows.contains_key(&wid) {
+                    self.tab_search_refresh(wid);
+                }
+            }
             Msg::GroupToggle { id } => self.toggle_group(wid, id),
             Msg::GroupMenu { id, x, y } => self.open_group_menu(wid, id, x, y),
             Msg::GroupAction { id, action, value } => self.group_action(wid, id, &action, &value),
@@ -2833,6 +3024,7 @@ impl App {
             "back" => self.handle_msg(target, wid, None, Msg::Back),
             "forward" => self.handle_msg(target, wid, None, Msg::Forward),
             "home" => self.handle_msg(target, wid, None, Msg::Home),
+            "searchTabs" => self.toggle_tab_search(wid),
             "menu" => {
                 if let Some(w) = self.windows.get_mut(&wid) {
                     let _ = w.chrome.focus();
