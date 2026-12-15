@@ -162,6 +162,8 @@ pub struct BrowserWindow {
     /// The latest input in a new tab page's search box: (tab, text), to refresh its
     /// suggestions when the search engine answers.
     pub ntp_query: Option<(TabId, String)>,
+    /// Closing: cookies and site data are being cleared first (clear on exit).
+    pub clearing_site_data: bool,
     /// Permission requests waiting for a prompt (shown when their tab is active).
     pub perm_queue: std::collections::VecDeque<crate::permissions::Pending>,
     /// The permission prompt being shown (or about to open).

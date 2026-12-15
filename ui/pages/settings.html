@@ -11,6 +11,11 @@
   .sitelist { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
   .sitelist li { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 0; }
   .sitelist li span { flex: 1; }
+  .sd-tools input[type=text] { flex: 1; width: auto; }
+  .sd-list { margin: 0; padding: 0 16px 12px; max-height: 320px; overflow: auto; }
+  .sd-list li { border-top: 1px solid var(--border); padding: 4px 0; }
+  .sd-list li:first-child { border-top: none; }
+  .sd-list .n { color: var(--muted); font-size: 12px; flex: none; min-width: 80px; text-align: right; }
   .perm-site { padding: 12px 16px; border-top: 1px solid var(--border); }
   .perm-site .head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
   .perm-site .head b { flex: 1; font-weight: 600; word-break: break-all; }
@@ -34,7 +39,7 @@
 <body>
 <header class="top"><h1>Settings</h1><span class="saved" id="saved">Saved</span></header>
 <nav class="side"><a href="#startup">On startup</a><a href="#search">Search engine</a><a href="#appearance">Appearance</a>
-  <a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#permissions">Site permissions</a><a href="#privacy">Clear data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
+  <a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#permissions">Site permissions</a><a href="#sitedata">Cookies and site data</a><a href="#privacy">Clear data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
 <main>
   <div class="card private-only"><div class="note">This is a private window: changes made here apply only to this private session and are not saved.</div></div>
 
@@ -115,6 +120,20 @@
     <div id="perm-list"></div>
   </div>
 
+  <div class="card" id="sitedata">
+    <h2>Cookies and site data</h2>
+    <div class="set">
+      <div class="label">Clear cookies and site data when you close all windows<div class="muted">You stay signed out of sites after you close Ferrix</div></div>
+      <input type="checkbox" class="toggle" id="clearexit">
+    </div>
+    <div class="set sd-tools">
+      <input type="text" id="sd-filter" placeholder="Search sites" aria-label="Search sites with cookies">
+      <span class="muted" id="sd-count"></span>
+      <button class="btn danger" id="sd-all">Delete all</button>
+    </div>
+    <ul class="sitelist sd-list" id="sd-list"></ul>
+  </div>
+
   <div class="card" id="privacy">
     <h2>Clear browsing data</h2>
     <div class="checks">
@@ -144,6 +163,7 @@
     $("blockads").checked = m.blockAds !== false;
     const allowed = m.adblockAllowed || [];
     $("allowed-empty").hidden = allowed.length > 0;
+    $("clearexit").checked = !!m.clearOnExit;
     const perms = m.permissions || [];
     $("perm-empty").hidden = perms.length > 0;
     $("perm-list").innerHTML = perms.map((s) => '<div class="perm-site" data-origin="' + rb.esc(s.origin) + '"><div class="head"><b>' +
@@ -169,7 +189,28 @@
     if (!isNewtab) $("home-url").value = m.homepage;
     loaded = true;
   });
-  rb.on("cleared", (m) => { $("cleared").textContent = "Cleared " + m.what.join(", "); });
+  rb.on("cleared", (m) => { $("cleared").textContent = "Cleared " + m.what.join(", "); rb.send({ cmd: "siteData.list" }); });
+
+  // ---- cookies and site data per site ----
+  let sites = [];
+  const renderSites = () => {
+    const f = $("sd-filter").value.trim().toLowerCase();
+    const shown = sites.filter((s) => !f || s.site.includes(f));
+    $("sd-count").textContent = sites.length === 0 ? "No site has stored cookies" :
+      shown.length + (shown.length === 1 ? " site" : " sites");
+    $("sd-all").disabled = sites.length === 0;
+    $("sd-list").innerHTML = shown.map((s) => '<li><span>' + rb.esc(s.site) + '</span><span class="n">' + s.cookies +
+      (s.cookies === 1 ? " cookie" : " cookies") + '</span><button class="btn quiet" data-site="' + rb.esc(s.site) +
+      '" aria-label="Delete cookies and data of ' + rb.esc(s.site) + '">Delete</button></li>').join("");
+  };
+  rb.on("siteData", (m) => { sites = m.sites || []; renderSites(); });
+  $("sd-filter").oninput = renderSites;
+  $("sd-list").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-site]");
+    if (b) { b.disabled = true; rb.send({ cmd: "siteData.delete", site: b.dataset.site }); }
+  });
+  $("sd-all").onclick = () => rb.send({ cmd: "settings.clearData", history: false, downloads: false, cookies: true });
+  $("clearexit").onchange = () => set("clearOnExit", $("clearexit").checked);
 
   $("engine").onchange = () => set("searchEngine", $("engine").value);
   $("theme").onchange = () => set("theme", $("theme").value);
@@ -208,5 +249,6 @@
   $("shortcuts-link").onclick = (e) => { e.preventDefault(); rb.send({ cmd: "openUrl", url: "ferrix://shortcuts", newTab: false }); };
   if (location.hash === "#clear") setTimeout(() => $("privacy").scrollIntoView(), 100);
   rb.send({ cmd: "settings.get" });
+  rb.send({ cmd: "siteData.list" });
 </script>
 </body></html>

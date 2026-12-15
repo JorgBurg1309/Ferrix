@@ -21,6 +21,7 @@ mod popups;
 mod profile;
 mod session;
 mod settings;
+mod site_data;
 mod storage;
 mod tab_groups;
 mod tab_search;

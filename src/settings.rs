@@ -58,6 +58,8 @@ pub struct Settings {
     pub adblock_allowed: Vec<String>,
     /// Sites that may open pop-ups without a click.
     pub popups_allowed: Vec<String>,
+    /// Delete cookies and site data when the last (normal) window closes.
+    pub clear_on_exit: bool,
 }
 
 impl Default for Settings {
@@ -76,6 +78,7 @@ impl Default for Settings {
             block_ads: true,
             adblock_allowed: Vec::new(),
             popups_allowed: Vec::new(),
+            clear_on_exit: false,
         }
     }
 }

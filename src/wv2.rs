@@ -532,3 +532,118 @@ pub fn finish_permission(id: u64, allow: bool) {
         }
     }
 }
+
+/// The domains of all cookies of the webview's profile (one entry per cookie).
+pub fn list_cookie_domains(webview: &WebView, done: impl FnOnce(Vec<String>) + 'static) {
+    use webview2_com::GetCookiesCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_2;
+    let manager = webview
+        .webview()
+        .cast::<ICoreWebView2_2>()
+        .and_then(|w| unsafe { w.CookieManager() });
+    let Ok(manager) = manager else {
+        done(Vec::new());
+        return;
+    };
+    let done = std::cell::RefCell::new(Some(done));
+    let r = unsafe {
+        manager.GetCookies(
+            &windows::core::HSTRING::new(),
+            &GetCookiesCompletedHandler::create(Box::new(move |_, list| {
+                let mut out = Vec::new();
+                if let Some(list) = list {
+                    let mut n = 0u32;
+                    let _ = list.Count(&mut n);
+                    for i in 0..n {
+                        if let Ok(c) = list.GetValueAtIndex(i) {
+                            let mut d = PWSTR::null();
+                            if c.Domain(&mut d).is_ok() {
+                                out.push(take_pwstr(d));
+                            }
+                        }
+                    }
+                }
+                if let Some(f) = done.borrow_mut().take() {
+                    f(out);
+                }
+                Ok(())
+            })),
+        )
+    };
+    if let Err(e) = r {
+        eprintln!("[cookies] list failed: {e}");
+    }
+}
+
+/// Delete a site's cookies (and its subdomains') and the storage of its origins.
+pub fn delete_site_data(webview: &WebView, site: &str, visited: &[&str]) {
+    use webview2_com::GetCookiesCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_2;
+    for origin in crate::site_data::origins(site, visited) {
+        let p = serde_json::json!({"origin": origin, "storageTypes": "all"});
+        cdp(webview, "Storage.clearDataForOrigin", &p.to_string());
+    }
+    let Ok(manager) = webview
+        .webview()
+        .cast::<ICoreWebView2_2>()
+        .and_then(|w| unsafe { w.CookieManager() })
+    else {
+        return;
+    };
+    let site = site.to_string();
+    let m2 = manager.clone();
+    unsafe {
+        let _ = manager.GetCookies(
+            &windows::core::HSTRING::new(),
+            &GetCookiesCompletedHandler::create(Box::new(move |_, list| {
+                if let Some(list) = list {
+                    let mut n = 0u32;
+                    let _ = list.Count(&mut n);
+                    for i in 0..n {
+                        let Ok(c) = list.GetValueAtIndex(i) else {
+                            continue;
+                        };
+                        let mut d = PWSTR::null();
+                        if c.Domain(&mut d).is_ok()
+                            && crate::site_data::belongs(&site, &take_pwstr(d))
+                        {
+                            let _ = m2.DeleteCookie(&c);
+                        }
+                    }
+                }
+                Ok(())
+            })),
+        );
+    }
+}
+
+/// Clear cookies and site data (storage) of the webview's whole profile; `done` runs
+/// when finished.
+pub fn clear_all_site_data(webview: &WebView, done: impl FnOnce() + 'static) {
+    use webview2_com::ClearBrowsingDataCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    let profile = webview
+        .webview()
+        .cast::<ICoreWebView2_13>()
+        .and_then(|w| unsafe { w.Profile() })
+        .and_then(|p| p.cast::<ICoreWebView2Profile2>());
+    let Ok(profile) = profile else {
+        done();
+        return;
+    };
+    let done = std::cell::RefCell::new(Some(done));
+    let r = unsafe {
+        profile.ClearBrowsingData(
+            COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE,
+            &ClearBrowsingDataCompletedHandler::create(Box::new(move |_| {
+                if let Some(f) = done.borrow_mut().take() {
+                    f();
+                }
+                Ok(())
+            })),
+        )
+    };
+    if let Err(e) = r {
+        eprintln!("[cookies] clearing site data failed: {e}");
+    }
+}

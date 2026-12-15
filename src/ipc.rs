@@ -282,6 +282,14 @@ pub enum Msg {
         key: String,
         value: serde_json::Value,
     },
+    /// Settings: list the sites that have cookies (answered with a "siteData" message).
+    #[serde(rename = "siteData.list")]
+    SiteDataList,
+    /// Settings: delete one site's cookies and storage.
+    #[serde(rename = "siteData.delete")]
+    SiteDataDelete {
+        site: String,
+    },
     #[serde(rename = "settings.clearData")]
     SettingsClearData {
         history: bool,
@@ -318,6 +326,8 @@ impl Msg {
             self,
             Msg::Navigate { .. }
                 | Msg::OpenUrl { .. }
+                | Msg::SiteDataList
+                | Msg::SiteDataDelete { .. }
                 | Msg::NewtabData
                 | Msg::NewtabHide { .. }
                 | Msg::NewtabRestore { .. }

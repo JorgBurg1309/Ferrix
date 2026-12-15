@@ -118,6 +118,21 @@ pub enum UserEvent {
         url: String,
         kind: i32,
     },
+    /// Cookies and site data were cleared before closing the last window (or it took too
+    /// long): close it now.
+    ClearedOnExit {
+        window: WindowId,
+    },
+    /// List the sites with cookies again (after deleting one).
+    SiteDataRelist {
+        window: WindowId,
+        tab: TabId,
+    },
+    /// The sites with cookies, for a settings page.
+    SiteDataList {
+        tab: TabId,
+        sites: Vec<crate::site_data::SiteEntry>,
+    },
     /// Right-click in a page: show the page menu.
     PageMenu(crate::page_menu::Request),
     /// HTTPS-only mode stopped a navigation to http address `from`: load `to` instead.
@@ -201,6 +216,10 @@ pub struct App {
     tab_search_closed: Option<WindowId>,
     /// Hosts whose invalid certificate the user accepted (this session).
     decisions: crate::nav_errors::SharedDecisions,
+    /// Marker file: cookies and site data must be cleared (the last exit did not finish it).
+    clear_marker: PathBuf,
+    /// Clear cookies and site data as soon as a webview exists (see `clear_marker`).
+    clear_at_start: bool,
     /// The ad and tracker blocker (shared with the webviews' request hooks).
     blocker: crate::blocker::SharedBlocker,
     /// Hosts that failed with a certificate error this session, with the error status.
@@ -328,7 +347,10 @@ impl App {
             &profile.settings.adblock_allowed,
         );
         blocker.load_bundled();
+        let clear_marker = data_dir.join("clear-site-data.pending");
         App {
+            clear_at_start: clear_marker.exists(),
+            clear_marker,
             blocker,
             proxy,
             windows: HashMap::new(),
@@ -542,6 +564,14 @@ impl App {
                 .map(|ua| crate::wv2::branded_user_agent(&ua));
         }
 
+        if self.clear_at_start && !private {
+            // The last exit did not finish clearing cookies and site data.
+            self.clear_at_start = false;
+            let marker = self.clear_marker.clone();
+            crate::wv2::clear_all_site_data(&chrome, move || {
+                let _ = std::fs::remove_file(marker);
+            });
+        }
         let bw = BrowserWindow {
             window,
             chrome,
@@ -566,6 +596,7 @@ impl App {
             ntp_query: None,
             page_menu: None,
             perm_queue: Default::default(),
+            clearing_site_data: false,
             perm_open: None,
         };
         bw.layout();
@@ -721,6 +752,31 @@ impl App {
         let Some(private) = self.windows.get(&wid).map(|w| w.private) else {
             return;
         };
+        let last_normal = !private && self.windows.values().filter(|w| !w.private).count() == 1;
+        if last_normal && self.profile.settings.clear_on_exit {
+            let w = self.windows.get_mut(&wid).expect("checked above");
+            if w.clearing_site_data {
+                if w.window.is_visible() {
+                    return; // already on its way out
+                }
+            } else {
+                // Clear cookies and site data first; the window closes when that is done
+                // (or after 5 s). The marker makes the next start finish it if we die now.
+                w.clearing_site_data = true;
+                w.window.set_visible(false);
+                let _ = std::fs::write(&self.clear_marker, b"");
+                let p1 = self.proxy.clone();
+                crate::wv2::clear_all_site_data(&w.chrome, move || {
+                    let _ = p1.send_event(UserEvent::ClearedOnExit { window: wid });
+                });
+                let p2 = self.proxy.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(5));
+                    let _ = p2.send_event(UserEvent::ClearedOnExit { window: wid });
+                });
+                return;
+            }
+        }
         if !private {
             if self.windows.values().filter(|w| !w.private).count() == 1 {
                 // Last normal window: remember its tabs for the next start.
@@ -1984,6 +2040,18 @@ impl App {
         self.after_change(wid);
     }
 
+    /// Send the sites that have cookies to a (settings) tab.
+    fn list_site_data(&self, wid: WindowId, tab: TabId) {
+        let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab)) else {
+            return;
+        };
+        let proxy = self.proxy.clone();
+        crate::wv2::list_cookie_domains(&t.webview, move |domains| {
+            let sites = crate::site_data::group(&domains);
+            let _ = proxy.send_event(UserEvent::SiteDataList { tab, sites });
+        });
+    }
+
     /// Send the current settings to every open settings page of this profile.
     fn refresh_settings_pages(&mut self, private: bool) {
         let tabs: Vec<TabId> = self
@@ -2214,6 +2282,7 @@ impl App {
             "blockAds": s.block_ads,
             "adblockAllowed": s.adblock_allowed,
             "popupsAllowed": s.popups_allowed,
+            "clearOnExit": s.clear_on_exit,
             "permissions": self.profile(private).permissions.json(),
             "verticalTabs": s.vertical_tabs,
             "downloadDir": self.download_dir.borrow().display().to_string(),
@@ -2256,6 +2325,7 @@ impl App {
                     self.blocker.set_enabled(true, as_bool);
                 }
             }
+            "clearOnExit" => self.profile_mut(private).settings.clear_on_exit = as_bool,
             "permission" => {
                 // {origin, kind, decision: "allow" | "block" | "ask"}
                 use crate::permissions::{Decision, Kind};
@@ -2581,6 +2651,16 @@ impl App {
             UserEvent::HttpsUpgrade { tab, from, to } => self.https_upgrade(tab, from, to),
             UserEvent::PageMenu(req) => self.open_page_menu(req),
             UserEvent::PermissionNext { window } => self.show_permission_prompt(window),
+            UserEvent::ClearedOnExit { window } => {
+                let _ = std::fs::remove_file(&self.clear_marker);
+                if self.windows.contains_key(&window) {
+                    self.close_window(window);
+                }
+            }
+            UserEvent::SiteDataRelist { window, tab } => self.list_site_data(window, tab),
+            UserEvent::SiteDataList { tab, sites } => {
+                self.send_to_tab(tab, json!({"type": "siteData", "sites": sites}));
+            }
             UserEvent::PermissionRequest { tab, id, url, kind } => {
                 self.on_permission_request(tab, id, &url, kind)
             }
@@ -4426,6 +4506,39 @@ impl App {
                         Msg::DownloadsPause { .. } => download_hook::pause(op),
                         _ => download_hook::resume(op),
                     };
+                }
+            }
+            Msg::SiteDataList => {
+                if let Some(tab) = from_tab {
+                    self.list_site_data(wid, tab);
+                }
+            }
+            Msg::SiteDataDelete { site } => {
+                let private = self.is_private(wid);
+                let mut visited: Vec<String> = self
+                    .profile(private)
+                    .history
+                    .entries()
+                    .iter()
+                    .map(|e| e.url.clone())
+                    .collect();
+                visited.extend(
+                    self.windows
+                        .values()
+                        .filter(|w| w.private == private)
+                        .flat_map(|w| w.tabs.iter().map(|t| t.url.clone())),
+                );
+                let visited: Vec<&str> = visited.iter().map(String::as_str).collect();
+                if let Some(tab) = from_tab
+                    && let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab))
+                {
+                    crate::wv2::delete_site_data(&t.webview, &site, &visited);
+                    // The list again, once the deletions went through.
+                    let proxy = self.proxy.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(400));
+                        let _ = proxy.send_event(UserEvent::SiteDataRelist { window: wid, tab });
+                    });
                 }
             }
             Msg::SettingsGet => {

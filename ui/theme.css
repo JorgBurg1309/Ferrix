@@ -85,6 +85,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn.danger { color: var(--danger); }
 .btn.quiet { border-color: transparent; background: transparent; }
 .btn.quiet:hover { background: var(--hover); }
+.btn:disabled { opacity: 0.45; pointer-events: none; }
 
 /* Inputs. */
 .input, input[type=text], input[type=url], input[type=search], select {
