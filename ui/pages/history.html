@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>History</title>
+<link rel="stylesheet" href="/_rb/common.css"><script src="/_rb/common.js"></script>
+<style>
+  .day h2 { font-size: 13px; }
+  .row .del { visibility: hidden; }
+  .row:hover .del { visibility: visible; }
+  .toolbar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
+  .count { color: var(--muted); font-size: 12px; margin-right: auto; align-self: center; }
+</style></head>
+<body>
+<header class="top">
+  <h1>History</h1>
+  <div class="search">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/></svg>
+    <input id="q" type="search" placeholder="Search history" autofocus>
+  </div>
+</header>
+<main>
+  <div class="toolbar">
+    <span class="count" id="count"></span>
+    <button class="btn danger" id="clear">Clear browsing history</button>
+  </div>
+  <div id="list"></div>
+</main>
+<script>
+  const q = document.getElementById("q");
+  const params = new URLSearchParams(location.search);
+  if (params.get("q")) q.value = params.get("q");
+  const query = () => rb.send({ cmd: "history.query", query: q.value });
+  q.addEventListener("input", rb.debounce(query, 120));
+
+  rb.on("history", (m) => {
+    if (m.query !== q.value) return; // stale response
+    const list = document.getElementById("list");
+    document.getElementById("count").textContent =
+      m.entries.length ? m.entries.length + (m.truncated ? "+" : "") + " result" + (m.entries.length === 1 ? "" : "s") : "";
+    if (!m.entries.length) {
+      list.innerHTML = '<div class="card"><div class="empty">' +
+        (q.value ? "No search results found" : "Your browsing history appears here") + '</div></div>';
+      return;
+    }
+    let html = "", day = null;
+    for (const e of m.entries) {
+      const d = new Date(e.lastVisit).toDateString();
+      if (d !== day) {
+        if (day !== null) html += "</div>";
+        html += '<div class="card day"><h2>' + rb.esc(rb.fmtDay(e.lastVisit)) + "</h2>";
+        day = d;
+      }
+      let host = "";
+      try { host = new URL(e.url).host; } catch (_) {}
+      html += '<div class="row" data-url="' + rb.esc(e.url) + '">' +
+        '<span class="time">' + rb.fmtTime(e.lastVisit) + "</span>" + rb.favicon(e.favicon) +
+        '<div class="main"><div class="title"><a href="' + rb.esc(e.url) + '" title="' + rb.esc(e.url) + '">' +
+        rb.esc(e.title || e.url) + '</a> <span class="sub" style="display:inline">' + rb.esc(host) + "</span></div></div>" +
+        '<span class="sub" title="Visits">' + (e.visitCount > 1 ? e.visitCount + " visits" : "") + "</span>" +
+        '<button class="icon del" title="Remove from history">&#x2715;</button></div>';
+    }
+    html += "</div>";
+    list.innerHTML = html;
+  });
+
+  document.getElementById("list").addEventListener("click", (e) => {
+    const del = e.target.closest(".del");
+    if (del) {
+      const row = del.closest(".row");
+      rb.send({ cmd: "history.delete", urls: [row.dataset.url] });
+      row.remove();
+      setTimeout(query, 50);
+    }
+  });
+  document.getElementById("clear").onclick = () => {
+    if (confirm("Clear all browsing history? This cannot be undone.")) {
+      rb.send({ cmd: "history.clear" });
+      setTimeout(query, 50);
+    }
+  };
+  query();
+</script>
+</body></html>

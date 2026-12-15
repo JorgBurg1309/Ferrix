@@ -8,6 +8,7 @@ use wry::http::{Request, Response, StatusCode, header};
 const COMMON_CSS: &str = include_str!("../ui/pages/common.css");
 const COMMON_JS: &str = include_str!("../ui/pages/common.js");
 const NEWTAB: &str = include_str!("../ui/pages/newtab.html");
+const HISTORY: &str = include_str!("../ui/pages/history.html");
 
 /// Look up an asset by (page host, path). Returns (mime, body).
 pub fn asset(page: &str, path: &str) -> Option<(&'static str, &'static str)> {
@@ -21,6 +22,7 @@ pub fn asset(page: &str, path: &str) -> Option<(&'static str, &'static str)> {
     }
     let html = match page {
         "newtab" => NEWTAB,
+        "history" => HISTORY,
         _ => return None,
     };
     Some(("text/html", html))

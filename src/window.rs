@@ -51,6 +51,8 @@ pub struct Tab {
     pub zoom: f64,
     pub can_back: bool,
     pub can_forward: bool,
+    /// Last URL recorded in history for this tab (avoids double-counting reloads).
+    pub recorded_url: String,
 }
 
 impl Tab {

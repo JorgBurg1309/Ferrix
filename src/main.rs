@@ -5,6 +5,7 @@
 
 mod app;
 mod automation;
+mod history;
 mod internal_pages;
 mod ipc;
 mod profile;
@@ -15,6 +16,7 @@ mod url_util;
 mod window;
 
 use app::{App, UserEvent};
+use std::time::{Duration, Instant};
 use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 
@@ -33,8 +35,11 @@ fn main() {
         .collect();
     let mut startup = Some(startup);
 
+    // Dirty stores are flushed at most this often (and on exit).
+    const FLUSH_INTERVAL: Duration = Duration::from_secs(2);
+    let mut flush_deadline: Option<Instant> = None;
+
     event_loop.run(move |event, target, control_flow| {
-        *control_flow = ControlFlow::Wait;
         match event {
             Event::NewEvents(StartCause::Init) => {
                 let urls = startup.take().unwrap_or_default();
@@ -50,9 +55,6 @@ fn main() {
             } => match event {
                 WindowEvent::CloseRequested => {
                     app.close_window(window_id);
-                    if app.windows.is_empty() {
-                        *control_flow = ControlFlow::Exit;
-                    }
                 }
                 WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
                     app.on_resized(window_id)
@@ -62,11 +64,28 @@ fn main() {
             },
             Event::UserEvent(ev) => {
                 app.handle_user_event(target, ev);
-                if app.windows.is_empty() {
-                    *control_flow = ControlFlow::Exit;
-                }
             }
+            Event::LoopDestroyed => app.flush(),
             _ => {}
+        }
+        if app.windows.is_empty() {
+            app.flush();
+            *control_flow = ControlFlow::Exit;
+            return;
+        }
+        // Debounced persistence.
+        if app.is_dirty() {
+            let deadline = *flush_deadline.get_or_insert_with(|| Instant::now() + FLUSH_INTERVAL);
+            if Instant::now() >= deadline {
+                app.flush();
+                flush_deadline = None;
+                *control_flow = ControlFlow::Wait;
+            } else {
+                *control_flow = ControlFlow::WaitUntil(deadline);
+            }
+        } else {
+            flush_deadline = None;
+            *control_flow = ControlFlow::Wait;
         }
     });
 }

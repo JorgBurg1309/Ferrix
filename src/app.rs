@@ -358,6 +358,7 @@ impl App {
             zoom: 1.0,
             can_back: false,
             can_forward: false,
+            recorded_url: String::new(),
         };
         let idx = w.tabs.insert(index.unwrap_or(usize::MAX), tab);
         if activate || w.tabs.len() == 1 {
@@ -410,6 +411,78 @@ impl App {
             self.activate_index(wid, a);
         } else {
             self.after_change(wid);
+        }
+    }
+
+    /// Record the tab's current page in history (normal windows only).
+    /// `visit` = a page finished loading; otherwise only title/favicon are updated.
+    fn update_history(&mut self, wid: WindowId, tab: TabId, visit: bool) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        if w.private {
+            return;
+        }
+        let Some(t) = w.tab_mut(tab) else {
+            return;
+        };
+        let (url, title, favicon) = (t.url.clone(), t.title.clone(), t.favicon.clone());
+        let new_visit = visit && t.recorded_url != url;
+        if new_visit {
+            t.recorded_url = url.clone();
+        }
+        let h = &mut self.profile.history;
+        let mut changed = false;
+        if new_visit {
+            changed |= h.record_visit(&url, &title, crate::storage::now_ms());
+        } else {
+            changed |= h.set_title(&url, &title);
+        }
+        changed |= h.set_favicon(&url, favicon.as_deref());
+        if changed {
+            self.profile.history_dirty = true;
+        }
+    }
+
+    /// Save changed stores to disk.
+    pub fn flush(&mut self) {
+        self.profile.flush();
+    }
+
+    pub fn is_dirty(&self) -> bool {
+        self.profile.is_dirty()
+    }
+
+    fn history_json(&self, private: bool, query: &str) -> serde_json::Value {
+        const LIMIT: usize = 1000;
+        let h = &self.profile(private).history;
+        let results = h.search(query, LIMIT + 1);
+        let truncated = results.len() > LIMIT;
+        let entries: Vec<_> = results
+            .into_iter()
+            .take(LIMIT)
+            .map(|e| {
+                json!({
+                    "url": e.url, "title": e.title, "favicon": e.favicon,
+                    "visitCount": e.visit_count, "lastVisit": e.last_visit,
+                })
+            })
+            .collect();
+        json!({"type": "history", "query": query, "entries": entries, "truncated": truncated})
+    }
+
+    /// Open an internal page in a new tab, or switch to it if already open.
+    fn open_internal(&mut self, wid: WindowId, page: &str) {
+        let real = url_util::internal_to_real(&format!("rb://{page}"));
+        let existing = self.windows.get(&wid).and_then(|w| {
+            w.tabs
+                .position(|t| url_util::internal_page_name(&t.url).as_deref() == Some(page))
+        });
+        match existing {
+            Some(idx) => self.activate_index(wid, idx),
+            None => {
+                self.create_tab(wid, &real, None, true);
+            }
         }
     }
 
@@ -557,6 +630,7 @@ impl App {
                     if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) {
                         t.title = title;
                     }
+                    self.update_history(wid, tab, false);
                     self.after_change(wid);
                 }
             }
@@ -670,6 +744,9 @@ impl App {
         if !started && t.favicon.is_none() {
             t.favicon = url_util::default_favicon(&url);
         }
+        if !started {
+            self.update_history(wid, tab, true);
+        }
         self.after_change(wid);
     }
 
@@ -762,18 +839,40 @@ impl App {
                         t.favicon = favicon.or_else(|| url_util::default_favicon(&url));
                         t.refresh_nav_state();
                     }
+                    self.update_history(wid, tab, true);
                     self.after_change(wid);
                 }
             }
             Msg::Shortcut { name } => self.shortcut(target, wid, &name),
             Msg::NewtabData => {
                 if let Some(tab) = from_tab {
-                    let engine = self.profile(self.is_private(wid)).settings.search_engine;
-                    self.send_to_tab(
-                        tab,
-                        json!({"type": "newtab", "engineName": engine.name(), "tiles": []}),
-                    );
+                    let p = self.profile(self.is_private(wid));
+                    let tiles: Vec<_> = p
+                        .history
+                        .top_sites(10)
+                        .iter()
+                        .map(|e| json!({"url": e.url, "title": e.title, "favicon": e.favicon}))
+                        .collect();
+                    let msg = json!({"type": "newtab", "engineName": p.settings.search_engine.name(), "tiles": tiles});
+                    self.send_to_tab(tab, msg);
                 }
+            }
+            Msg::HistoryQuery { query } => {
+                if let Some(tab) = from_tab {
+                    let msg = self.history_json(self.is_private(wid), &query);
+                    self.send_to_tab(tab, msg);
+                }
+            }
+            Msg::HistoryDelete { urls } => {
+                let p = self.profile_mut(self.is_private(wid));
+                if p.history.remove(&urls) > 0 {
+                    p.history_dirty = true;
+                }
+            }
+            Msg::HistoryClear => {
+                let p = self.profile_mut(self.is_private(wid));
+                p.history.clear();
+                p.history_dirty = true;
             }
             other => eprintln!("[app] unhandled message: {other:?}"),
         }
@@ -862,6 +961,7 @@ impl App {
             "newPrivateWindow" => {
                 self.open_window(target, true, vec![]);
             }
+            "history" => self.open_internal(wid, "history"),
             "devtools" => {
                 if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
                     if t.webview.is_devtools_open() {
