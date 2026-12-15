@@ -60,6 +60,8 @@ pub struct Settings {
     pub popups_allowed: Vec<String>,
     /// Delete cookies and site data when the last (normal) window closes.
     pub clear_on_exit: bool,
+    /// Ask sites not to track or sell data ("Do Not Track" and Global Privacy Control).
+    pub privacy_signals: bool,
 }
 
 impl Default for Settings {
@@ -78,6 +80,7 @@ impl Default for Settings {
             block_ads: true,
             adblock_allowed: Vec::new(),
             popups_allowed: Vec::new(),
+            privacy_signals: false,
             clear_on_exit: false,
         }
     }

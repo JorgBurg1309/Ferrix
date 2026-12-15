@@ -101,6 +101,10 @@
       <input type="checkbox" class="toggle" id="httpsonly">
     </div>
     <div class="set">
+      <div class="label">Ask sites not to track me<div class="muted">Sends the "Do Not Track" and Global Privacy Control signals with every request. Sites decide whether to honor them.</div></div>
+      <input type="checkbox" class="toggle" id="dnt">
+    </div>
+    <div class="set">
       <div class="label">Block ads and trackers<div class="muted">Uses the EasyList and EasyPrivacy filter lists. You can turn it off for a site from the icon in the address bar.</div></div>
       <input type="checkbox" class="toggle" id="blockads">
     </div>
@@ -164,6 +168,7 @@
     const allowed = m.adblockAllowed || [];
     $("allowed-empty").hidden = allowed.length > 0;
     $("clearexit").checked = !!m.clearOnExit;
+    $("dnt").checked = !!m.privacySignals;
     const perms = m.permissions || [];
     $("perm-empty").hidden = perms.length > 0;
     $("perm-list").innerHTML = perms.map((s) => '<div class="perm-site" data-origin="' + rb.esc(s.origin) + '"><div class="head"><b>' +
@@ -211,6 +216,7 @@
   });
   $("sd-all").onclick = () => rb.send({ cmd: "settings.clearData", history: false, downloads: false, cookies: true });
   $("clearexit").onchange = () => set("clearOnExit", $("clearexit").checked);
+  $("dnt").onchange = () => set("privacySignals", $("dnt").checked);
 
   $("engine").onchange = () => set("searchEngine", $("engine").value);
   $("theme").onchange = () => set("theme", $("theme").value);

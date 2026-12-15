@@ -18,6 +18,7 @@ mod omnibox;
 mod page_menu;
 mod permissions;
 mod popups;
+mod privacy_signals;
 mod profile;
 mod session;
 mod settings;

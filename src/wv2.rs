@@ -400,6 +400,15 @@ pub fn attach_blocker(
                 let mut uri = PWSTR::null();
                 request.Uri(&mut uri)?;
                 let uri = take_pwstr(uri);
+                if blocker.privacy_signals(private) && crate::privacy_signals::applies_to(&uri) {
+                    let headers = request.Headers()?;
+                    for (name, value) in crate::privacy_signals::HEADERS {
+                        headers.SetHeader(
+                            &windows::core::HSTRING::from(name),
+                            &windows::core::HSTRING::from(value),
+                        )?;
+                    }
+                }
                 if blocker.should_block(private, tab, &uri, crate::blocker::request_type(ctx.0)) {
                     let response = env.CreateWebResourceResponse(
                         None,
@@ -415,6 +424,17 @@ pub fn attach_blocker(
         )?;
     }
     Ok(())
+}
+
+/// Add a script that runs before the scripts of every later document in the tab.
+pub fn add_document_script(webview: &WebView, js: &str) {
+    use webview2_com::AddScriptToExecuteOnDocumentCreatedCompletedHandler;
+    unsafe {
+        let _ = webview.webview().AddScriptToExecuteOnDocumentCreated(
+            &windows::core::HSTRING::from(js),
+            &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(()))),
+        );
+    }
 }
 
 thread_local! {

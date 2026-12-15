@@ -346,6 +346,8 @@ impl App {
             profile.settings.block_ads,
             &profile.settings.adblock_allowed,
         );
+        blocker.set_privacy_signals(false, profile.settings.privacy_signals);
+        blocker.set_privacy_signals(true, profile.settings.privacy_signals);
         blocker.load_bundled();
         let clear_marker = data_dir.join("clear-site-data.pending");
         App {
@@ -1059,6 +1061,9 @@ impl App {
             .with_visible(visible)
             .with_focused(visible)
             .with_initialization_script(page_init_script(&self.token))
+            .with_initialization_script(crate::privacy_signals::init_script(
+                self.blocker.privacy_signals(private),
+            ))
             .with_custom_protocol(url_util::INTERNAL_SCHEME.into(), |_id, req| {
                 internal_pages::handle(req)
             })
@@ -2283,6 +2288,7 @@ impl App {
             "adblockAllowed": s.adblock_allowed,
             "popupsAllowed": s.popups_allowed,
             "clearOnExit": s.clear_on_exit,
+            "privacySignals": s.privacy_signals,
             "permissions": self.profile(private).permissions.json(),
             "verticalTabs": s.vertical_tabs,
             "downloadDir": self.download_dir.borrow().display().to_string(),
@@ -2326,6 +2332,23 @@ impl App {
                 }
             }
             "clearOnExit" => self.profile_mut(private).settings.clear_on_exit = as_bool,
+            "privacySignals" => {
+                self.profile_mut(private).settings.privacy_signals = as_bool;
+                let both = !private && self.private_profile.is_none();
+                self.blocker.set_privacy_signals(private, as_bool);
+                if both {
+                    self.blocker.set_privacy_signals(true, as_bool);
+                }
+                // Open tabs see the new navigator values from their next page on.
+                let js = crate::privacy_signals::init_script(as_bool);
+                for w in self.windows.values() {
+                    if w.private == private || (both && w.private) {
+                        for t in w.tabs.iter() {
+                            crate::wv2::add_document_script(&t.webview, &js);
+                        }
+                    }
+                }
+            }
             "permission" => {
                 // {origin, kind, decision: "allow" | "block" | "ask"}
                 use crate::permissions::{Decision, Kind};

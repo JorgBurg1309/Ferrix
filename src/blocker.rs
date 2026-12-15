@@ -49,6 +49,9 @@ pub struct Blocker {
     pages: Mutex<HashMap<TabId, String>>,
     /// Requests blocked on each tab's current page.
     blocked: Mutex<HashMap<TabId, u32>>,
+    /// Send "Do Not Track" / Global Privacy Control signals (`[normal, private]`); the
+    /// request hook that runs the blocker also adds their headers.
+    privacy_signals: [AtomicBool; 2],
 }
 
 pub type SharedBlocker = Arc<Blocker>;
@@ -96,6 +99,14 @@ impl Blocker {
 
     pub fn set_enabled(&self, private: bool, on: bool) {
         self.enabled[usize::from(private)].store(on, Ordering::Relaxed);
+    }
+
+    pub fn set_privacy_signals(&self, private: bool, on: bool) {
+        self.privacy_signals[usize::from(private)].store(on, Ordering::Relaxed);
+    }
+
+    pub fn privacy_signals(&self, private: bool) -> bool {
+        self.privacy_signals[usize::from(private)].load(Ordering::Relaxed)
     }
 
     pub fn enabled(&self, private: bool) -> bool {
