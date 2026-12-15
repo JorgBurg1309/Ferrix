@@ -5,7 +5,7 @@
 use serde::{Serialize, de::DeserializeOwned};
 use std::fs;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[derive(Debug, Clone)]
 pub struct Storage {
@@ -25,11 +25,13 @@ impl Storage {
         Storage { dir: None }
     }
 
+    #[cfg(test)]
     pub fn is_memory(&self) -> bool {
         self.dir.is_none()
     }
 
-    pub fn dir(&self) -> Option<&Path> {
+    #[cfg(test)]
+    pub fn dir(&self) -> Option<&std::path::Path> {
         self.dir.as_deref()
     }
 
@@ -67,6 +69,7 @@ impl Storage {
         fs::rename(&tmp, &path)
     }
 
+    #[cfg(test)]
     /// Remove a stored file (no-op if missing or memory-only).
     pub fn remove(&self, name: &str) -> io::Result<()> {
         let Some(dir) = &self.dir else {

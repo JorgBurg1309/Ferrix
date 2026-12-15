@@ -1,7 +1,5 @@
 // Hide the console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// TODO(M9): remove once every store API is wired up; tracked in PROGRESS.md.
-#![allow(dead_code)]
 
 mod app;
 mod automation;

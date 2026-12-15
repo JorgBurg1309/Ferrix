@@ -41,10 +41,7 @@ impl<T> TabStrip<T> {
         self.items.iter()
     }
 
-    pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, T> {
-        self.items.iter_mut()
-    }
-
+    #[cfg(test)]
     pub fn get(&self, i: usize) -> Option<&T> {
         self.items.get(i)
     }
@@ -69,6 +66,7 @@ impl<T> TabStrip<T> {
         index
     }
 
+    #[cfg(test)]
     pub fn push(&mut self, item: T) -> usize {
         let n = self.items.len();
         self.insert(n, item)

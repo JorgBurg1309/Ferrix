@@ -250,22 +250,6 @@ pub fn sanitize_filename(name: &str) -> String {
     }
 }
 
-/// Human-readable byte size.
-pub fn format_bytes(n: u64) -> String {
-    const UNITS: [&str; 5] = ["B", "KB", "MB", "GB", "TB"];
-    let mut v = n as f64;
-    let mut u = 0;
-    while v >= 1024.0 && u < UNITS.len() - 1 {
-        v /= 1024.0;
-        u += 1;
-    }
-    if u == 0 {
-        format!("{n} B")
-    } else {
-        format!("{v:.1} {}", UNITS[u])
-    }
-}
-
 /// Absolute directory path with Windows separators (WebView2 rejects mixed `/` and `\\`).
 pub fn normalize_dir(dir: &Path) -> PathBuf {
     let abs = if dir.is_absolute() {
@@ -418,13 +402,5 @@ mod tests {
             normalize_dir(Path::new("C:/Users/x/dl")),
             PathBuf::from("C:\\Users\\x\\dl")
         );
-    }
-
-    #[test]
-    fn bytes() {
-        assert_eq!(format_bytes(0), "0 B");
-        assert_eq!(format_bytes(1023), "1023 B");
-        assert_eq!(format_bytes(1536), "1.5 KB");
-        assert_eq!(format_bytes(5 * 1024 * 1024), "5.0 MB");
     }
 }

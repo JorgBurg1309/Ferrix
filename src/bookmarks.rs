@@ -50,10 +50,12 @@ impl Bookmarks {
         &self.items
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -62,6 +64,7 @@ impl Bookmarks {
         self.items.iter().find(|b| b.url == url)
     }
 
+    #[cfg(test)]
     pub fn get(&self, id: u64) -> Option<&Bookmark> {
         self.items.iter().find(|b| b.id == id)
     }

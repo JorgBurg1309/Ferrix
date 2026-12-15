@@ -53,10 +53,6 @@ impl Profile {
         }
     }
 
-    pub fn is_private(&self) -> bool {
-        self.storage.is_memory()
-    }
-
     pub fn is_dirty(&self) -> bool {
         self.history_dirty || self.downloads_dirty
     }

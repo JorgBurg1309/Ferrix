@@ -56,6 +56,7 @@ impl Session {
         url_util::is_recordable(url) || url_util::is_internal(url)
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.windows.iter().all(|w| w.tabs.is_empty())
     }
