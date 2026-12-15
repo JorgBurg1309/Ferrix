@@ -23,6 +23,7 @@
   .zoom .label { flex: 1; }
   .zoom .seg { display: flex; align-items: center; background: var(--surface-2); border-radius: var(--r-pill); padding: 2px; }
   .zoom .ibtn { width: 30px; height: 28px; border-radius: var(--r-pill); }
+  #theme-seg .ibtn.on { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
   .zoom .pct { width: 46px; text-align: center; font-size: 12px; font-weight: 600; }
   .brand { display: flex; align-items: center; gap: 8px; padding: 6px 10px 8px; color: var(--text-muted); font-size: 12px; }
   .brand svg { width: 16px; height: 16px; }
@@ -38,6 +39,13 @@
 <div class="item" role="menuitemcheckbox" tabindex="-1" data-a="toggleBookmarksBar" id="bm-item"><i data-icon="star"></i><span class="label">Bookmarks bar</span><label class="switch"><input type="checkbox" id="bm-check" tabindex="-1"><span></span></label></div>
 <div class="item" role="menuitemcheckbox" tabindex="-1" data-a="toggleVerticalTabs" id="vt-item"><i data-icon="sidebar"></i><span class="label">Tabs on the side</span><label class="switch"><input type="checkbox" id="vt-check" tabindex="-1"><span></span></label></div>
 <div class="sep"></div>
+<div class="zoom" role="radiogroup" aria-label="Theme"><i data-icon="moon"></i><span class="label">Theme</span>
+  <div class="seg" id="theme-seg">
+    <button class="ibtn" data-a="themeSystem" data-keep="1" data-theme="system" role="radio" aria-label="Follow Windows" title="Follow Windows"><i data-icon="window" data-size="16"></i></button>
+    <button class="ibtn" data-a="themeLight" data-keep="1" data-theme="light" role="radio" aria-label="Light" title="Light"><i data-icon="sun" data-size="16"></i></button>
+    <button class="ibtn" data-a="themeDark" data-keep="1" data-theme="dark" role="radio" aria-label="Dark" title="Dark"><i data-icon="moon" data-size="16"></i></button>
+  </div>
+</div>
 <div class="zoom"><i data-icon="search"></i><span class="label">Zoom</span>
   <div class="seg">
     <button class="ibtn" data-a="zoomOut" data-keep="1" aria-label="Zoom out" title="Zoom out (Ctrl+-)"><i data-icon="zoomOut" data-size="16"></i></button>
@@ -70,6 +78,10 @@
     document.getElementById("bm-item").setAttribute("aria-checked", !!s.bookmarksBar);
     document.getElementById("vt-check").checked = !!s.verticalTabs;
     document.getElementById("vt-item").setAttribute("aria-checked", !!s.verticalTabs);
+    document.querySelectorAll("#theme-seg .ibtn").forEach((b) => {
+      b.classList.toggle("on", b.dataset.theme === s.theme);
+      b.setAttribute("aria-checked", b.dataset.theme === s.theme);
+    });
   };
   window.menuState(__STATE__);
   document.addEventListener("click", (e) => {

@@ -33,7 +33,7 @@ const CONTENT_JS: &str = include_str!("../ui/content.js");
 const FIND_JS: &str = include_str!("../ui/find.js");
 const MENU_HTML: &str = include_str!("../ui/menu.html");
 const MENU_W: f64 = 300.0;
-const MENU_H: f64 = 586.0;
+const MENU_H: f64 = 630.0;
 
 /// Events posted from webview callbacks to the event loop.
 #[derive(Debug)]
@@ -636,6 +636,7 @@ impl App {
             "zoom": w.active_tab().map(|t| t.zoom).unwrap_or(1.0),
             "bookmarksBar": w.show_bookmarks_bar,
             "verticalTabs": w.vertical_tabs,
+            "theme": self.profile.settings.theme.id(),
         })
     }
 
@@ -759,17 +760,7 @@ impl App {
         let private = w.private;
         let rect = w.content_rect();
         let theme = self.wry_theme();
-        // Web pages without a background of their own get a white canvas, as in every
-        // browser; internal pages start in the theme's color (no white flash).
-        let background = if !url_util::is_internal(url) {
-            (255, 255, 255, 255)
-        } else if w.private {
-            (14, 30, 34, 255)
-        } else if self.is_dark(wid) {
-            (22, 25, 27, 255)
-        } else {
-            (238, 234, 229, 255)
-        };
+        let background = self.page_background(wid, url);
         let p_ipc = self.proxy.clone();
         let p_load = self.proxy.clone();
         let p_title = self.proxy.clone();
@@ -1457,6 +1448,20 @@ impl App {
         }
     }
 
+    /// Canvas color of a page webview: web pages without a background of their own get
+    /// white, as in every browser; internal pages the theme's color (no white flash).
+    fn page_background(&self, wid: WindowId, url: &str) -> (u8, u8, u8, u8) {
+        if !url_util::is_internal(url) {
+            (255, 255, 255, 255)
+        } else if self.is_private(wid) {
+            (14, 30, 34, 255)
+        } else if self.is_dark(wid) {
+            (22, 25, 27, 255)
+        } else {
+            (238, 234, 229, 255)
+        }
+    }
+
     fn wry_theme(&self) -> wry::Theme {
         match self.profile.settings.theme {
             Theme::Dark => wry::Theme::Dark,
@@ -1477,6 +1482,9 @@ impl App {
             let tabs: Vec<TabId> = w.tabs.iter().map(|t| t.id).collect();
             for t in w.tabs.iter() {
                 let _ = t.webview.set_theme(theme);
+                let _ = t
+                    .webview
+                    .set_background_color(self.page_background(wid, &t.url));
             }
             self.push_state(wid);
             for tab in tabs {
@@ -1823,6 +1831,19 @@ impl App {
             return;
         }
         t.error_url = None;
+        if started && !url.is_empty() {
+            let bg = self.page_background(wid, &url);
+            if let Some(t) = self
+                .windows
+                .get(&wid)
+                .and_then(|w| w.tabs.iter().find(|t| t.id == tab))
+            {
+                let _ = t.webview.set_background_color(bg);
+            }
+        }
+        let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) else {
+            return;
+        };
         if !url.is_empty() {
             if t.url != url {
                 t.favicon = None;
@@ -2235,6 +2256,11 @@ impl App {
             "back" => self.handle_msg(target, wid, None, Msg::Back),
             "forward" => self.handle_msg(target, wid, None, Msg::Forward),
             "home" => self.handle_msg(target, wid, None, Msg::Home),
+            "themeSystem" | "themeLight" | "themeDark" => {
+                let id = name.trim_start_matches("theme").to_lowercase();
+                self.set_setting(false, "theme", &json!(id));
+                self.update_menu(wid);
+            }
             "zoomIn" | "zoomOut" | "zoomReset" => {
                 let dir = match name {
                     "zoomIn" => 1,
