@@ -12,6 +12,7 @@ mod history;
 mod internal_pages;
 mod ipc;
 mod nav_errors;
+mod net;
 mod omnibox;
 mod profile;
 mod session;

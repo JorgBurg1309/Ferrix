@@ -491,9 +491,17 @@
     addr.setAttribute("aria-expanded", "false");
   }
   rb.omniRows = (r) => {
-    if (r.text !== addr.value.slice(0, r.text.length) || document.activeElement !== addr || !editing) return;
-    omni.rows = r.rows; omni.sel = 0; omni.open = r.rows.length > 0;
+    if (r.text !== omni.typed || document.activeElement !== addr || !editing) return;
+    const prev = omni.rows[omni.sel];
+    omni.rows = r.rows; omni.open = r.rows.length > 0;
     addr.setAttribute("aria-expanded", String(omni.open));
+    if (r.refresh) {
+      // Same text, the search engine's suggestions added: keep the selection and completion.
+      omni.sel = Math.max(0, prev ? r.rows.findIndex((x) => x.target === prev.target) : 0);
+      if (omni.sel) post({ cmd: "omniSelect", index: omni.sel });
+      return;
+    }
+    omni.sel = 0;
     omni.inline = null;
     // Inline completion: only while the caret is at the end of exactly what was typed.
     if (r.inline && addr.value === r.text && addr.selectionStart === r.text.length) {

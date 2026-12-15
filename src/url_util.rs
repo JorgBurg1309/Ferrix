@@ -78,6 +78,19 @@ impl SearchEngine {
         }
     }
 
+    /// Where the engine's search suggestions for `query` come from (OpenSearch
+    /// suggestions format: `["query", ["suggestion", ...]]`).
+    pub fn suggest_url(self, query: &str) -> String {
+        let q = encode_query(query);
+        match self {
+            SearchEngine::DuckDuckGo => format!("https://duckduckgo.com/ac/?q={q}&type=list"),
+            SearchEngine::Ecosia => format!("https://ac.ecosia.org/autocomplete?q={q}&type=list"),
+            SearchEngine::Bing => format!("https://www.bing.com/osjson.aspx?query={q}"),
+            SearchEngine::Brave => format!("https://search.brave.com/api/suggest?q={q}"),
+            SearchEngine::Startpage => format!("https://www.startpage.com/osuggestions?q={q}"),
+        }
+    }
+
     /// Full search URL for a query.
     pub fn search_url(self, query: &str) -> String {
         format!("{}{}", self.base(), encode_query(query))

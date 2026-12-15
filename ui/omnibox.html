@@ -64,8 +64,9 @@
       const kind = r.kind === "bookmark" ? '<span class="kind" title="Bookmark">' + fxIcon("star", 14) + "</span>" : "";
       return '<div class="row' + (i === 0 ? " sel" : "") + '" role="option" data-i="' + i + '" data-kind="' + esc(r.kind) +
         '" aria-selected="' + (i === 0) + '"><span class="ic">' + icon(r) + "</span>" +
-        (t ? '<span class="t">' + hl(t, words) + '</span><span class="sep">–</span>' : "") +
-        '<span class="u">' + (r.kind === "search" ? esc(r.url) : hl(r.url.replace(/^https?:\/\/(www\.)?/, ""), words)) + "</span>" + kind + "</div>";
+        (t ? '<span class="t">' + hl(t, words) + "</span>" : "") + (t && r.url ? '<span class="sep">–</span>' : "") +
+        (r.url ? '<span class="u">' + (r.kind === "search" ? esc(r.url) : hl(r.url.replace(/^https?:\/\/(www\.)?/, ""), words)) + "</span>" : "") +
+        kind + "</div>";
     }).join("");
     if (!shown) { document.body.classList.remove("in"); void document.body.offsetWidth; document.body.classList.add("in"); }
     shown = true;

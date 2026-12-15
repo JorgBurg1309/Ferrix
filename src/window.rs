@@ -134,6 +134,10 @@ pub struct BrowserWindow {
     pub omni: Option<WebView>,
     /// The rows the dropdown shows (empty when hidden).
     pub omni_rows: Vec<crate::omnibox::Suggestion>,
+    /// The last address bar input: text, dropdown position (x, y, width), complete flag.
+    pub omni_query: Option<(String, f64, f64, f64, bool)>,
+    /// The search engine's latest suggestions: (query, phrases).
+    pub omni_remote: (String, Vec<String>),
 }
 
 impl BrowserWindow {

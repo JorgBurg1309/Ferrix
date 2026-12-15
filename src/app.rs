@@ -90,6 +90,12 @@ pub enum UserEvent {
         playing: bool,
         muted: bool,
     },
+    /// The search engine answered with suggestions for `text`.
+    RemoteSuggestions {
+        window: WindowId,
+        text: String,
+        phrases: Vec<String>,
+    },
     /// Capture a tab's page for its hover card, if it is on screen.
     CaptureThumb {
         tab: TabId,
@@ -154,6 +160,8 @@ pub struct App {
     /// The window whose popup is the tab search (and the one where it closed last).
     tab_search_open: Option<WindowId>,
     tab_search_closed: Option<WindowId>,
+    /// Latest search suggestion request; older ones in flight give up.
+    suggest_gen: std::sync::Arc<std::sync::atomic::AtomicU64>,
     token: String,
     /// Recently closed tabs (window privacy, url) for Ctrl+Shift+T.
     closed_tabs: crate::closed_tabs::ClosedTabs,
@@ -266,6 +274,7 @@ impl App {
             next_tab_id: 1,
             next_group_id: 0,
             tab_search_open: None,
+            suggest_gen: Default::default(),
             tab_search_closed: None,
             token: random_token(),
             closed_tabs: Default::default(),
@@ -483,6 +492,8 @@ impl App {
             hovercard_tab: None,
             omni: None,
             omni_rows: Vec::new(),
+            omni_query: None,
+            omni_remote: (String::new(), Vec::new()),
         };
         bw.layout();
         self.windows.insert(wid, bw);
@@ -1695,6 +1706,7 @@ impl App {
             "themeSetting": s.theme.id(),
             "showBookmarksBar": s.show_bookmarks_bar,
             "restoreSession": s.restore_session,
+            "searchSuggestions": s.search_suggestions,
             "verticalTabs": s.vertical_tabs,
             "downloadDir": self.download_dir.borrow().display().to_string(),
         })
@@ -1716,6 +1728,9 @@ impl App {
                 }
             }
             "restoreSession" => self.profile_mut(private).settings.restore_session = as_bool,
+            "searchSuggestions" => {
+                self.profile_mut(private).settings.search_suggestions = as_bool;
+            }
             "verticalTabs" => {
                 self.set_vertical_tabs(as_bool);
                 return; // saves itself
@@ -1910,6 +1925,11 @@ impl App {
                     self.push_state(wid);
                 }
             }
+            UserEvent::RemoteSuggestions {
+                window,
+                text,
+                phrases,
+            } => self.on_remote_suggestions(window, text, phrases),
             UserEvent::CaptureThumb { tab } => self.capture_if_visible(tab),
             UserEvent::Thumbnail { tab, data } => {
                 if let Some(wid) = self.window_of_tab(tab)
@@ -2444,6 +2464,7 @@ impl App {
         &self,
         private: bool,
         text: &str,
+        remote: &[String],
         complete: bool,
     ) -> crate::omnibox::Suggestions {
         use crate::omnibox::Known;
@@ -2475,11 +2496,12 @@ impl App {
                     favicon: b.favicon.as_deref(),
                 }),
         );
-        crate::omnibox::suggest(text, &known, p.settings.search_engine, complete)
+        crate::omnibox::suggest(text, &known, remote, p.settings.search_engine, complete)
     }
 
     /// The address bar text changed: send the suggestions to the UI (for the keyboard
     /// and the inline completion) and show them in the dropdown under the address bar.
+    #[allow(clippy::too_many_arguments)]
     fn omni_input(
         &mut self,
         wid: WindowId,
@@ -2488,10 +2510,12 @@ impl App {
         y: f64,
         width: f64,
         complete: bool,
+        refresh: bool,
     ) {
         let private = self.is_private(wid);
         let dark = self.is_dark(wid);
-        let sugg = self.omni_suggest(private, text, complete);
+        let remote = self.cached_remote(wid, text);
+        let sugg = self.omni_suggest(private, text, &remote, complete);
         let rows: Vec<_> = sugg
             .rows
             .iter()
@@ -2507,7 +2531,7 @@ impl App {
         };
         w.chrome_js(js_call(
             "rb.omniRows",
-            &json!({ "text": text, "rows": rows, "inline": sugg.inline }),
+            &json!({ "text": text, "rows": rows, "inline": sugg.inline, "refresh": refresh }),
         ));
         if sugg.rows.is_empty() || w.popup.is_some() {
             self.hide_omni(wid);
@@ -2554,6 +2578,93 @@ impl App {
             );
             crate::frame::bring_to_top(o.hwnd());
             let _ = o.set_visible(true);
+        }
+    }
+
+    /// The engine's suggestions to show for `text`: the answer for exactly this text, or
+    /// while that is on its way, the earlier answer's phrases that still fit.
+    fn cached_remote(&self, wid: WindowId, text: &str) -> Vec<String> {
+        let Some(w) = self.windows.get(&wid) else {
+            return Vec::new();
+        };
+        if !self.profile(w.private).settings.search_suggestions
+            || !crate::omnibox::wants_remote(text)
+        {
+            return Vec::new();
+        }
+        let (q, phrases) = &w.omni_remote;
+        let t = text.trim().trim_start_matches('?').trim().to_lowercase();
+        let q = q.to_lowercase();
+        if q == t {
+            return phrases.clone();
+        }
+        if q.is_empty() || !t.starts_with(&q) {
+            return Vec::new();
+        }
+        phrases
+            .iter()
+            .filter(|p| p.to_lowercase().starts_with(&t) && p.to_lowercase() != t)
+            .cloned()
+            .collect()
+    }
+
+    /// Ask the search engine for suggestions (in the background, after a short pause in
+    /// typing; an answer that arrives after newer input is dropped).
+    fn fetch_remote_suggestions(&mut self, wid: WindowId, text: &str) {
+        use std::sync::atomic::Ordering;
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        let settings = &self.profile(w.private).settings;
+        let ticket = self.suggest_gen.fetch_add(1, Ordering::SeqCst) + 1;
+        let query = text.trim().trim_start_matches('?').trim().to_string();
+        if !settings.search_suggestions
+            || !crate::omnibox::wants_remote(text)
+            || w.omni_remote.0 == query
+        {
+            return;
+        }
+        // Tests point this at the local test server.
+        let url = match std::env::var("RB_SUGGEST_URL") {
+            Ok(u) => u.replace("{q}", &url_util::encode_query(&query)),
+            Err(_) => settings.search_engine.suggest_url(&query),
+        };
+        let latest = self.suggest_gen.clone();
+        let proxy = self.proxy.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(120));
+            if latest.load(Ordering::SeqCst) != ticket {
+                return;
+            }
+            let ua = format!(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Ferrix/{}",
+                env!("CARGO_PKG_VERSION")
+            );
+            match crate::net::get(&url, &ua, 3000) {
+                Ok(body) => {
+                    let phrases = crate::omnibox::parse_remote(&body, &query);
+                    let _ = proxy.send_event(UserEvent::RemoteSuggestions {
+                        window: wid,
+                        text: query,
+                        phrases,
+                    });
+                }
+                Err(e) => eprintln!("[suggest] {e}"),
+            }
+        });
+    }
+
+    fn on_remote_suggestions(&mut self, wid: WindowId, text: String, phrases: Vec<String>) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        w.omni_remote = (text, phrases);
+        // Refresh the open dropdown if it still shows (a prefix of) the same input.
+        if w.omni_rows.is_empty() {
+            return;
+        }
+        if let Some((t, x, y, width, complete)) = w.omni_query.clone() {
+            self.omni_input(wid, &t, x, y, width, complete, true);
         }
     }
 
@@ -3118,7 +3229,13 @@ impl App {
                 y,
                 w,
                 complete,
-            } => self.omni_input(wid, &text, x, y, w, complete),
+            } => {
+                if let Some(win) = self.windows.get_mut(&wid) {
+                    win.omni_query = Some((text.clone(), x, y, w, complete));
+                }
+                self.omni_input(wid, &text, x, y, w, complete, false);
+                self.fetch_remote_suggestions(wid, &text);
+            }
             Msg::OmniSelect { index } => {
                 if let Some(o) = self.windows.get(&wid).and_then(|w| w.omni.as_ref()) {
                     let _ = o.evaluate_script(&format!("select({index})"));

@@ -50,6 +50,10 @@
       <div class="label">Search engine used in the address bar</div>
       <select id="engine"></select>
     </div>
+    <div class="set">
+      <div class="label">Show search suggestions<div class="muted">Send what you type in the address bar to the search engine to get suggestions (not web addresses)</div></div>
+      <input type="checkbox" class="toggle" id="suggest">
+    </div>
   </div>
 
   <div class="card" id="appearance">
@@ -100,6 +104,7 @@
     $("theme").value = m.themeSetting;
     $("bmbar").checked = m.showBookmarksBar;
     $("restore").checked = m.restoreSession;
+    $("suggest").checked = m.searchSuggestions;
     $("vtabs").checked = !!m.verticalTabs;
     $("dldir").value = m.downloadDir;
     const isNewtab = m.homepage === "ferrix://newtab";
@@ -115,6 +120,7 @@
   $("bmbar").onchange = () => set("showBookmarksBar", $("bmbar").checked);
   $("vtabs").onchange = () => set("verticalTabs", $("vtabs").checked);
   $("restore").onchange = () => set("restoreSession", $("restore").checked);
+  $("suggest").onchange = () => set("searchSuggestions", $("suggest").checked);
   $("dldir").onchange = () => set("downloadDir", $("dldir").value);
   $("home-newtab").onchange = () => set("homepage", "ferrix://newtab");
   $("home-custom").onchange = () => { if ($("home-url").value.trim()) set("homepage", $("home-url").value); else $("home-url").focus(); };
