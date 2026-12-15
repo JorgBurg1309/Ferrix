@@ -1,4 +1,4 @@
-//! Serves the built-in `rustsurf://` pages (embedded in the binary) through a wry
+//! Serves the built-in `ferrix://` pages (embedded in the binary) through a wry
 //! custom protocol. Pages fetch their data over IPC, so this handler is a
 //! pure static-asset server and needs no access to browser state.
 
@@ -36,11 +36,11 @@ pub fn asset(page: &str, path: &str) -> Option<(&'static str, &'static str)> {
     Some(("text/html", html))
 }
 
-/// Custom protocol handler for `rb` (`http://rustsurf.<page>/<path>` on Windows).
+/// Custom protocol handler for `rb` (`http://ferrix.<page>/<path>` on Windows).
 pub fn handle(request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     let uri = request.uri();
     let host = uri.host().unwrap_or_default();
-    let page = host.strip_prefix("rustsurf.").unwrap_or(host);
+    let page = host.strip_prefix("ferrix.").unwrap_or(host);
     match asset(page, uri.path()) {
         Some((mime, body)) => Response::builder()
             .status(StatusCode::OK)
@@ -79,14 +79,14 @@ mod tests {
     #[test]
     fn handler_sets_security_headers() {
         let req = Request::builder()
-            .uri("http://rustsurf.newtab/")
+            .uri("http://ferrix.newtab/")
             .body(Vec::new())
             .unwrap();
         let resp = handle(req);
         assert_eq!(resp.status(), StatusCode::OK);
         assert_eq!(resp.headers()["X-Frame-Options"], "DENY");
         let req = Request::builder()
-            .uri("http://rustsurf.newtab/x")
+            .uri("http://ferrix.newtab/x")
             .body(Vec::new())
             .unwrap();
         assert_eq!(handle(req).status(), StatusCode::NOT_FOUND);

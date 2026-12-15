@@ -1,5 +1,5 @@
 //! Address-bar input handling: deciding whether input is a URL or a search,
-//! search engines, and mapping between the user-facing `rustsurf://` internal URLs
+//! search engines, and mapping between the user-facing `ferrix://` internal URLs
 //! and the real URLs WebView2 uses for custom protocols.
 
 use serde::{Deserialize, Serialize};
@@ -7,9 +7,9 @@ use std::net::{Ipv4Addr, Ipv6Addr};
 use url::Url;
 
 /// Scheme name registered as a wry custom protocol for internal pages.
-pub const INTERNAL_SCHEME: &str = "rustsurf";
+pub const INTERNAL_SCHEME: &str = "ferrix";
 
-/// Internal pages that exist. `rustsurf://<name>`.
+/// Internal pages that exist. `ferrix://<name>`.
 pub const INTERNAL_PAGES: &[&str] = &[
     "newtab",
     "history",
@@ -20,7 +20,7 @@ pub const INTERNAL_PAGES: &[&str] = &[
 ];
 
 /// Default homepage / new tab page.
-pub const NEW_TAB_URL: &str = "rustsurf://newtab";
+pub const NEW_TAB_URL: &str = "ferrix://newtab";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "lowercase")]
@@ -147,12 +147,12 @@ pub fn resolve_input(input: &str, engine: SearchEngine) -> Option<String> {
     Some(engine.search_url(input))
 }
 
-/// `rustsurf://history` (or `rustsurf:history`, or a bare known page like `rustsurf://settings/`) → real URL.
+/// `ferrix://history` (or `ferrix:history`, or a bare known page like `ferrix://settings/`) → real URL.
 fn internal_input(input: &str) -> Option<String> {
     let lower = input.to_ascii_lowercase();
     let rest = lower
-        .strip_prefix("rustsurf://")
-        .or_else(|| lower.strip_prefix("rustsurf:"))?;
+        .strip_prefix("ferrix://")
+        .or_else(|| lower.strip_prefix("ferrix:"))?;
     let (page, tail) = match rest.find(['/', '?', '#']) {
         Some(i) => (&rest[..i], &input[input.len() - (rest.len() - i)..]),
         None => (rest, ""),
@@ -160,7 +160,7 @@ fn internal_input(input: &str) -> Option<String> {
     if page.is_empty() {
         return Some(internal_to_real(NEW_TAB_URL));
     }
-    Some(internal_to_real(&format!("rustsurf://{page}{tail}")))
+    Some(internal_to_real(&format!("ferrix://{page}{tail}")))
 }
 
 fn explicit_scheme(input: &str) -> Option<String> {
@@ -241,9 +241,9 @@ fn looks_like_host(input: &str) -> bool {
 }
 
 /// Map a user-facing internal URL to the real URL served by the custom protocol.
-/// On Windows wry serves custom protocol `rb` at `http://rustsurf.<host>/`.
+/// On Windows wry serves custom protocol `rb` at `http://ferrix.<host>/`.
 pub fn internal_to_real(url: &str) -> String {
-    let Some(rest) = url.strip_prefix("rustsurf://") else {
+    let Some(rest) = url.strip_prefix("ferrix://") else {
         return url.to_string();
     };
     let (page, tail) = match rest.find(['/', '?', '#']) {
@@ -266,17 +266,17 @@ pub fn real_to_display(url: &str) -> String {
             .unwrap_or("");
         let after = after.strip_prefix('/').unwrap_or(after);
         return if after.is_empty() {
-            format!("rustsurf://{page}")
+            format!("ferrix://{page}")
         } else if after.starts_with('?') || after.starts_with('#') {
-            format!("rustsurf://{page}{after}")
+            format!("ferrix://{page}{after}")
         } else {
-            format!("rustsurf://{page}/{after}")
+            format!("ferrix://{page}/{after}")
         };
     }
     url.to_string()
 }
 
-/// If `url` is a real internal-page URL (`http://rustsurf.history/...`), return the page name.
+/// If `url` is a real internal-page URL (`http://ferrix.history/...`), return the page name.
 pub fn internal_page_name(url: &str) -> Option<String> {
     let u = Url::parse(url).ok()?;
     if u.scheme() != "http" && u.scheme() != "https" {
@@ -417,45 +417,39 @@ mod tests {
 
     #[test]
     fn internal_urls_round_trip() {
-        assert_eq!(r("rustsurf://history"), "http://rustsurf.history/");
-        assert_eq!(r("rustsurf://settings/"), "http://rustsurf.settings/");
-        assert_eq!(r("RUSTSURF://Downloads"), "http://rustsurf.downloads/");
-        assert_eq!(r("rustsurf:bookmarks"), "http://rustsurf.bookmarks/");
+        assert_eq!(r("ferrix://history"), "http://ferrix.history/");
+        assert_eq!(r("ferrix://settings/"), "http://ferrix.settings/");
+        assert_eq!(r("FERRIX://Downloads"), "http://ferrix.downloads/");
+        assert_eq!(r("ferrix:bookmarks"), "http://ferrix.bookmarks/");
         assert_eq!(
-            r("rustsurf://history?q=Rust"),
-            "http://rustsurf.history/?q=Rust"
+            r("ferrix://history?q=Rust"),
+            "http://ferrix.history/?q=Rust"
         );
-        assert_eq!(r("rustsurf://"), "http://rustsurf.newtab/");
+        assert_eq!(r("ferrix://"), "http://ferrix.newtab/");
         assert_eq!(
-            real_to_display("http://rustsurf.history/"),
-            "rustsurf://history"
-        );
-        assert_eq!(
-            real_to_display("http://rustsurf.history/?q=x"),
-            "rustsurf://history?q=x"
+            real_to_display("http://ferrix.history/"),
+            "ferrix://history"
         );
         assert_eq!(
-            real_to_display("http://rustsurf.history"),
-            "rustsurf://history"
+            real_to_display("http://ferrix.history/?q=x"),
+            "ferrix://history?q=x"
         );
+        assert_eq!(real_to_display("http://ferrix.history"), "ferrix://history");
         assert_eq!(
             real_to_display("https://example.com/"),
             "https://example.com/"
         );
-        assert_eq!(
-            internal_to_real("rustsurf://newtab"),
-            "http://rustsurf.newtab/"
-        );
+        assert_eq!(internal_to_real("ferrix://newtab"), "http://ferrix.newtab/");
         assert_eq!(internal_to_real("https://x.y/"), "https://x.y/");
     }
 
     #[test]
     fn internal_detection() {
-        assert!(is_internal("http://rustsurf.history/"));
-        assert!(!is_internal("http://rustsurf.evil.com/"));
+        assert!(is_internal("http://ferrix.history/"));
+        assert!(!is_internal("http://ferrix.evil.com/"));
         assert!(!is_internal("https://example.com/"));
         assert_eq!(
-            internal_page_name("http://rustsurf.settings/x").as_deref(),
+            internal_page_name("http://ferrix.settings/x").as_deref(),
             Some("settings")
         );
     }
@@ -465,7 +459,7 @@ mod tests {
         assert!(is_recordable("https://example.com/"));
         assert!(is_recordable("file:///C:/x.html"));
         assert!(!is_recordable("about:blank"));
-        assert!(!is_recordable("http://rustsurf.history/"));
+        assert!(!is_recordable("http://ferrix.history/"));
         assert!(!is_recordable("data:text/html,hi"));
     }
 
@@ -480,6 +474,6 @@ mod tests {
             Some("http://localhost:8080/favicon.ico")
         );
         assert_eq!(default_favicon("about:blank"), None);
-        assert_eq!(default_favicon("http://rustsurf.history/"), None);
+        assert_eq!(default_favicon("http://ferrix.history/"), None);
     }
 }

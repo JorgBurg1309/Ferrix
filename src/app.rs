@@ -115,7 +115,7 @@ fn new_private_data_dir() -> PathBuf {
     use std::sync::atomic::{AtomicU32, Ordering};
     static N: AtomicU32 = AtomicU32::new(0);
     std::env::temp_dir().join(format!(
-        "RustSurf-private-{}-{}",
+        "Ferrix-private-{}-{}",
         std::process::id(),
         N.fetch_add(1, Ordering::Relaxed)
     ))
@@ -137,13 +137,13 @@ pub fn cleanup_stale_private_dirs() {
     let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
         return;
     };
-    let own = format!("RustSurf-private-{}-", std::process::id());
+    let own = format!("Ferrix-private-{}-", std::process::id());
     for e in entries.flatten() {
         let p = e.path();
         let stale = p
             .file_name()
             .and_then(|n| n.to_str())
-            .is_some_and(|n| n.starts_with("RustSurf-private-") && !n.starts_with(&own));
+            .is_some_and(|n| n.starts_with("Ferrix-private-") && !n.starts_with(&own));
         if stale {
             // Fails harmlessly if another running instance still uses it.
             let _ = std::fs::remove_dir_all(&p);
@@ -321,9 +321,9 @@ impl App {
         }
         let mut builder = WindowBuilder::new()
             .with_title(if private {
-                "RustSurf (Private)"
+                "Ferrix (Private)"
             } else {
-                "RustSurf"
+                "Ferrix"
             })
             .with_inner_size(LogicalSize::new(1280.0, 820.0))
             .with_min_inner_size(LogicalSize::new(480.0, 300.0))
@@ -929,7 +929,7 @@ impl App {
             .collect()
     }
 
-    /// Update rustsurf://downloads pages (one item, or the whole list).
+    /// Update ferrix://downloads pages (one item, or the whole list).
     fn refresh_downloads(&mut self, private: bool, item: Option<u64>) {
         let msg = match item.and_then(|id| self.profile(private).downloads.get(id)) {
             Some(d) => json!({"type": "downloadUpdate", "item": Self::download_json(d)}),
@@ -1118,7 +1118,7 @@ impl App {
 
     /// Open an internal page in a new tab, or switch to it if already open.
     fn open_internal(&mut self, wid: WindowId, page: &str) {
-        let real = url_util::internal_to_real(&format!("rustsurf://{page}"));
+        let real = url_util::internal_to_real(&format!("ferrix://{page}"));
         let existing = self.windows.get(&wid).and_then(|w| {
             w.tabs
                 .position(|t| url_util::internal_page_name(&t.url).as_deref() == Some(page))
@@ -1950,7 +1950,7 @@ impl App {
             "settings" => self.open_internal(wid, "settings"),
             "shortcuts" => self.open_internal(wid, "shortcuts"),
             "clearData" => {
-                let url = url_util::internal_to_real("rustsurf://settings#clear");
+                let url = url_util::internal_to_real("ferrix://settings#clear");
                 self.create_tab(wid, &url, None, true);
             }
             "bookmark" => self.toggle_bookmark(wid),

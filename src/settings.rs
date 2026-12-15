@@ -75,7 +75,7 @@ impl Settings {
         let input = input.trim();
         self.homepage = if input.is_empty() {
             NEW_TAB_URL.to_string()
-        } else if input.starts_with("rustsurf:") {
+        } else if input.starts_with("ferrix:") {
             crate::url_util::real_to_display(
                 &crate::url_util::resolve_input(input, self.search_engine)
                     .unwrap_or_else(|| NEW_TAB_URL.into()),
@@ -95,7 +95,7 @@ mod tests {
     #[test]
     fn defaults() {
         let s = Settings::default();
-        assert_eq!(s.homepage, "rustsurf://newtab");
+        assert_eq!(s.homepage, "ferrix://newtab");
         assert_eq!(s.search_engine, SearchEngine::DuckDuckGo);
         assert!(s.show_bookmarks_bar);
     }
@@ -137,16 +137,16 @@ mod tests {
         std::fs::write(t.0.join(SETTINGS_FILE), br#"{"search_engine":"bing"}"#).unwrap();
         let s = Settings::load(&Storage::on_disk(&t.0));
         assert_eq!(s.search_engine, SearchEngine::Bing);
-        assert_eq!(s.homepage, "rustsurf://newtab");
+        assert_eq!(s.homepage, "ferrix://newtab");
     }
 
     #[test]
     fn homepage_normalization() {
         let mut s = Settings::default();
         s.set_homepage("  ");
-        assert_eq!(s.homepage, "rustsurf://newtab");
-        s.set_homepage("rustsurf://history");
-        assert_eq!(s.homepage, "rustsurf://history");
+        assert_eq!(s.homepage, "ferrix://newtab");
+        s.set_homepage("ferrix://history");
+        assert_eq!(s.homepage, "ferrix://history");
         s.set_homepage("https://rust-lang.org");
         assert_eq!(s.homepage, "https://rust-lang.org/");
         assert_eq!(Theme::from_id("dark"), Some(Theme::Dark));

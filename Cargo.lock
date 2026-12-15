@@ -471,6 +471,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "ferrix"
+version = "0.2.0"
+dependencies = [
+ "dirs",
+ "serde",
+ "serde_json",
+ "tao",
+ "url",
+ "webview2-com",
+ "windows",
+ "wry",
+]
+
+[[package]]
 name = "field-offset"
 version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1603,20 +1617,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92"
 dependencies = [
  "semver",
-]
-
-[[package]]
-name = "rustsurf"
-version = "0.2.0"
-dependencies = [
- "dirs",
- "serde",
- "serde_json",
- "tao",
- "url",
- "webview2-com",
- "windows",
- "wry",
 ]
 
 [[package]]

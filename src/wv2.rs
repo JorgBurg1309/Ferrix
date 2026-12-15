@@ -6,7 +6,7 @@ use webview2_com::take_pwstr;
 use windows::core::{Interface, PWSTR};
 use wry::{WebView, WebViewExtWindows};
 
-pub const APP_NAME: &str = "RustSurf";
+pub const APP_NAME: &str = "Ferrix";
 pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The engine's default user agent of a webview.
@@ -50,11 +50,11 @@ mod tests {
     fn brands_user_agent() {
         let d = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
         let b = branded_user_agent(d);
-        assert!(b.ends_with(&format!("Safari/537.36 RustSurf/{APP_VERSION}")));
+        assert!(b.ends_with(&format!("Safari/537.36 Ferrix/{APP_VERSION}")));
         assert!(!b.contains("Edg"));
         // no vendor token: appended once
         let b2 = branded_user_agent("Mozilla/5.0 X");
-        assert_eq!(b2, format!("Mozilla/5.0 X RustSurf/{APP_VERSION}"));
+        assert_eq!(b2, format!("Mozilla/5.0 X Ferrix/{APP_VERSION}"));
         assert_eq!(branded_user_agent(&b2), b2);
     }
 }
