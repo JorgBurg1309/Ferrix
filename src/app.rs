@@ -46,6 +46,10 @@ const HOVERCARD_W: f64 = 280.0;
 /// Height of the hover card's text part, and of the picture (16:9 of the width).
 const HOVERCARD_TEXT_H: f64 = 62.0;
 const HOVERCARD_THUMB_H: f64 = 158.0;
+const OMNI_HTML: &str = include_str!("../ui/omnibox.html");
+/// Suggestion row height and the dropdown's vertical padding (ui/omnibox.html).
+const OMNI_ROW_H: f64 = 38.0;
+const OMNI_PAD: f64 = 6.0;
 const TAB_SEARCH_HTML: &str = include_str!("../ui/tabsearch.html");
 const TAB_SEARCH_W: f64 = 480.0;
 const TAB_SEARCH_H: f64 = 460.0;
@@ -477,6 +481,8 @@ impl App {
             groups: Vec::new(),
             hovercard: None,
             hovercard_tab: None,
+            omni: None,
+            omni_rows: Vec::new(),
         };
         bw.layout();
         self.windows.insert(wid, bw);
@@ -741,6 +747,7 @@ impl App {
         anchor_right: bool,
     ) {
         self.hide_hovercard(wid);
+        self.hide_omni(wid);
         let Some(w) = self.windows.get(&wid) else {
             return;
         };
@@ -831,6 +838,7 @@ impl App {
     pub fn on_resized(&mut self, wid: WindowId) {
         self.close_menu(wid);
         self.hide_hovercard(wid);
+        self.hide_omni(wid);
         if let Some(w) = self.windows.get(&wid) {
             w.layout();
         }
@@ -980,6 +988,7 @@ impl App {
     fn activate_index(&mut self, wid: WindowId, idx: usize) {
         self.close_menu(wid);
         self.hide_hovercard(wid);
+        self.hide_omni(wid);
         let Some(w) = self.windows.get_mut(&wid) else {
             return;
         };
@@ -1866,7 +1875,8 @@ impl App {
                     m @ (Msg::GroupAction { .. }
                     | Msg::TabSearchQuery { .. }
                     | Msg::TabSearchPick { .. }
-                    | Msg::TabSearchClose { .. }),
+                    | Msg::TabSearchClose { .. }
+                    | Msg::OmniPick { .. }),
                     _,
                 )) => self.handle_msg(target, window, None, m),
                 _ => {}
@@ -2024,6 +2034,7 @@ impl App {
                     "chromeHeight": w.chrome_height(),
                     "menuOpen": w.popup.is_some(),
                     "hovercard": w.hovercard_tab,
+                    "omni": w.omni_rows.iter().map(|r| format!("{}:{}", r.kind.id(), r.target)).collect::<Vec<_>>(),
                     "maximized": w.window.is_maximized(),
                     "verticalTabs": w.vertical_tabs,
                     "outer": [w.window.outer_size().width, w.window.outer_size().height],
@@ -2344,24 +2355,9 @@ impl App {
         let sf = w.window.scale_factor();
         let script = js_call("show", &state);
         if w.hovercard.is_none() {
-            let html = crate::internal_pages::compose(HOVERCARD_HTML);
-            let card = WebViewBuilder::new_with_web_context(Self::context(
-                &mut self.web_context,
-                &mut self.private_context,
-                self.windows[&wid].private,
-            ))
-            .with_html(html)
-            .with_bounds(bounds)
-            .with_visible(false)
-            .with_focused(false)
-            .with_navigation_handler(|url| !(url.starts_with("http") || url.starts_with("file")))
-            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
-            .with_default_context_menus(false)
-            .with_browser_accelerator_keys(false)
-            .with_hotkeys_zoom(false)
-            .with_incognito(self.windows[&wid].private)
-            .with_initialization_script(format!("window.__initial = {state};"))
-            .build_as_child(&self.windows[&wid].window);
+            let html = crate::internal_pages::compose(HOVERCARD_HTML)
+                .replace("__STATE__", &state.to_string());
+            let card = self.build_overlay(wid, html, bounds, false);
             match card {
                 Ok(c) => {
                     if let Some(w) = self.windows.get_mut(&wid) {
@@ -2390,6 +2386,174 @@ impl App {
             );
             crate::frame::bring_to_top(c.hwnd());
             let _ = c.set_visible(true);
+        }
+    }
+
+    /// A child webview drawn over the page (hover card, suggestions) that does not take
+    /// the focus when shown. `ipc`: its messages go to the popup message handler.
+    fn build_overlay(
+        &mut self,
+        wid: WindowId,
+        html: String,
+        bounds: wry::Rect,
+        ipc: bool,
+    ) -> wry::Result<WebView> {
+        let private = self.windows[&wid].private;
+        let mut b = WebViewBuilder::new_with_web_context(Self::context(
+            &mut self.web_context,
+            &mut self.private_context,
+            private,
+        ))
+        .with_html(html)
+        .with_bounds(bounds)
+        .with_visible(false)
+        .with_focused(false)
+        .with_navigation_handler(|url| !(url.starts_with("http") || url.starts_with("file")))
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_default_context_menus(false)
+        .with_browser_accelerator_keys(false)
+        .with_hotkeys_zoom(false)
+        .with_incognito(private);
+        if ipc {
+            let proxy = self.proxy.clone();
+            b = b.with_ipc_handler(move |req| {
+                let _ = proxy.send_event(UserEvent::PopupIpc {
+                    window: wid,
+                    body: req.into_body(),
+                });
+            });
+        }
+        b.build_as_child(&self.windows[&wid].window)
+    }
+
+    fn hide_omni(&mut self, wid: WindowId) {
+        if let Some(w) = self.windows.get_mut(&wid)
+            && !w.omni_rows.is_empty()
+        {
+            w.omni_rows.clear();
+            if let Some(o) = &w.omni {
+                let _ = o.set_visible(false);
+                let _ = o.evaluate_script("hidden()");
+            }
+        }
+    }
+
+    /// Pages the user knows, for address bar suggestions: history (most recent first),
+    /// then bookmarks that are not in the history.
+    fn omni_suggest(
+        &self,
+        private: bool,
+        text: &str,
+        complete: bool,
+    ) -> crate::omnibox::Suggestions {
+        use crate::omnibox::Known;
+        let p = self.profile(private);
+        let mut known: Vec<Known> = p
+            .history
+            .entries()
+            .iter()
+            .map(|e| Known {
+                url: &e.url,
+                title: &e.title,
+                visits: e.visit_count,
+                bookmarked: p.bookmarks.is_bookmarked(&e.url),
+                favicon: e.favicon.as_deref(),
+            })
+            .collect();
+        let in_history: std::collections::HashSet<&str> =
+            p.history.entries().iter().map(|e| e.url.as_str()).collect();
+        known.extend(
+            p.bookmarks
+                .items()
+                .iter()
+                .filter(|b| !in_history.contains(b.url.as_str()))
+                .map(|b| Known {
+                    url: &b.url,
+                    title: &b.title,
+                    visits: 0,
+                    bookmarked: true,
+                    favicon: b.favicon.as_deref(),
+                }),
+        );
+        crate::omnibox::suggest(text, &known, p.settings.search_engine, complete)
+    }
+
+    /// The address bar text changed: send the suggestions to the UI (for the keyboard
+    /// and the inline completion) and show them in the dropdown under the address bar.
+    fn omni_input(
+        &mut self,
+        wid: WindowId,
+        text: &str,
+        x: f64,
+        y: f64,
+        width: f64,
+        complete: bool,
+    ) {
+        let private = self.is_private(wid);
+        let dark = self.is_dark(wid);
+        let sugg = self.omni_suggest(private, text, complete);
+        let rows: Vec<_> = sugg
+            .rows
+            .iter()
+            .map(|r| {
+                json!({
+                    "kind": r.kind.id(), "title": r.title, "url": r.url,
+                    "target": r.target, "favicon": r.favicon,
+                })
+            })
+            .collect();
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        w.chrome_js(js_call(
+            "rb.omniRows",
+            &json!({ "text": text, "rows": rows, "inline": sugg.inline }),
+        ));
+        if sugg.rows.is_empty() || w.popup.is_some() {
+            self.hide_omni(wid);
+            return;
+        }
+        let height = sugg.rows.len() as f64 * OMNI_ROW_H + 2.0 * OMNI_PAD + 2.0;
+        let bounds = wry::Rect {
+            position: wry::dpi::LogicalPosition::new(x, y).into(),
+            size: wry::dpi::LogicalSize::new(width, height).into(),
+        };
+        let state = json!({
+            "rows": rows, "text": text.trim(),
+            "dark": dark, "private": private,
+        });
+        let sf = w.window.scale_factor();
+        if w.omni.is_none() {
+            let html = crate::internal_pages::compose(OMNI_HTML).replace("__STATE__", "null");
+            match self.build_overlay(wid, html, bounds, true) {
+                Ok(o) => {
+                    if let Some(w) = self.windows.get_mut(&wid) {
+                        w.omni = Some(o);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("[omnibox] failed: {e}");
+                    return;
+                }
+            }
+        }
+        self.hide_hovercard(wid);
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        w.omni_rows = sugg.rows;
+        if let Some(o) = &w.omni {
+            use wry::WebViewExtWindows;
+            let _ = o.set_bounds(bounds);
+            let _ = o.evaluate_script(&js_call("show", &state));
+            crate::frame::round_corners(
+                o.hwnd(),
+                (width * sf).round() as i32,
+                (height * sf).round() as i32,
+                (12.0 * sf).round() as i32,
+            );
+            crate::frame::bring_to_top(o.hwnd());
+            let _ = o.set_visible(true);
         }
     }
 
@@ -2948,6 +3112,33 @@ impl App {
                 }
             }
             Msg::TabHover { id, x, y } => self.show_hovercard(wid, id, x, y),
+            Msg::OmniInput {
+                text,
+                x,
+                y,
+                w,
+                complete,
+            } => self.omni_input(wid, &text, x, y, w, complete),
+            Msg::OmniSelect { index } => {
+                if let Some(o) = self.windows.get(&wid).and_then(|w| w.omni.as_ref()) {
+                    let _ = o.evaluate_script(&format!("select({index})"));
+                }
+            }
+            Msg::OmniHide => self.hide_omni(wid),
+            Msg::OmniPick { index, new_tab } => {
+                let target = self
+                    .windows
+                    .get(&wid)
+                    .and_then(|w| w.omni_rows.get(index))
+                    .map(|r| r.target.clone());
+                self.hide_omni(wid);
+                if let Some(t) = target {
+                    if let Some(w) = self.windows.get_mut(&wid) {
+                        w.chrome_js("rb.omniDone()".to_string());
+                    }
+                    self.navigate_active(wid, &t, new_tab);
+                }
+            }
             Msg::TabStripEnter => {
                 if let Some(id) = self
                     .windows

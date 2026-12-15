@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+/*@THEME@*/
+</style>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
+  html { background: var(--surface); }
+  body { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: 12px;
+    box-sizing: border-box; padding: 6px; }
+  body.in { animation: fx-drop 110ms var(--ease); }
+  @keyframes fx-drop { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+  .row { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 12px; border-radius: var(--r-btn);
+    font-size: 13px; white-space: nowrap; overflow: hidden; }
+  .row:hover { background: var(--hover); }
+  .row.sel { background: var(--accent-soft); }
+  .ic { width: 16px; height: 16px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
+  .ic img { width: 16px; height: 16px; }
+  .row.sel .ic { color: var(--accent); }
+  .t { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
+  .sep { color: var(--text-muted); flex: none; }
+  .u { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; color: var(--secondary); }
+  .row[data-kind="search"] .u { color: var(--text-muted); }
+  mark { background: none; color: inherit; font-weight: 700; }
+  .kind { flex: none; color: var(--text-muted); display: flex; }
+  @media (prefers-reduced-motion: reduce) { body.in { animation: none; } }
+</style></head>
+<body role="listbox" aria-label="Suggestions">
+<div id="list"></div>
+<script>
+//@ICONS@
+</script>
+<script>
+  const post = (m) => window.ipc.postMessage(JSON.stringify(m));
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const list = document.getElementById("list");
+  let shown = false;
+
+  // Bold the typed words inside escaped text.
+  function hl(text, words) {
+    let out = esc(text);
+    for (const w of words) {
+      if (!w) continue;
+      const re = new RegExp("(" + esc(w).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + ")", "gi");
+      out = out.replace(/(<[^>]*>)|([^<]+)/g, (m, tag, txt) => tag || txt.replace(re, "<mark>$1</mark>"));
+    }
+    return out;
+  }
+
+  const KIND_ICON = { search: "search", url: "globe", history: "history", bookmark: "star" };
+  function icon(r) {
+    if ((r.kind === "history" || r.kind === "bookmark") && r.favicon && !/^http:\/\/ferrix\./.test(r.favicon)) {
+      return '<img alt="" src="' + esc(r.favicon) + '" onerror="this.replaceWith(document.createRange().createContextualFragment(fxIcon(\'globe\', 16)))">';
+    }
+    return fxIcon(KIND_ICON[r.kind] || "globe", 16);
+  }
+
+  window.show = (s) => {
+    document.documentElement.classList.toggle("dark", !!s.dark && !s.private);
+    document.documentElement.classList.toggle("private", !!s.private);
+    const words = s.text.replace(/^\?/, "").toLowerCase().split(/\s+/).filter(Boolean);
+    list.innerHTML = s.rows.map((r, i) => {
+      const t = r.kind === "url" ? "" : r.title;
+      const kind = r.kind === "bookmark" ? '<span class="kind" title="Bookmark">' + fxIcon("star", 14) + "</span>" : "";
+      return '<div class="row' + (i === 0 ? " sel" : "") + '" role="option" data-i="' + i + '" data-kind="' + esc(r.kind) +
+        '" aria-selected="' + (i === 0) + '"><span class="ic">' + icon(r) + "</span>" +
+        (t ? '<span class="t">' + hl(t, words) + '</span><span class="sep">–</span>' : "") +
+        '<span class="u">' + (r.kind === "search" ? esc(r.url) : hl(r.url.replace(/^https?:\/\/(www\.)?/, ""), words)) + "</span>" + kind + "</div>";
+    }).join("");
+    if (!shown) { document.body.classList.remove("in"); void document.body.offsetWidth; document.body.classList.add("in"); }
+    shown = true;
+  };
+  window.select = (i) => {
+    for (const r of list.children) {
+      const on = Number(r.dataset.i) === i;
+      r.classList.toggle("sel", on);
+      r.setAttribute("aria-selected", on);
+    }
+  };
+  // Pick on press (the address bar loses the focus right after and hides us).
+  list.addEventListener("pointerdown", (e) => {
+    const r = e.target.closest(".row");
+    if (r && (e.button === 0 || e.button === 1)) {
+      e.preventDefault();
+      post({ cmd: "omniPick", index: Number(r.dataset.i), newTab: e.button === 1 || e.ctrlKey });
+    }
+  });
+  window.hidden = () => { shown = false; };
+  const S = __STATE__;
+  if (S) show(S);
+</script>
+</body></html>

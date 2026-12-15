@@ -130,6 +130,10 @@ pub struct BrowserWindow {
     pub hovercard: Option<WebView>,
     /// The tab the hover card currently describes.
     pub hovercard_tab: Option<TabId>,
+    /// Address bar suggestions dropdown (created on first use, then shown/hidden).
+    pub omni: Option<WebView>,
+    /// The rows the dropdown shows (empty when hidden).
+    pub omni_rows: Vec<crate::omnibox::Suggestion>,
 }
 
 impl BrowserWindow {

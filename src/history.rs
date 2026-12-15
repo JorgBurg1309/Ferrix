@@ -45,7 +45,6 @@ impl History {
         }
     }
 
-    #[cfg(test)]
     pub fn entries(&self) -> &[HistoryEntry] {
         &self.entries
     }

@@ -58,6 +58,29 @@ pub enum Msg {
         #[serde(default)]
         y: f64,
     },
+    /// The address bar text changed while typing: suggest. The dropdown goes under
+    /// the address bar, whose client rect is (`x`, `y`, `w`) with `y` its bottom edge.
+    /// `complete`: inline completion is wanted (the user did not just delete text).
+    OmniInput {
+        text: String,
+        x: f64,
+        y: f64,
+        w: f64,
+        #[serde(default)]
+        complete: bool,
+    },
+    /// Keyboard selection in the address bar suggestions (`index` row).
+    OmniSelect {
+        index: usize,
+    },
+    /// Hide the address bar suggestions.
+    OmniHide,
+    /// From the suggestions dropdown: open row `index`.
+    OmniPick {
+        index: usize,
+        #[serde(default)]
+        new_tab: bool,
+    },
     /// The pointer entered the tab strip (the user may switch tabs soon).
     TabStripEnter,
     /// Click on a tab group's label: collapse or expand it.

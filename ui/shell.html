@@ -477,21 +477,86 @@
   // ---- address bar ----
   const addr = $("address");
   addr.addEventListener("focus", () => { $("omnibox").classList.add("focus"); setTimeout(() => addr.select(), 0); });
-  addr.addEventListener("blur", () => { $("omnibox").classList.remove("focus"); editing = false; if (state) addr.value = state.url || ""; });
-  addr.addEventListener("input", () => { editing = true; });
+  // Suggestions (ui/omnibox.html shows them; the keyboard stays here).
+  const omni = { rows: [], sel: 0, typed: "", inline: null, open: false, hideTimer: 0, deleting: false };
+  function omniRequest() {
+    const r = $("omnibox").getBoundingClientRect();
+    omni.typed = addr.value;
+    post({ cmd: "omniInput", text: addr.value, x: r.left, y: r.bottom + 6, w: r.width, complete: !omni.deleting && addr.selectionEnd === addr.value.length });
+  }
+  function omniHide() {
+    clearTimeout(omni.hideTimer);
+    if (omni.open || omni.rows.length) post({ cmd: "omniHide" });
+    omni.open = false; omni.rows = []; omni.sel = 0; omni.inline = null;
+    addr.setAttribute("aria-expanded", "false");
+  }
+  rb.omniRows = (r) => {
+    if (r.text !== addr.value.slice(0, r.text.length) || document.activeElement !== addr || !editing) return;
+    omni.rows = r.rows; omni.sel = 0; omni.open = r.rows.length > 0;
+    addr.setAttribute("aria-expanded", String(omni.open));
+    omni.inline = null;
+    // Inline completion: only while the caret is at the end of exactly what was typed.
+    if (r.inline && addr.value === r.text && addr.selectionStart === r.text.length) {
+      addr.value = r.inline;
+      addr.setSelectionRange(r.text.length, r.inline.length);
+      omni.inline = r.inline;
+    }
+  };
+  rb.omniDone = () => { editing = false; omni.rows = []; omni.open = false; };
+  function omniMove(d) {
+    if (!omni.rows.length) return;
+    omni.sel = (omni.sel + d + omni.rows.length) % omni.rows.length;
+    post({ cmd: "omniSelect", index: omni.sel });
+    const row = omni.rows[omni.sel];
+    if (omni.sel === 0) {
+      addr.value = omni.inline || omni.typed;
+      if (omni.inline) addr.setSelectionRange(omni.typed.length, omni.inline.length);
+    } else {
+      addr.value = row.kind === "search" ? row.title : row.url;
+      addr.setSelectionRange(addr.value.length, addr.value.length);
+    }
+  }
+  addr.addEventListener("blur", () => {
+    $("omnibox").classList.remove("focus"); editing = false; if (state) addr.value = state.url || "";
+    // Later, so a click in the dropdown still lands.
+    clearTimeout(omni.hideTimer);
+    omni.hideTimer = setTimeout(omniHide, 200);
+  });
+  addr.addEventListener("beforeinput", (e) => { omni.deleting = e.inputType.startsWith("delete"); });
+  addr.addEventListener("input", () => {
+    editing = true;
+    if (addr.value.trim()) omniRequest(); else omniHide();
+  });
   addr.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       const v = addr.value.trim();
+      const row = omni.rows[omni.sel];
+      const useRow = row && (omni.sel > 0 || (omni.inline && addr.value === omni.inline));
       editing = false;
-      if (v) post({ cmd: "navigate", input: v, newTab: e.altKey });
+      omniHide();
+      if (useRow) post({ cmd: "openUrl", url: row.target, newTab: e.altKey });
+      else if (v) post({ cmd: "navigate", input: v, newTab: e.altKey });
+      e.preventDefault();
+    } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && omni.open) {
+      omniMove(e.key === "ArrowDown" ? 1 : -1);
       e.preventDefault();
     } else if (e.key === "Escape") {
+      if (omni.open) {
+        // First Esc closes the suggestions and keeps what was typed.
+        addr.value = omni.typed;
+        omniHide();
+        e.preventDefault();
+        return;
+      }
       editing = false;
       addr.value = state ? state.url || "" : "";
       addr.select();
       if (!addr.value) post({ cmd: "focusContent" });
     }
   });
+  addr.setAttribute("role", "combobox");
+  addr.setAttribute("aria-autocomplete", "both");
+  addr.setAttribute("aria-expanded", "false");
 
   // ---- bookmarks bar ----
   $("bmbar").addEventListener("click", (e) => {

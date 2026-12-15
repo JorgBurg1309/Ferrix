@@ -46,6 +46,7 @@
     document.getElementById("meta").innerHTML = meta;
     document.body.classList.remove("in"); void document.body.offsetWidth; document.body.classList.add("in");
   };
-  if (window.__initial) show(window.__initial);
+  const S = __STATE__;
+  if (S) show(S);
 </script>
 </body></html>
