@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+/*@THEME@*/
+</style>
+<style>
+  html { background: var(--surface); }
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; }
+  body { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
+    padding: 6px; animation: fx-pop 140ms var(--ease); }
+  @keyframes fx-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  .item { display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 10px; border-radius: var(--r-btn); cursor: default; }
+  .item .fx-icon { color: var(--text-muted); }
+  .item:hover, .item:focus-visible { background: var(--hover); outline: none; }
+  .item:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+  .item.disabled { opacity: 0.45; pointer-events: none; }
+  .item .label { flex: 1; }
+  .item .key { color: var(--text-muted); font-size: 12px; }
+  .sep { height: 1px; background: var(--border); margin: 4px 6px; }
+</style></head>
+<body role="menu" aria-label="Tab menu">
+<div class="item" role="menuitem" tabindex="-1" data-v="newRight"><i data-icon="plus"></i><span class="label">New tab to the right</span></div>
+<div class="sep"></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="reload"><i data-icon="reload"></i><span class="label">Reload</span><span class="key">Ctrl+R</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="duplicate"><i data-icon="copy"></i><span class="label">Duplicate</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="pin" id="pin"><i data-icon="pin"></i><span class="label">Pin</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="mute" id="mute"><i data-icon="volumeOff"></i><span class="label">Mute tab</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="moveToNewWindow" id="move"><i data-icon="window"></i><span class="label">Move to new window</span></div>
+<div class="sep"></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="close"><i data-icon="close"></i><span class="label">Close</span><span class="key">Ctrl+W</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="closeOthers" id="others"><span style="width:18px"></span><span class="label">Close other tabs</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="closeRight" id="right"><span style="width:18px"></span><span class="label">Close tabs to the right</span></div>
+<script>
+//@ICONS@
+</script>
+<script>
+  fxIcons();
+  const post = (m) => window.ipc.postMessage(JSON.stringify(m));
+  const S = __STATE__;
+  document.documentElement.classList.toggle("dark", !!S.dark && !S.private);
+  document.documentElement.classList.toggle("private", !!S.private);
+  const set = (id, verb, icon, label) => {
+    const el = document.getElementById(id);
+    el.dataset.v = verb;
+    el.querySelector(".label").textContent = label;
+    el.querySelector("svg").outerHTML = fxIcon(icon, 18);
+  };
+  if (S.pinned) set("pin", "unpin", "pin", "Unpin");
+  if (S.muted) set("mute", "unmute", "volume", "Unmute tab");
+  document.getElementById("others").classList.toggle("disabled", !S.hasOthers);
+  document.getElementById("right").classList.toggle("disabled", !S.hasRight);
+  document.getElementById("move").classList.toggle("disabled", !S.multi);
+  window.menuState = () => {};
+  document.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-v]");
+    if (el) post({ cmd: "menuAction", action: "tab:" + el.dataset.v + ":" + S.id, keep: false });
+  });
+  const items = () => [...document.querySelectorAll(".item:not(.disabled)")];
+  let kb = -1;
+  const mark = () => { const it = items(); if (it[kb]) it[kb].focus(); };
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { post({ cmd: "menuClose" }); return; }
+    const n = items().length;
+    if (e.key === "ArrowDown") { kb = (kb + 1) % n; mark(); e.preventDefault(); }
+    else if (e.key === "ArrowUp") { kb = (kb - 1 + n) % n; mark(); e.preventDefault(); }
+    else if ((e.key === "Enter" || e.key === " ") && kb >= 0) { items()[kb].click(); e.preventDefault(); }
+  });
+  window.addEventListener("blur", () => post({ cmd: "menuClose" }));
+  window.addEventListener("contextmenu", (e) => e.preventDefault());
+</script>
+</body></html>

@@ -41,9 +41,12 @@ impl<T> TabStrip<T> {
         self.items.iter()
     }
 
-    #[cfg(test)]
     pub fn get(&self, i: usize) -> Option<&T> {
         self.items.get(i)
+    }
+
+    pub fn get_mut(&mut self, i: usize) -> Option<&mut T> {
+        self.items.get_mut(i)
     }
 
     pub fn position(&self, pred: impl Fn(&T) -> bool) -> Option<usize> {
@@ -146,9 +149,31 @@ impl<T> TabStrip<T> {
     }
 }
 
+/// Where a tab may go when moved to `to`: pinned tabs stay within the leading pinned
+/// section (`pinned` tabs, including this one if it is pinned), others after it.
+pub fn clamp_to_section(to: usize, pinned: usize, len: usize, is_pinned: bool) -> usize {
+    if is_pinned {
+        to.min(pinned.saturating_sub(1))
+    } else {
+        to.clamp(pinned.min(len.saturating_sub(1)), len.saturating_sub(1))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pinned_sections() {
+        // 2 pinned of 5
+        assert_eq!(clamp_to_section(4, 2, 5, true), 1);
+        assert_eq!(clamp_to_section(0, 2, 5, true), 0);
+        assert_eq!(clamp_to_section(0, 2, 5, false), 2);
+        assert_eq!(clamp_to_section(9, 2, 5, false), 4);
+        assert_eq!(clamp_to_section(3, 0, 5, false), 3);
+        // all pinned
+        assert_eq!(clamp_to_section(0, 3, 3, false), 2);
+    }
 
     fn strip(n: usize) -> TabStrip<usize> {
         let mut s = TabStrip::default();

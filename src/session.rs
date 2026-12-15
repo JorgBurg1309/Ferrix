@@ -16,6 +16,9 @@ pub struct SessionWindow {
     pub bounds: Option<[f64; 4]>,
     #[serde(default)]
     pub maximized: bool,
+    /// How many of the leading tabs are pinned.
+    #[serde(default)]
+    pub pinned: usize,
 }
 
 impl SessionWindow {
@@ -54,13 +57,23 @@ impl Session {
 
     /// Add a window; tabs that can't be restored (about:blank, data:, empty) are dropped.
     /// Windows with no restorable tabs are skipped.
-    pub fn push_window(&mut self, urls: &[String], active: usize) -> Option<&mut SessionWindow> {
+    /// `pinned`: number of leading pinned tabs in `urls`.
+    pub fn push_window(
+        &mut self,
+        urls: &[String],
+        active: usize,
+        pinned: usize,
+    ) -> Option<&mut SessionWindow> {
         let mut tabs = Vec::new();
         let mut new_active = 0;
+        let mut new_pinned = 0;
         for (i, u) in urls.iter().enumerate() {
             if Self::restorable(u) {
                 if i == active {
                     new_active = tabs.len();
+                }
+                if i < pinned {
+                    new_pinned += 1;
                 }
                 tabs.push(u.clone());
             } else if i == active {
@@ -73,6 +86,7 @@ impl Session {
         self.windows.push(SessionWindow {
             tabs,
             active: new_active,
+            pinned: new_pinned,
             ..Default::default()
         });
         self.windows.last_mut()
@@ -104,13 +118,18 @@ mod tests {
                 "https://b.com/".into(),
             ],
             3,
+            2,
         );
         assert_eq!(s.windows[0].tabs.len(), 3);
+        assert_eq!(
+            s.windows[0].pinned, 1,
+            "the unrestorable pinned tab is dropped"
+        );
         assert_eq!(s.windows[0].active, 2);
-        s.push_window(&["about:blank".into()], 0);
+        s.push_window(&["about:blank".into()], 0, 0);
         assert_eq!(s.windows.len(), 1, "empty windows are skipped");
         let mut t = Session::default();
-        t.push_window(&["https://a.com/".into(), "data:text/html,x".into()], 1);
+        t.push_window(&["https://a.com/".into(), "data:text/html,x".into()], 1, 0);
         assert_eq!(t.windows[0].active, 0);
     }
 
@@ -153,8 +172,8 @@ mod tests {
         let st = Storage::on_disk(&d.0);
         assert!(Session::load(&st).is_empty());
         let mut s = Session::default();
-        s.push_window(&["https://a.com/".into(), "https://b.com/".into()], 1);
-        let w = s.push_window(&["https://c.com/".into()], 0).unwrap();
+        s.push_window(&["https://a.com/".into(), "https://b.com/".into()], 1, 1);
+        let w = s.push_window(&["https://c.com/".into()], 0, 0).unwrap();
         w.bounds = Some([10.0, 20.0, 800.0, 600.0]);
         w.maximized = true;
         s.save(&st);

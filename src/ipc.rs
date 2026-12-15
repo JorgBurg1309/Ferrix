@@ -39,6 +39,16 @@ pub enum Msg {
         screen_y: f64,
     },
     FocusContent,
+    /// The sound button on a tab.
+    ToggleMute {
+        id: u64,
+    },
+    /// Right-click on a tab: its context menu at client (`x`, `y`).
+    TabMenu {
+        id: u64,
+        x: f64,
+        y: f64,
+    },
     /// Start moving the window (pointer down on an empty title-bar area).
     WindowDrag,
     WindowToggleMaximize,

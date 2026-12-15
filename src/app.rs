@@ -33,6 +33,9 @@ const CONTENT_JS: &str = include_str!("../ui/content.js");
 const FIND_JS: &str = include_str!("../ui/find.js");
 const MENU_HTML: &str = include_str!("../ui/menu.html");
 const MENU_W: f64 = 300.0;
+const TAB_MENU_HTML: &str = include_str!("../ui/tabmenu.html");
+const TAB_MENU_W: f64 = 250.0;
+const TAB_MENU_H: f64 = 328.0;
 const MENU_H: f64 = 620.0;
 /// Recently closed tabs listed in the menu, and the height each adds.
 const MENU_CLOSED_MAX: usize = 5;
@@ -62,6 +65,12 @@ pub enum UserEvent {
         to: WindowId,
         tab: TabId,
         index: usize,
+    },
+    /// A tab started/stopped playing sound or was (un)muted.
+    Audio {
+        tab: TabId,
+        playing: bool,
+        muted: bool,
     },
     /// A navigation failed (connection or certificate error): show the error page.
     NavError {
@@ -670,22 +679,42 @@ impl App {
         {
             return;
         }
-        let private = w.private;
-        let size = w
-            .window
-            .inner_size()
-            .to_logical::<f64>(w.window.scale_factor());
-        let closed = self.closed_tabs.recent(private, MENU_CLOSED_MAX).len();
+        let closed = self.closed_tabs.recent(w.private, MENU_CLOSED_MAX).len();
         let menu_h = MENU_H
             + if closed > 0 {
                 MENU_CLOSED_HEAD_H + closed as f64 * MENU_CLOSED_ROW_H
             } else {
                 0.0
             };
-        let left = (x - MENU_W).clamp(0.0, (size.width - MENU_W).max(0.0));
-        let top = y.min((size.height - menu_h).max(0.0));
         let html = crate::internal_pages::compose(MENU_HTML)
             .replace("__STATE__", &self.menu_state(wid).to_string());
+        self.open_popup(wid, html, x, y, MENU_W, menu_h, true);
+    }
+
+    /// Show a popup (menu) webview at client position (`x`, `y`); `anchor_right`: `x`
+    /// is the popup's right edge instead of its left edge. Kept inside the window.
+    #[allow(clippy::too_many_arguments)]
+    fn open_popup(
+        &mut self,
+        wid: WindowId,
+        html: String,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        anchor_right: bool,
+    ) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        let private = w.private;
+        let size = w
+            .window
+            .inner_size()
+            .to_logical::<f64>(w.window.scale_factor());
+        let x0 = if anchor_right { x - width } else { x };
+        let left = x0.clamp(0.0, (size.width - width).max(0.0));
+        let top = y.min((size.height - height).max(0.0)).max(0.0);
         let theme = self.wry_theme();
         let menu_bg = if private {
             (21, 41, 46, 255)
@@ -703,7 +732,7 @@ impl App {
         .with_html(html)
         .with_bounds(wry::Rect {
             position: wry::dpi::LogicalPosition::new(left, top).into(),
-            size: wry::dpi::LogicalSize::new(MENU_W, menu_h).into(),
+            size: wry::dpi::LogicalSize::new(width, height).into(),
         })
         .with_ipc_handler(move |req| {
             let _ = proxy.send_event(UserEvent::PopupIpc {
@@ -727,8 +756,8 @@ impl App {
                 let sf = self.windows[&wid].window.scale_factor();
                 crate::frame::round_corners(
                     p.hwnd(),
-                    (MENU_W * sf).round() as i32,
-                    (menu_h * sf).round() as i32,
+                    (width * sf).round() as i32,
+                    (height * sf).round() as i32,
                     (10.0 * sf).round() as i32,
                 );
                 let _ = p.focus();
@@ -856,6 +885,9 @@ impl App {
         if let Err(e) = crate::nav_errors::attach(&webview, tab, self.proxy.clone()) {
             eprintln!("[app] navigation hook failed: {e}");
         }
+        if let Err(e) = crate::wv2::attach_audio(&webview, tab, self.proxy.clone()) {
+            eprintln!("[app] audio hook failed: {e}");
+        }
         Some(webview)
     }
 
@@ -871,6 +903,8 @@ impl App {
         self.next_tab_id += 1;
         let webview = self.build_content_webview(wid, id, url, activate)?;
         let w = self.windows.get_mut(&wid)?;
+        // New tabs never go into the pinned section.
+        let index = index.map(|i| i.max(w.pinned_count()));
         let tab = Tab {
             id,
             webview,
@@ -884,6 +918,9 @@ impl App {
             recorded_url: String::new(),
             has_document: false,
             error_url: None,
+            pinned: false,
+            muted: false,
+            audible: false,
         };
         let idx = w.tabs.insert(index.unwrap_or(usize::MAX), tab);
         if activate || w.tabs.len() == 1 {
@@ -1275,7 +1312,7 @@ impl App {
         let mut s = Session::default();
         for w in self.windows.values().filter(|w| !w.private) {
             let urls: Vec<String> = w.tabs.iter().map(|t| t.url.clone()).collect();
-            if let Some(sw) = s.push_window(&urls, w.tabs.active_index()) {
+            if let Some(sw) = s.push_window(&urls, w.tabs.active_index(), w.pinned_count()) {
                 // The restored (not maximized) outer rectangle. Outer, because the inner
                 // size is not stable across restarts (the custom frame removes the caption
                 // after creation).
@@ -1316,8 +1353,16 @@ impl App {
                 .collect();
             for sw in session.windows {
                 self.next_geometry = Some((sw.usable_bounds(&screens), sw.maximized));
+                let pinned = sw.pinned;
                 if let Some(wid) = self.open_window(target, false, sw.tabs) {
                     opened = true;
+                    if let Some(w) = self.windows.get_mut(&wid) {
+                        for i in 0..pinned.min(w.tabs.len()) {
+                            if let Some(t) = w.tabs.get_mut(i) {
+                                t.pinned = true;
+                            }
+                        }
+                    }
                     if let Some(w) = self.windows.get(&wid)
                         && sw.active < w.tabs.len()
                     {
@@ -1702,6 +1747,15 @@ impl App {
                         }
                         return;
                     }
+                    // Tab context menu: "tab:<verb>:<id>"
+                    if let Some(rest) = action.strip_prefix("tab:") {
+                        if let Some((verb, id)) = rest.split_once(':')
+                            && let Ok(id) = id.parse()
+                        {
+                            self.tab_action(target, window, id, verb);
+                        }
+                        return;
+                    }
                     self.shortcut(target, window, &action);
                     if keep {
                         self.update_menu(window);
@@ -1726,6 +1780,19 @@ impl App {
             }
             UserEvent::PageLoad { tab, started, url } => self.on_page_load(tab, started, url),
             UserEvent::NavError { tab, url, status } => self.show_error_page(tab, &url, status),
+            UserEvent::Audio {
+                tab,
+                playing,
+                muted,
+            } => {
+                if let Some(wid) = self.window_of_tab(tab) {
+                    if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) {
+                        t.audible = playing;
+                        t.muted = muted;
+                    }
+                    self.push_state(wid);
+                }
+            }
             UserEvent::TabDropIndex {
                 from,
                 to,
@@ -1794,6 +1861,10 @@ impl App {
             }
             C::Shortcut(name) => self.shortcut(target, wid, &name),
             C::Msg(body) => match Msg::parse(&body) {
+                // Menu actions normally come from the popup webview.
+                Some((Msg::MenuAction { .. }, _)) => {
+                    self.handle_user_event(target, UserEvent::PopupIpc { window: wid, body })
+                }
                 Some((m, _)) => self.handle_msg(target, wid, None, m),
                 None => automation::log(&format!("bad msg {body}")),
             },
@@ -1837,6 +1908,7 @@ impl App {
                         "id": t.id, "url": t.url, "display": t.display_url(), "title": t.display_title(),
                         "favicon": t.favicon, "loading": t.loading, "zoom": t.zoom,
                         "canBack": t.can_back, "canForward": t.can_forward,
+                        "pinned": t.pinned, "muted": t.muted, "audible": t.audible,
                     })).collect::<Vec<_>>(),
                 })
             })
@@ -1898,6 +1970,142 @@ impl App {
             }
         }
         self.after_change(wid);
+    }
+
+    /// Pin or unpin a tab (pinned tabs move to the end of the pinned section,
+    /// unpinned ones to the start of the rest).
+    fn set_pinned(&mut self, wid: WindowId, id: TabId, pin: bool) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        let Some(from) = w.tab_index(id) else {
+            return;
+        };
+        if w.tabs.get(from).is_some_and(|t| t.pinned == pin) {
+            return;
+        }
+        let pinned_before = w.pinned_count();
+        if let Some(t) = w.tab_mut(id) {
+            t.pinned = pin;
+        }
+        let to = if pin {
+            pinned_before
+        } else {
+            pinned_before - 1
+        };
+        w.tabs.move_tab(from, to);
+        self.after_change(wid);
+    }
+
+    /// Actions of the tab context menu (and the tab's sound button).
+    fn tab_action(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        wid: WindowId,
+        id: TabId,
+        verb: &str,
+    ) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        let Some(idx) = w.tab_index(id) else {
+            return;
+        };
+        let (url, muted) = {
+            let t = w.tabs.get(idx).expect("index from tab_index");
+            (t.url.clone(), t.muted)
+        };
+        match verb {
+            "newRight" => {
+                let nt = url_util::internal_to_real(NEW_TAB_URL);
+                self.create_tab(wid, &nt, Some(idx + 1), true);
+            }
+            "reload" => {
+                if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(id)) {
+                    t.loading = true;
+                    let _ = t.webview.reload();
+                }
+                self.after_change(wid);
+            }
+            "duplicate" => {
+                let u = self.windows[&wid]
+                    .tabs
+                    .get(idx)
+                    .map(|t| t.error_url.clone().unwrap_or(url.clone()));
+                if let Some(u) = u {
+                    self.create_tab(wid, &u, Some(idx + 1), true);
+                }
+            }
+            "pin" => self.set_pinned(wid, id, true),
+            "unpin" => self.set_pinned(wid, id, false),
+            "toggleMute" | "mute" | "unmute" => {
+                let m = match verb {
+                    "mute" => true,
+                    "unmute" => false,
+                    _ => !muted,
+                };
+                if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(id)) {
+                    crate::wv2::set_muted(&t.webview, m);
+                    t.muted = m;
+                }
+                self.push_state(wid);
+            }
+            "close" => self.close_tab(wid, id),
+            "closeOthers" | "closeRight" => {
+                // Pinned tabs are kept, as they are meant to stay open.
+                let ids: Vec<TabId> = self.windows[&wid]
+                    .tabs
+                    .iter()
+                    .enumerate()
+                    .filter(|(i, t)| !t.pinned && t.id != id && (verb == "closeOthers" || *i > idx))
+                    .map(|(_, t)| t.id)
+                    .collect();
+                if verb == "closeOthers"
+                    && let Some(i) = self.windows[&wid].tab_index(id)
+                {
+                    self.activate_index(wid, i);
+                }
+                for t in ids {
+                    self.close_tab(wid, t);
+                }
+            }
+            "moveToNewWindow" => {
+                if let Some(w) = self.windows.get(&wid) {
+                    let sf = w.window.scale_factor();
+                    if let Ok(p) = w.window.outer_position() {
+                        let p = p.to_logical::<f64>(sf);
+                        self.detach_tab(target, wid, id, p.x + 160.0, p.y + 80.0);
+                    }
+                }
+            }
+            _ => eprintln!("[tabs] unknown action {verb}"),
+        }
+    }
+
+    /// Context menu for a tab at client position (`x`, `y`).
+    fn open_tab_menu(&mut self, wid: WindowId, id: TabId, x: f64, y: f64) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        let Some(idx) = w.tab_index(id) else {
+            return;
+        };
+        let t = w.tabs.get(idx).expect("index from tab_index");
+        let state = json!({
+            "id": id,
+            "pinned": t.pinned,
+            "muted": t.muted,
+            "audible": t.audible,
+            "hasRight": w.tabs.iter().skip(idx + 1).any(|t| !t.pinned),
+            "hasOthers": w.tabs.iter().any(|o| o.id != id && !o.pinned),
+            "multi": w.tabs.len() > 1,
+            "dark": self.is_dark(wid),
+            "private": w.private,
+        });
+        let html =
+            crate::internal_pages::compose(TAB_MENU_HTML).replace("__STATE__", &state.to_string());
+        self.close_menu(wid);
+        self.open_popup(wid, html, x, y, TAB_MENU_W, TAB_MENU_H, false);
     }
 
     /// Open a recently closed tab again, where it was.
@@ -2028,6 +2236,8 @@ impl App {
                 screen_x,
                 screen_y,
             } => self.drop_tab_outside(target, wid, id, screen_x, screen_y),
+            Msg::ToggleMute { id } => self.tab_action(target, wid, id, "toggleMute"),
+            Msg::TabMenu { id, x, y } => self.open_tab_menu(wid, id, x, y),
             Msg::WindowDrag => {
                 self.close_menu(wid);
                 if let Some(w) = self.windows.get(&wid) {
@@ -2077,7 +2287,14 @@ impl App {
                 if let Some(w) = self.windows.get_mut(&wid)
                     && let Some(from) = w.tab_index(id)
                 {
-                    w.tabs.move_tab(from, index);
+                    let pinned = w.tabs.get(from).is_some_and(|t| t.pinned);
+                    let to = crate::tabs::clamp_to_section(
+                        index,
+                        w.pinned_count(),
+                        w.tabs.len(),
+                        pinned,
+                    );
+                    w.tabs.move_tab(from, to);
                 }
                 self.after_change(wid);
             }

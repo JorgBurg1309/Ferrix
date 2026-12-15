@@ -1,9 +1,14 @@
 //! Direct WebView2 API access for things wry does not expose
 //! (through the `webview2-com` bindings).
 
-use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings2;
-use webview2_com::take_pwstr;
-use windows::core::{Interface, PWSTR};
+use crate::app::UserEvent;
+use crate::window::TabId;
+use tao::event_loop::EventLoopProxy;
+use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_8, ICoreWebView2Settings2};
+use webview2_com::{
+    IsDocumentPlayingAudioChangedEventHandler, IsMutedChangedEventHandler, take_pwstr,
+};
+use windows::core::{BOOL, Interface, PWSTR};
 use wry::{WebView, WebViewExtWindows};
 
 pub const APP_NAME: &str = "Ferrix";
@@ -18,6 +23,66 @@ pub fn default_user_agent(webview: &WebView) -> Option<String> {
         s2.UserAgent(&mut ua).ok()?;
         Some(take_pwstr(ua))
     }
+}
+
+/// Mute or unmute a webview's audio.
+pub fn set_muted(webview: &WebView, muted: bool) {
+    unsafe {
+        if let Ok(w8) = webview.webview().cast::<ICoreWebView2_8>() {
+            let _ = w8.SetIsMuted(muted);
+        }
+    }
+}
+
+/// (playing audio, muted) of a webview.
+fn audio_state(w8: &ICoreWebView2_8) -> (bool, bool) {
+    let (mut playing, mut muted) = (BOOL(0), BOOL(0));
+    unsafe {
+        let _ = w8.IsDocumentPlayingAudio(&mut playing);
+        let _ = w8.IsMuted(&mut muted);
+    }
+    (playing.as_bool(), muted.as_bool())
+}
+
+/// Report audio changes (sound playing / muted) of a tab as `UserEvent::Audio`.
+pub fn attach_audio(
+    webview: &WebView,
+    tab: TabId,
+    proxy: EventLoopProxy<UserEvent>,
+) -> windows::core::Result<()> {
+    let w8: ICoreWebView2_8 = webview.webview().cast()?;
+    let report = move |w8: &ICoreWebView2_8, proxy: &EventLoopProxy<UserEvent>| {
+        let (playing, muted) = audio_state(w8);
+        let _ = proxy.send_event(UserEvent::Audio {
+            tab,
+            playing,
+            muted,
+        });
+    };
+    let (p1, p2) = (proxy.clone(), proxy);
+    let (r1, r2) = (report, report);
+    let mut token = 0i64;
+    unsafe {
+        w8.add_IsDocumentPlayingAudioChanged(
+            &IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |sender, _| {
+                if let Some(w8) = sender.and_then(|s| s.cast::<ICoreWebView2_8>().ok()) {
+                    r1(&w8, &p1);
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+        w8.add_IsMutedChanged(
+            &IsMutedChangedEventHandler::create(Box::new(move |sender, _| {
+                if let Some(w8) = sender.and_then(|s| s.cast::<ICoreWebView2_8>().ok()) {
+                    r2(&w8, &p2);
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+    Ok(())
 }
 
 /// Replace the engine vendor's brand token (`Edg/<version>`) with ours.

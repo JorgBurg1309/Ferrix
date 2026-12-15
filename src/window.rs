@@ -61,6 +61,11 @@ pub struct Tab {
     pub has_document: bool,
     /// The tab shows Ferrix's error page for this (failed) URL.
     pub error_url: Option<String>,
+    /// Pinned tabs sit compactly at the start of the strip.
+    pub pinned: bool,
+    pub muted: bool,
+    /// The page is playing sound.
+    pub audible: bool,
 }
 
 impl Tab {
@@ -233,6 +238,11 @@ impl BrowserWindow {
         self.tabs.position(|t| t.id == id)
     }
 
+    /// Number of pinned tabs (they are always the leading ones).
+    pub fn pinned_count(&self) -> usize {
+        self.tabs.iter().take_while(|t| t.pinned).count()
+    }
+
     pub fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {
         self.tabs.find_mut(|t| t.id == id)
     }
@@ -282,6 +292,9 @@ impl BrowserWindow {
                     "title": t.display_title(),
                     "favicon": t.favicon,
                     "loading": t.loading,
+                    "pinned": t.pinned,
+                    "muted": t.muted,
+                    "audible": t.audible,
                 })
             })
             .collect();
