@@ -25,7 +25,7 @@
 <body>
 <header class="top"><h1>Settings</h1><span class="saved" id="saved">Saved</span></header>
 <nav class="side"><a href="#startup">On startup</a><a href="#search">Search engine</a><a href="#appearance">Appearance</a>
-  <a href="#downloads">Downloads</a><a href="#privacy">Privacy</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
+  <a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#privacy">Clear data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
 <main>
   <div class="card private-only"><div class="note">This is a private window: changes made here apply only to this private session and are not saved.</div></div>
 
@@ -80,6 +80,14 @@
     </div>
   </div>
 
+  <div class="card" id="security">
+    <h2>Privacy and security</h2>
+    <div class="set">
+      <div class="label">Always use secure connections<div class="muted">Open sites over HTTPS, and warn before opening a site that has no secure version</div></div>
+      <input type="checkbox" class="toggle" id="httpsonly">
+    </div>
+  </div>
+
   <div class="card" id="privacy">
     <h2>Clear browsing data</h2>
     <div class="checks">
@@ -105,6 +113,7 @@
     $("bmbar").checked = m.showBookmarksBar;
     $("restore").checked = m.restoreSession;
     $("suggest").checked = m.searchSuggestions;
+    $("httpsonly").checked = !!m.httpsOnly;
     $("vtabs").checked = !!m.verticalTabs;
     $("dldir").value = m.downloadDir;
     const isNewtab = m.homepage === "ferrix://newtab";
@@ -120,6 +129,7 @@
   $("bmbar").onchange = () => set("showBookmarksBar", $("bmbar").checked);
   $("vtabs").onchange = () => set("verticalTabs", $("vtabs").checked);
   $("restore").onchange = () => set("restoreSession", $("restore").checked);
+  $("httpsonly").onchange = () => set("httpsOnly", $("httpsonly").checked);
   $("suggest").onchange = () => set("searchSuggestions", $("suggest").checked);
   $("dldir").onchange = () => set("downloadDir", $("dldir").value);
   $("home-newtab").onchange = () => set("homepage", "ferrix://newtab");

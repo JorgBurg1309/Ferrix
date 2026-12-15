@@ -90,6 +90,10 @@ pub enum Msg {
     CertProceed {
         url: String,
     },
+    /// From the HTTPS-only page: open `url` over plain http after all.
+    HttpProceed {
+        url: String,
+    },
     /// The pointer entered the tab strip (the user may switch tabs soon).
     TabStripEnter,
     /// Click on a tab group's label: collapse or expand it.
@@ -275,6 +279,7 @@ impl Msg {
                 | Msg::FindResult { .. }
                 // Only honoured while the tab shows the warning for exactly this URL.
                 | Msg::CertProceed { .. }
+                | Msg::HttpProceed { .. }
         )
     }
 

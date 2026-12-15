@@ -42,6 +42,8 @@ pub struct Settings {
     pub show_bookmarks_bar: bool,
     pub theme: Theme,
     pub restore_session: bool,
+    /// Load http:// pages over https:// (with a warning page when a site has none).
+    pub https_only: bool,
     /// Ask the search engine for suggestions while typing in the address bar.
     pub search_suggestions: bool,
     /// Tabs in a sidebar on the left instead of the tab shelf.
@@ -59,6 +61,7 @@ impl Default for Settings {
             theme: Theme::System,
             restore_session: true,
             search_suggestions: true,
+            https_only: false,
             vertical_tabs: false,
             download_dir: None,
         }

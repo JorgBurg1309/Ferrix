@@ -323,6 +323,37 @@ pub fn host_for_display(display: &str) -> String {
     }
 }
 
+/// The https:// address to try instead of an http:// one (HTTPS-only mode). Local and
+/// private-network hosts are left alone: they rarely have certificates.
+pub fn https_upgrade(url: &str) -> Option<String> {
+    let mut u = Url::parse(url).ok()?;
+    if u.scheme() != "http" {
+        return None;
+    }
+    let host = u.host_str()?.to_ascii_lowercase();
+    let private_net = match u.host()? {
+        url::Host::Ipv4(ip) => ip.is_private() || ip.is_loopback() || ip.is_link_local(),
+        url::Host::Ipv6(ip) => ip.is_loopback(),
+        url::Host::Domain(_) => {
+            host == "localhost"
+                || host.ends_with(".localhost")
+                || host.ends_with(".local")
+                || host.ends_with(".internal")
+                || host.ends_with(".lan")
+                || !host.contains('.')
+        }
+    };
+    if private_net {
+        return None;
+    }
+    u.set_scheme("https").ok()?;
+    // An explicit port 80 does not carry over to https.
+    if u.port() == Some(80) {
+        u.set_port(None).ok()?;
+    }
+    Some(u.to_string())
+}
+
 pub fn is_internal(url: &str) -> bool {
     internal_page_name(url).is_some()
 }
@@ -351,6 +382,35 @@ pub fn default_favicon(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn https_upgrade_skips_local_hosts() {
+        assert_eq!(
+            https_upgrade("http://example.com/a?b#c").as_deref(),
+            Some("https://example.com/a?b#c")
+        );
+        assert_eq!(
+            https_upgrade("http://example.com:80/").as_deref(),
+            Some("https://example.com/")
+        );
+        assert_eq!(
+            https_upgrade("http://example.com:8080/").as_deref(),
+            Some("https://example.com:8080/")
+        );
+        assert_eq!(https_upgrade("https://example.com/"), None);
+        assert_eq!(https_upgrade("ferrix://settings"), None);
+        assert_eq!(https_upgrade("http://localhost:8765/page"), None);
+        assert_eq!(https_upgrade("http://127.0.0.1/"), None);
+        assert_eq!(https_upgrade("http://192.168.1.1/"), None);
+        assert_eq!(https_upgrade("http://10.0.0.2/"), None);
+        assert_eq!(https_upgrade("http://[::1]/"), None);
+        assert_eq!(https_upgrade("http://router/"), None);
+        assert_eq!(https_upgrade("http://printer.local/"), None);
+        assert_eq!(
+            https_upgrade("http://8.8.8.8/").as_deref(),
+            Some("https://8.8.8.8/")
+        );
+    }
 
     #[test]
     fn host_for_display_is_short() {

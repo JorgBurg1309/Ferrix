@@ -23,9 +23,25 @@ pub enum ErrorKind {
     NotFound,
     /// Connection refused/reset/timed out/offline.
     Connection,
+    /// HTTPS-only mode: the site has no working https version.
+    HttpsOnly,
     /// Something else went wrong.
     Other,
 }
+
+/// Ferrix's own status for a failure WebView2 reported as UNKNOWN (0) that turned out
+/// not to be a download or a stopped load.
+pub const UNKNOWN_CONFIRMED: i32 = 1000;
+
+/// Statuses WebView2 also reports when a load turns into a download or is stopped
+/// (UNKNOWN, CONNECTION_ABORTED): only an error if no download/stop follows.
+pub fn needs_recheck(status: i32) -> bool {
+    matches!(status, 0 | 9)
+}
+
+/// Ferrix's own status for "HTTPS-only mode could not upgrade this page" (WebView2's
+/// statuses are small numbers).
+pub const HTTPS_ONLY_STATUS: i32 = 1001;
 
 /// Map `COREWEBVIEW2_WEB_ERROR_STATUS` to a kind. `None` for statuses that are not
 /// errors worth a page (navigation cancelled, e.g. by a new navigation or a download).
@@ -34,6 +50,7 @@ pub fn classify(status: i32) -> Option<ErrorKind> {
         1..=5 => ErrorKind::Certificate,
         13 => ErrorKind::NotFound,
         6 | 7 | 9..=12 => ErrorKind::Connection,
+        HTTPS_ONLY_STATUS => ErrorKind::HttpsOnly,
         14 => return None, // OPERATION_CANCELED
         0 => return None,  // UNKNOWN: also reported for aborted loads
         _ => ErrorKind::Other,
@@ -58,6 +75,7 @@ pub fn describe(status: i32, host: &str) -> (String, String, &'static str) {
         13 => "NAME_NOT_RESOLVED",
         15 => "REDIRECT_FAILED",
         17 | 18 => "AUTH_REQUIRED",
+        HTTPS_ONLY_STATUS => "HTTPS_ONLY_UNAVAILABLE",
         _ => "UNEXPECTED_ERROR",
     };
     let (title, text) = match status {
@@ -77,6 +95,12 @@ pub fn describe(status: i32, host: &str) -> (String, String, &'static str) {
             "Your connection is not private".to_string(),
             format!(
                 "The certificate of {host} is not trusted. Attackers might be trying to steal your information (for example passwords or credit cards)."
+            ),
+        ),
+        HTTPS_ONLY_STATUS => (
+            "This site has no secure version".to_string(),
+            format!(
+                "Ferrix is set to use only secure (HTTPS) connections, but {host} does not offer one. If you continue, others on the network can see and change what you send and receive."
             ),
         ),
         13 => (
@@ -127,6 +151,7 @@ pub fn render(url: &str, status: i32, theme: &str, search: impl Fn(&str) -> Stri
     let kind = match classify(status) {
         Some(ErrorKind::Certificate) => "cert",
         Some(ErrorKind::NotFound) => "notfound",
+        Some(ErrorKind::HttpsOnly) => "https",
         _ => "net",
     };
     crate::internal_pages::compose(TEMPLATE)
@@ -192,7 +217,9 @@ pub fn attach(
             }
             let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
             args.WebErrorStatus(&mut status)?;
-            if classify(status.0).is_none() {
+            // UNKNOWN (0) is checked again by the app: it is also what downloads and
+            // stopped loads report.
+            if status.0 != 0 && classify(status.0).is_none() {
                 return Ok(());
             }
             let mut src = PWSTR::null();
@@ -202,6 +229,7 @@ pub fn attach(
                 tab,
                 url,
                 status: status.0,
+                checked: !needs_recheck(status.0),
             });
         }
         Ok(())
@@ -211,15 +239,19 @@ pub fn attach(
 
 /// The user's certificate decisions this session, by (private profile, host).
 #[derive(Debug, Default)]
-pub struct CertDecisions {
+pub struct SiteDecisions {
     /// Visit despite the certificate error.
     allowed: std::collections::HashSet<(bool, String)>,
+    /// Hosts the user chose to visit over plain http although HTTPS-only mode is on.
+    http_allowed: std::collections::HashSet<(bool, String)>,
+    /// HTTPS-only mode, for normal and private windows (`[normal, private]`).
+    pub https_only: [bool; 2],
     /// Stopped allowing: show the warning again (with this error status). WebView2 keeps
     /// its own "allow" for the session, so these navigations are stopped by Ferrix.
     revoked: std::collections::HashMap<(bool, String), i32>,
 }
 
-impl CertDecisions {
+impl SiteDecisions {
     pub fn allow(&mut self, private: bool, host: &str) {
         self.revoked.remove(&(private, host.to_string()));
         self.allowed.insert((private, host.to_string()));
@@ -234,20 +266,34 @@ impl CertDecisions {
         self.allowed.contains(&(private, host.to_string()))
     }
 
+    pub fn allow_http(&mut self, private: bool, host: &str) {
+        self.http_allowed.insert((private, host.to_string()));
+    }
+
+    /// HTTPS-only mode: the https address to load instead of `url`, if any.
+    pub fn upgrade(&self, private: bool, url: &str) -> Option<String> {
+        if !self.https_only[usize::from(private)] {
+            return None;
+        }
+        let up = crate::url_util::https_upgrade(url)?;
+        let host = url::Url::parse(url).ok()?.host_str()?.to_string();
+        (!self.http_allowed.contains(&(private, host))).then_some(up)
+    }
+
     /// The error status to show instead of loading a page from `host`, if revoked.
     pub fn blocked(&self, private: bool, host: &str) -> Option<i32> {
         self.revoked.get(&(private, host.to_string())).copied()
     }
 }
 
-pub type CertAllowed = std::sync::Arc<std::sync::Mutex<CertDecisions>>;
+pub type SharedDecisions = std::sync::Arc<std::sync::Mutex<SiteDecisions>>;
 
-/// Let pages through whose certificate the user accepted (see `CertAllowed`); other
+/// Let pages through whose certificate the user accepted (see `SharedDecisions`); other
 /// certificate errors keep failing and get Ferrix's warning page.
 pub fn attach_cert(
     webview: &wry::WebView,
     private: bool,
-    allowed: CertAllowed,
+    allowed: SharedDecisions,
 ) -> windows::core::Result<()> {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_ALWAYS_ALLOW, ICoreWebView2_14,
@@ -340,7 +386,7 @@ pub fn security(display_url: &str, error: Option<bool>, bypassed: bool) -> Secur
 mod tests {
     #[test]
     fn cert_decisions() {
-        let mut d = super::CertDecisions::default();
+        let mut d = super::SiteDecisions::default();
         assert!(!d.allows(false, "a.test"));
         d.allow(false, "a.test");
         assert!(d.allows(false, "a.test"));
@@ -354,6 +400,28 @@ mod tests {
         assert_eq!(d.blocked(false, "a.test"), Some(2));
         d.allow(false, "a.test");
         assert_eq!(d.blocked(false, "a.test"), None);
+    }
+
+    #[test]
+    fn https_only_decisions() {
+        let mut d = super::SiteDecisions::default();
+        assert_eq!(d.upgrade(false, "http://a.test/x"), None, "off by default");
+        d.https_only = [true, false];
+        assert_eq!(
+            d.upgrade(false, "http://a.test/x").as_deref(),
+            Some("https://a.test/x")
+        );
+        assert_eq!(d.upgrade(true, "http://a.test/x"), None);
+        assert_eq!(d.upgrade(false, "http://localhost/"), None);
+        d.allow_http(false, "a.test");
+        assert_eq!(d.upgrade(false, "http://a.test/x"), None);
+        assert!(d.upgrade(false, "http://b.test/").is_some());
+        assert_eq!(
+            super::classify(super::HTTPS_ONLY_STATUS),
+            Some(super::ErrorKind::HttpsOnly)
+        );
+        assert!(super::needs_recheck(0) && super::needs_recheck(9));
+        assert!(!super::needs_recheck(13) && !super::needs_recheck(super::HTTPS_ONLY_STATUS));
     }
 
     #[test]

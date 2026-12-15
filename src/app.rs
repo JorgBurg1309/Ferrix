@@ -93,6 +93,12 @@ pub enum UserEvent {
         playing: bool,
         muted: bool,
     },
+    /// HTTPS-only mode stopped a navigation to http address `from`: load `to` instead.
+    HttpsUpgrade {
+        tab: TabId,
+        from: String,
+        to: String,
+    },
     /// The search engine answered with suggestions for `text`.
     RemoteSuggestions {
         window: WindowId,
@@ -113,6 +119,9 @@ pub enum UserEvent {
         tab: TabId,
         url: String,
         status: i32,
+        /// False for statuses that downloads and stopped loads also report: the app
+        /// looks again a moment later (see `nav_errors::needs_recheck`).
+        checked: bool,
     },
     PageLoad {
         tab: TabId,
@@ -164,7 +173,7 @@ pub struct App {
     tab_search_open: Option<WindowId>,
     tab_search_closed: Option<WindowId>,
     /// Hosts whose invalid certificate the user accepted (this session).
-    cert_allowed: crate::nav_errors::CertAllowed,
+    decisions: crate::nav_errors::SharedDecisions,
     /// Hosts that failed with a certificate error this session, with the error status.
     cert_bad: HashMap<(bool, String), i32>,
     /// Latest search suggestion request; older ones in flight give up.
@@ -246,6 +255,11 @@ fn random_token() -> String {
     out
 }
 
+/// Both URLs are on the same host.
+fn same_host(a: &str, b: &str) -> bool {
+    host_of(a).is_some_and(|h| host_of(b).as_deref() == Some(h.as_str()))
+}
+
 /// Host name of a URL.
 fn host_of(url: &str) -> Option<String> {
     url::Url::parse(url)
@@ -276,6 +290,10 @@ impl App {
             .map(PathBuf::from)
             .unwrap_or_else(downloads::default_download_dir);
         let web_context = WebContext::new(Some(data_dir.join("webview2")));
+        let decisions: crate::nav_errors::SharedDecisions = Default::default();
+        if let Ok(mut d) = decisions.lock() {
+            d.https_only = [profile.settings.https_only; 2];
+        }
         App {
             proxy,
             windows: HashMap::new(),
@@ -289,7 +307,7 @@ impl App {
             next_group_id: 0,
             tab_search_open: None,
             suggest_gen: Default::default(),
-            cert_allowed: Default::default(),
+            decisions,
             cert_bad: HashMap::new(),
             tab_search_closed: None,
             token: random_token(),
@@ -898,7 +916,7 @@ impl App {
         let p_title = self.proxy.clone();
         let p_nav = self.proxy.clone();
         let p_new = self.proxy.clone();
-        let certs = self.cert_allowed.clone();
+        let certs = self.decisions.clone();
         let mut builder = WebViewBuilder::new_with_web_context(Self::context(
             &mut self.web_context,
             &mut self.private_context,
@@ -939,7 +957,17 @@ impl App {
                 if let Some(status) = host_of(&url)
                     .and_then(|h| certs.lock().ok().and_then(|d| d.blocked(private, &h)))
                 {
-                    let _ = p_nav.send_event(UserEvent::NavError { tab, url, status });
+                    let _ = p_nav.send_event(UserEvent::NavError {
+                        tab,
+                        url,
+                        status,
+                        checked: true,
+                    });
+                    return false;
+                }
+                // HTTPS-only mode: try the secure address instead.
+                if let Some(to) = certs.lock().ok().and_then(|d| d.upgrade(private, &url)) {
+                    let _ = p_nav.send_event(UserEvent::HttpsUpgrade { tab, from: url, to });
                     return false;
                 }
                 let _ = p_nav.send_event(UserEvent::Navigating { tab, url });
@@ -974,8 +1002,7 @@ impl App {
         if let Err(e) = crate::nav_errors::attach(&webview, tab, self.proxy.clone()) {
             eprintln!("[app] navigation hook failed: {e}");
         }
-        if let Err(e) = crate::nav_errors::attach_cert(&webview, private, self.cert_allowed.clone())
-        {
+        if let Err(e) = crate::nav_errors::attach_cert(&webview, private, self.decisions.clone()) {
             eprintln!("[app] certificate hook failed: {e}");
         }
         if let Err(e) = crate::wv2::attach_audio(&webview, tab, self.proxy.clone()) {
@@ -1014,6 +1041,9 @@ impl App {
             cert_error: false,
             error_at: None,
             error_pending: false,
+            error_status: 0,
+            upgraded: None,
+            quiet_at: None,
             pinned: false,
             muted: false,
             audible: false,
@@ -1320,6 +1350,12 @@ impl App {
             } => {
                 let wid = self.window_of_tab(tab);
                 let private = wid.is_some_and(|w| self.is_private(w));
+                if let Some(t) = wid
+                    .and_then(|w| self.windows.get_mut(&w))
+                    .and_then(|w| w.tab_mut(tab))
+                {
+                    t.quiet_at = Some(std::time::Instant::now());
+                }
                 let p = self.profile_mut(private);
                 let did = p.downloads.start(&url, &path, total, now);
                 p.downloads_dirty = true;
@@ -1644,7 +1680,7 @@ impl App {
             .get(&(private, host.clone()))
             .copied()
             .unwrap_or(5);
-        if let Ok(mut d) = self.cert_allowed.lock() {
+        if let Ok(mut d) = self.decisions.lock() {
             d.revoke(private, &host, status);
         }
         self.show_error_page(tab, &url, status);
@@ -1814,6 +1850,7 @@ impl App {
             "showBookmarksBar": s.show_bookmarks_bar,
             "restoreSession": s.restore_session,
             "searchSuggestions": s.search_suggestions,
+            "httpsOnly": s.https_only,
             "verticalTabs": s.vertical_tabs,
             "downloadDir": self.download_dir.borrow().display().to_string(),
         })
@@ -1837,6 +1874,16 @@ impl App {
             "restoreSession" => self.profile_mut(private).settings.restore_session = as_bool,
             "searchSuggestions" => {
                 self.profile_mut(private).settings.search_suggestions = as_bool;
+            }
+            "httpsOnly" => {
+                self.profile_mut(private).settings.https_only = as_bool;
+                if let Ok(mut d) = self.decisions.lock() {
+                    d.https_only[usize::from(private)] = as_bool;
+                    if !private && self.private_profile.is_none() {
+                        // A private session started later copies these settings.
+                        d.https_only[1] = as_bool;
+                    }
+                }
             }
             "verticalTabs" => {
                 self.set_vertical_tabs(as_bool);
@@ -2023,7 +2070,49 @@ impl App {
                 }
             }
             UserEvent::PageLoad { tab, started, url } => self.on_page_load(tab, started, url),
-            UserEvent::NavError { tab, url, status } => {
+            UserEvent::NavError {
+                tab,
+                url,
+                status,
+                checked: false,
+            } => {
+                // Also what a load that became a download or was stopped reports. Look
+                // again in a moment, when those have shown up.
+                let proxy = self.proxy.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    let _ = proxy.send_event(UserEvent::NavError {
+                        tab,
+                        url,
+                        status,
+                        checked: true,
+                    });
+                });
+            }
+            UserEvent::NavError {
+                tab, url, status, ..
+            } => {
+                if crate::nav_errors::needs_recheck(status) {
+                    let quiet = self
+                        .window_of_tab(tab)
+                        .and_then(|wid| self.windows.get(&wid))
+                        .and_then(|w| w.tab(tab))
+                        .is_none_or(|t| {
+                            t.quiet_at
+                                .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(3))
+                                || t.loading && !same_host(&t.url, &url)
+                                || t.url != url && !same_host(&t.url, &url)
+                        });
+                    if quiet {
+                        return;
+                    }
+                }
+                // UNKNOWN has no page of its own: show it as "something went wrong".
+                let status = if status == 0 {
+                    crate::nav_errors::UNKNOWN_CONFIRMED
+                } else {
+                    status
+                };
                 let again = self
                     .window_of_tab(tab)
                     .and_then(|wid| self.windows.get(&wid))
@@ -2033,7 +2122,16 @@ impl App {
                             && t.error_at
                                 .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(1))
                     });
-                if !again {
+                // The https version of a page HTTPS-only mode upgraded failed: offer http.
+                let fallback = self
+                    .window_of_tab(tab)
+                    .and_then(|wid| self.windows.get(&wid))
+                    .and_then(|w| w.tab(tab))
+                    .and_then(|t| t.upgraded.clone())
+                    .filter(|(to, _)| same_host(to, &url));
+                if let Some((_, from)) = fallback {
+                    self.show_error_page(tab, &from, crate::nav_errors::HTTPS_ONLY_STATUS);
+                } else if !again {
                     self.show_error_page(tab, &url, status);
                 }
             }
@@ -2050,6 +2148,7 @@ impl App {
                     self.push_state(wid);
                 }
             }
+            UserEvent::HttpsUpgrade { tab, from, to } => self.https_upgrade(tab, from, to),
             UserEvent::RemoteSuggestions {
                 window,
                 text,
@@ -3189,6 +3288,30 @@ impl App {
         }
     }
 
+    /// HTTPS-only mode: load the https address instead of the http one. An https page that
+    /// sends us back to http (a redirect loop) gets the HTTPS-only warning.
+    fn https_upgrade(&mut self, tab: TabId, from: String, to: String) {
+        let Some(wid) = self.window_of_tab(tab) else {
+            return;
+        };
+        let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) else {
+            return;
+        };
+        if t.upgraded
+            .as_ref()
+            .is_some_and(|(prev, _)| same_host(prev, &to))
+        {
+            self.show_error_page(tab, &from, crate::nav_errors::HTTPS_ONLY_STATUS);
+            return;
+        }
+        t.upgraded = Some((to.clone(), from));
+        let _ = t.webview.load_url(&to);
+        t.url = to;
+        t.loading = true;
+        t.error_pending = false;
+        self.after_change(wid);
+    }
+
     /// Replace a failed page with Ferrix's error page.
     fn show_error_page(&mut self, tab: TabId, url: &str, status: i32) {
         let Some(wid) = self.window_of_tab(tab) else {
@@ -3207,6 +3330,8 @@ impl App {
             return;
         };
         t.error_url = Some(url.to_string());
+        t.error_status = status;
+        t.upgraded = None;
         t.error_at = Some(std::time::Instant::now());
         t.error_pending = true;
         t.cert_error =
@@ -3265,6 +3390,7 @@ impl App {
             }),
             Msg::Stop => {
                 self.with_active(wid, |t| {
+                    t.quiet_at = Some(std::time::Instant::now());
                     let _ = t.webview.evaluate_script("window.stop()");
                     t.loading = false;
                 });
@@ -3392,6 +3518,28 @@ impl App {
             }
             Msg::OmniHide => self.hide_omni(wid),
             Msg::SiteInfo { x, y } => self.open_site_info(wid, x, y),
+            Msg::HttpProceed { url } => {
+                let Some(tab) = from_tab else {
+                    return;
+                };
+                let private = self.is_private(wid);
+                let ok = self
+                    .windows
+                    .get(&wid)
+                    .and_then(|w| w.tab(tab))
+                    .is_some_and(|t| {
+                        t.error_status == crate::nav_errors::HTTPS_ONLY_STATUS
+                            && t.error_url.as_deref() == Some(url.as_str())
+                    });
+                if let (true, Some(h)) = (ok, host_of(&url)) {
+                    if let Ok(mut d) = self.decisions.lock() {
+                        d.allow_http(private, &h);
+                    }
+                    self.navigate_tab(wid, tab, &url);
+                } else {
+                    eprintln!("[ipc] http fallback refused for {url}");
+                }
+            }
             Msg::CertProceed { url } => {
                 let Some(tab) = from_tab else {
                     return;
@@ -3403,7 +3551,7 @@ impl App {
                     .and_then(|w| w.tab(tab))
                     .is_some_and(|t| t.cert_error && t.error_url.as_deref() == Some(url.as_str()));
                 if let (true, Some(h)) = (ok, host_of(&url)) {
-                    if let Ok(mut d) = self.cert_allowed.lock() {
+                    if let Ok(mut d) = self.decisions.lock() {
                         d.allow(private, &h);
                     }
                     self.navigate_tab(wid, tab, &url);
@@ -3473,6 +3621,10 @@ impl App {
                             t.refresh_nav_state();
                             self.after_change(wid);
                             return;
+                        }
+                        if url.starts_with("https://") {
+                            // The upgraded page loaded: HTTPS-only mode is done with it.
+                            t.upgraded = None;
                         }
                         t.url = url.clone();
                         if !title.is_empty() {

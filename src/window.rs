@@ -68,6 +68,13 @@ pub struct Tab {
     pub error_at: Option<std::time::Instant>,
     /// The error page was requested but has not started loading yet.
     pub error_pending: bool,
+    /// Status of the error page shown (WebView2 status, or nav_errors::HTTPS_ONLY_STATUS).
+    pub error_status: i32,
+    /// When a load in this tab last ended without an error of its own (download
+    /// started, stopped by the user): an UNKNOWN failure around then is not an error.
+    pub quiet_at: Option<std::time::Instant>,
+    /// HTTPS-only mode: (https address being tried, the http address asked for).
+    pub upgraded: Option<(String, String)>,
     /// Pinned tabs sit compactly at the start of the strip.
     pub pinned: bool,
     pub muted: bool,
