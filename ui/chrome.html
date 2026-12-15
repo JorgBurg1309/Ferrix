@@ -300,7 +300,7 @@
     post({ cmd: "activateTab", id });
     const rects = [...tabsEl.children].map((c) => c.getBoundingClientRect());
     drag = { id, el: tab, startX: e.clientX, startY: e.clientY, moved: false, index: [...tabsEl.children].indexOf(tab), rects, target: -1, out: false };
-    tab.setPointerCapture(e.pointerId);
+    try { tab.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events in tests */ }
   });
   tabsEl.addEventListener("pointermove", (e) => {
     if (!drag) return;
