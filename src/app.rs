@@ -2256,6 +2256,12 @@ impl App {
             "back" => self.handle_msg(target, wid, None, Msg::Back),
             "forward" => self.handle_msg(target, wid, None, Msg::Forward),
             "home" => self.handle_msg(target, wid, None, Msg::Home),
+            "menu" => {
+                if let Some(w) = self.windows.get_mut(&wid) {
+                    let _ = w.chrome.focus();
+                    w.chrome_js("document.getElementById('menu').click()".into());
+                }
+            }
             "themeSystem" | "themeLight" | "themeDark" => {
                 let id = name.trim_start_matches("theme").to_lowercase();
                 self.set_setting(false, "theme", &json!(id));

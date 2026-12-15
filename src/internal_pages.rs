@@ -105,4 +105,35 @@ mod tests {
             .unwrap();
         assert_eq!(handle(req).status(), StatusCode::NOT_FOUND);
     }
+
+    /// Every keyboard shortcut the browser handles is listed on ferrix://shortcuts.
+    #[test]
+    fn shortcuts_page_lists_every_shortcut() {
+        let js = include_str!("../ui/shortcuts.js");
+        let start = js.find("const MAP = {").unwrap();
+        let end = start + js[start..].find("};").unwrap();
+        let display = |combo: &str| -> String {
+            combo
+                .replace("ArrowLeft", "Left")
+                .replace("ArrowRight", "Right")
+                .replace("PageDown", "PgDn")
+                .replace("PageUp", "PgUp")
+                .replace("Ctrl+Shift+=", "Ctrl++")
+                .replace("Ctrl+Shift++", "Ctrl++")
+                .replace("Ctrl+=", "Ctrl++")
+                .replace("Ctrl+Shift+-", "Ctrl+-")
+                .replace("BrowserBack", "Mouse button 4")
+                .replace("BrowserForward", "Mouse button 5")
+        };
+        let mut missing = Vec::new();
+        for part in js[start..end].split('"').skip(1).step_by(4) {
+            let shown = display(part);
+            if !SHORTCUTS.contains(&format!("\"{shown}\"")) && !SHORTCUTS.contains(&shown) {
+                missing.push(part.to_string());
+            }
+        }
+        assert!(missing.is_empty(), "not on the shortcuts page: {missing:?}");
+        // Ctrl+1..9 are generated in a loop.
+        assert!(SHORTCUTS.contains("Ctrl+1 ... Ctrl+8") && SHORTCUTS.contains("Ctrl+9"));
+    }
 }

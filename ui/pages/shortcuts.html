@@ -29,16 +29,21 @@
       ["Close a tab", "Middle-click the tab"]]],
     ["Navigation", [
       ["Focus address bar", "Ctrl+L", "Alt+D", "F6"], ["Back", "Alt+Left"], ["Forward", "Alt+Right"],
-      ["Reload", "Ctrl+R", "F5"], ["Stop loading", "Esc"], ["Home page", "Alt+Home"],
+      ["Reload", "Ctrl+R", "F5"], ["Reload ignoring cache", "Ctrl+Shift+R", "Ctrl+F5", "Shift+F5"],
+      ["Back / forward with the mouse", "Mouse button 4 / Mouse button 5"], ["Stop loading", "Esc"], ["Home page", "Alt+Home"],
       ["Open address in a new tab", "Alt+Enter (in address bar)"], ["Search instead of opening a URL", "Start with ?"]]],
     ["Page", [
-      ["Find in page", "Ctrl+F"], ["Next / previous match", "Enter / Shift+Enter", "F3 / Shift+F3"], ["Close find bar", "Esc"],
+      ["Find in page", "Ctrl+F"], ["Next / previous match", "Enter / Shift+Enter", "F3 / Shift+F3", "Ctrl+G / Ctrl+Shift+G"], ["Close find bar", "Esc"],
       ["Zoom in", "Ctrl++", "Ctrl+wheel"], ["Zoom out", "Ctrl+-"], ["Reset zoom", "Ctrl+0"],
       ["Full screen", "F11"], ["Print", "Ctrl+P"], ["Developer tools", "F12", "Ctrl+Shift+I"]]],
     ["Browser", [
       ["Bookmark this page", "Ctrl+D"], ["Show / hide bookmarks bar", "Ctrl+Shift+B"], ["Bookmark manager", "Ctrl+Shift+O"],
       ["History", "Ctrl+H"], ["Downloads", "Ctrl+J"], ["Settings", "Ctrl+,"], ["Clear browsing data", "Ctrl+Shift+Delete"],
-      ["Keyboard shortcuts", "Ctrl+/"]]],
+      ["Keyboard shortcuts", "Ctrl+/"], ["Open the Ferrix menu", "Alt+F"]]],
+    ["Window UI with the keyboard", [
+      ["Move between controls", "Tab / Shift+Tab"], ["Move between tabs (tab strip focused)", "Left / Right", "Up / Down (side tabs)"],
+      ["First / last tab (tab strip focused)", "Home / End"], ["Select / close the focused tab", "Enter / Delete"],
+      ["Menu: move / choose / close", "Up / Down", "Enter", "Esc"]]],
   ];
   const kbd = (s) => s.split(" / ").map((p) => '<kbd>' + rb.esc(p) + '</kbd>').join(" / ");
   document.getElementById("grid").innerHTML = groups.map(([title, rows]) =>
