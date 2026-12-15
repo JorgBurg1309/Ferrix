@@ -289,6 +289,26 @@ impl BrowserWindow {
     }
 }
 
+/// Whether a client point (logical px) is over the tab strip of a window: the tab shelf
+/// (and the command bar above it) for horizontal tabs, the sidebar for vertical tabs.
+pub fn in_tab_drop_zone(
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    inset: f64,
+    vertical: bool,
+) -> bool {
+    if x < 0.0 || x > width || y < 0.0 || y > height {
+        return false;
+    }
+    if vertical {
+        y < inset + COMMAND_H || x <= SIDEBAR_W
+    } else {
+        y <= inset + COMMAND_H + SHELF_H
+    }
+}
+
 /// Make a JS call expression `fn(<json>)`.
 pub fn js_call(func: &str, arg: &serde_json::Value) -> String {
     format!("{func}({arg})")
@@ -320,6 +340,21 @@ mod tests {
         // off-grid values snap to the next level
         assert_eq!(step_zoom(1.05, 1), 1.1);
         assert_eq!(step_zoom(1.05, -1), 1.0);
+    }
+
+    #[test]
+    fn tab_drop_zone() {
+        // horizontal: command bar + shelf
+        assert!(in_tab_drop_zone(300.0, 60.0, 1000.0, 800.0, 0.0, false));
+        assert!(in_tab_drop_zone(300.0, 10.0, 1000.0, 800.0, 0.0, false));
+        assert!(!in_tab_drop_zone(300.0, 200.0, 1000.0, 800.0, 0.0, false));
+        assert!(!in_tab_drop_zone(-5.0, 60.0, 1000.0, 800.0, 0.0, false));
+        // maximized: inset moves the shelf down
+        assert!(in_tab_drop_zone(300.0, 90.0, 1000.0, 800.0, 8.0, false));
+        // vertical: sidebar
+        assert!(in_tab_drop_zone(100.0, 500.0, 1000.0, 800.0, 0.0, true));
+        assert!(!in_tab_drop_zone(400.0, 500.0, 1000.0, 800.0, 0.0, true));
+        assert!(!in_tab_drop_zone(100.0, 900.0, 1000.0, 800.0, 0.0, true));
     }
 
     #[test]

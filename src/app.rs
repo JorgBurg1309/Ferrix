@@ -51,6 +51,13 @@ pub enum UserEvent {
         url: String,
         body: String,
     },
+    /// Where a tab dragged from window `from` goes in window `to`'s tab strip.
+    TabDropIndex {
+        from: WindowId,
+        to: WindowId,
+        tab: TabId,
+        index: usize,
+    },
     /// A navigation failed (connection or certificate error): show the error page.
     NavError {
         tab: TabId,
@@ -428,6 +435,98 @@ impl App {
         self.windows.insert(wid, bw);
         self.last_focused = Some(wid);
         Some(wid)
+    }
+
+    /// Another window (same kind, normal or private) whose tab shelf/sidebar is under
+    /// the logical screen point; with the point in that window's client coordinates.
+    fn tab_drop_target(&self, from: WindowId, x: f64, y: f64) -> Option<(WindowId, f64, f64)> {
+        let private = self.windows.get(&from)?.private;
+        self.windows
+            .iter()
+            .filter(|(id, w)| **id != from && w.private == private && !w.fullscreen)
+            .filter(|(_, w)| w.window.is_visible() && !w.window.is_minimized())
+            .find_map(|(id, w)| {
+                let sf = w.window.scale_factor();
+                let origin = w.window.inner_position().ok()?.to_logical::<f64>(sf);
+                let size = w.window.inner_size().to_logical::<f64>(sf);
+                let (cx, cy) = (x - origin.x, y - origin.y);
+                crate::window::in_tab_drop_zone(
+                    cx,
+                    cy,
+                    size.width,
+                    size.height,
+                    w.top_inset(),
+                    w.vertical_tabs,
+                )
+                .then_some((*id, cx, cy))
+            })
+    }
+
+    /// A tab was dragged out of its strip and released at logical screen (`x`, `y`):
+    /// move it into the window under the pointer, or into a new window there.
+    fn drop_tab_outside(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        wid: WindowId,
+        id: TabId,
+        x: f64,
+        y: f64,
+    ) {
+        if let Some((dst, cx, cy)) = self.tab_drop_target(wid, x, y) {
+            // Ask the target's tab strip where the tab goes; the answer comes back as
+            // `UserEvent::TabDropIndex`.
+            let proxy = self.proxy.clone();
+            let js = format!("rb.dropIndex({cx},{cy})");
+            let _ = self.windows[&dst]
+                .chrome
+                .evaluate_script_with_callback(&js, move |r| {
+                    let index = r.trim().parse::<usize>().unwrap_or(usize::MAX);
+                    let _ = proxy.send_event(UserEvent::TabDropIndex {
+                        from: wid,
+                        to: dst,
+                        tab: id,
+                        index,
+                    });
+                });
+        } else {
+            self.detach_tab(target, wid, id, x, y);
+        }
+    }
+
+    /// Move a tab (live webview) from one window into another at `index`.
+    fn move_tab_to_window(&mut self, from: WindowId, to: WindowId, id: TabId, index: usize) {
+        if from == to || !self.windows.contains_key(&to) {
+            return;
+        }
+        let Some(w) = self.windows.get_mut(&from) else {
+            return;
+        };
+        let Some(idx) = w.tab_index(id) else {
+            return;
+        };
+        let was_active = idx == w.tabs.active_index();
+        let Some(tab) = w.tabs.remove(idx) else {
+            return;
+        };
+        let source_empty = w.tabs.is_empty();
+        let dw = self.windows.get_mut(&to).expect("checked above");
+        let _ = tab.webview.reparent(dw.window.hwnd());
+        let index = index.min(dw.tabs.len());
+        dw.tabs.insert(index, tab);
+        dw.layout();
+        self.activate_index(to, index);
+        if let Some(dw) = self.windows.get(&to) {
+            dw.window.set_focus();
+        }
+        if source_empty {
+            self.close_window(from);
+        } else if was_active {
+            let a = self.windows[&from].tabs.active_index();
+            self.activate_index(from, a);
+        } else {
+            self.after_change(from);
+        }
+        self.session_dirty = true;
     }
 
     /// Move a tab (with its live webview, history and zoom) into a new window
@@ -1589,6 +1688,12 @@ impl App {
             }
             UserEvent::PageLoad { tab, started, url } => self.on_page_load(tab, started, url),
             UserEvent::NavError { tab, url, status } => self.show_error_page(tab, &url, status),
+            UserEvent::TabDropIndex {
+                from,
+                to,
+                tab,
+                index,
+            } => self.move_tab_to_window(from, to, tab, index),
             UserEvent::TitleChanged { tab, title } => {
                 if let Some(wid) = self.window_of_tab(tab) {
                     if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) {
@@ -1655,6 +1760,12 @@ impl App {
                 None => automation::log(&format!("bad msg {body}")),
             },
             C::Dump => automation::log(&format!("dump {}", self.debug_state())),
+            C::MoveWindow(x, y) => {
+                let w = &self.windows[&wid];
+                w.window.set_maximized(false);
+                w.window
+                    .set_outer_position(tao::dpi::LogicalPosition::new(x, y));
+            }
             C::Log(t) => automation::log(&format!("---- {t}")),
             C::Quit => {
                 let ids: Vec<_> = self.windows.keys().copied().collect();
@@ -1825,7 +1936,7 @@ impl App {
                 id,
                 screen_x,
                 screen_y,
-            } => self.detach_tab(target, wid, id, screen_x, screen_y),
+            } => self.drop_tab_outside(target, wid, id, screen_x, screen_y),
             Msg::WindowDrag => {
                 self.close_menu(wid);
                 if let Some(w) = self.windows.get(&wid) {

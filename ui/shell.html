@@ -345,6 +345,17 @@
         $("find-wrap").classList.toggle("nomatch", !!s.find.query && !s.find.count);
       }
     },
+    /** Index a tab dropped at client (x, y) gets in this window's tab strip. */
+    dropIndex(x, y) {
+      const tabs = [...$("tabs").querySelectorAll(".tab")];
+      const v = vertical();
+      let i = 0;
+      for (const t of tabs) {
+        const r = t.getBoundingClientRect();
+        if ((v ? y : x) > (v ? r.top + r.height / 2 : r.left + r.width / 2)) i++;
+      }
+      return i;
+    },
     focusAddress() {
       const a = $("address");
       a.focus();
@@ -494,7 +505,7 @@
     if (!drag) return;
     const d = drag;
     drag = null;
-    if (d.moved && d.out && state && state.tabs.length > 1) {
+    if (d.moved && d.out && state) {
       post({ cmd: "detachTab", id: d.id, screenX: e.screenX, screenY: e.screenY });
     } else if (d.moved && d.target >= 0 && d.target !== d.index) {
       post({ cmd: "moveTab", id: d.id, index: d.target });

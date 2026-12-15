@@ -7,6 +7,7 @@
 //! - `short <name>`         trigger a keyboard-shortcut command (e.g. `newTab`)
 //! - `msg <json>`           inject a browser-UI IPC message
 //! - `dump`                 log the browser state as JSON
+//! - `movewindow <x> <y>`   move the focused window (logical screen px)
 //! - `shot <name>`          screenshot the window to `shots/<name>.png` (tools/shot.ps1)
 //! - `screen <name>`        capture the window from the screen (tools/screen.ps1; shows
 //!   Mica and the caption buttons, needs an unlocked desktop)
@@ -29,6 +30,8 @@ pub enum Command {
     Shortcut(String),
     Msg(String),
     Dump,
+    /// Move the focused window to a logical screen position.
+    MoveWindow(f64, f64),
     Log(String),
     Quit,
 }
@@ -125,6 +128,12 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                 "short" => Command::Shortcut(arg),
                 "msg" => Command::Msg(arg),
                 "dump" => Command::Dump,
+                "movewindow" => {
+                    let mut it = arg
+                        .split_whitespace()
+                        .map(|v| v.parse::<f64>().unwrap_or(0.0));
+                    Command::MoveWindow(it.next().unwrap_or(0.0), it.next().unwrap_or(0.0))
+                }
                 "log" => Command::Log(arg),
                 "quit" => Command::Quit,
                 other => {
