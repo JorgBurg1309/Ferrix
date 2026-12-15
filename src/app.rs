@@ -26,7 +26,7 @@ use wry::{
     NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
 };
 
-const CHROME_HTML: &str = include_str!("../ui/chrome.html");
+const CHROME_HTML: &str = include_str!("../ui/shell.html");
 const SHORTCUTS_JS: &str = include_str!("../ui/shortcuts.js");
 const CONTENT_JS: &str = include_str!("../ui/content.js");
 const FIND_JS: &str = include_str!("../ui/find.js");
@@ -106,6 +106,8 @@ pub struct App {
     parked: Vec<(WindowId, Tab)>,
     /// Window that most recently had focus.
     last_focused: Option<WindowId>,
+    /// User agent for web pages (engine default with our brand token).
+    user_agent: Option<String>,
 }
 
 /// A fresh folder for one private session's WebView2 data.
@@ -113,7 +115,7 @@ fn new_private_data_dir() -> PathBuf {
     use std::sync::atomic::{AtomicU32, Ordering};
     static N: AtomicU32 = AtomicU32::new(0);
     std::env::temp_dir().join(format!(
-        "RustBrowser-private-{}-{}",
+        "RustSurf-private-{}-{}",
         std::process::id(),
         N.fetch_add(1, Ordering::Relaxed)
     ))
@@ -135,13 +137,13 @@ pub fn cleanup_stale_private_dirs() {
     let Ok(entries) = std::fs::read_dir(std::env::temp_dir()) else {
         return;
     };
-    let own = format!("RustBrowser-private-{}-", std::process::id());
+    let own = format!("RustSurf-private-{}-", std::process::id());
     for e in entries.flatten() {
         let p = e.path();
         let stale = p
             .file_name()
             .and_then(|n| n.to_str())
-            .is_some_and(|n| n.starts_with("RustBrowser-private-") && !n.starts_with(&own));
+            .is_some_and(|n| n.starts_with("RustSurf-private-") && !n.starts_with(&own));
         if stale {
             // Fails harmlessly if another running instance still uses it.
             let _ = std::fs::remove_dir_all(&p);
@@ -207,6 +209,7 @@ impl App {
             parked: Vec::new(),
             session_dirty: false,
             last_focused: None,
+            user_agent: None,
         }
     }
 
@@ -318,9 +321,9 @@ impl App {
         }
         let mut builder = WindowBuilder::new()
             .with_title(if private {
-                "Rust Browser (Private)"
+                "RustSurf (Private)"
             } else {
-                "Rust Browser"
+                "RustSurf"
             })
             .with_inner_size(LogicalSize::new(1280.0, 820.0))
             .with_min_inner_size(LogicalSize::new(480.0, 300.0))
@@ -361,6 +364,10 @@ impl App {
         .build_as_child(&window)
         .map_err(|e| eprintln!("[app] chrome webview failed: {e}"))
         .ok()?;
+        if self.user_agent.is_none() {
+            self.user_agent = crate::wv2::default_user_agent(&chrome)
+                .map(|ua| crate::wv2::branded_user_agent(&ua));
+        }
 
         let bw = BrowserWindow {
             window,
@@ -601,54 +608,58 @@ impl App {
         let p_title = self.proxy.clone();
         let p_nav = self.proxy.clone();
         let p_new = self.proxy.clone();
-        let webview = WebViewBuilder::new_with_web_context(Self::context(
+        let mut builder = WebViewBuilder::new_with_web_context(Self::context(
             &mut self.web_context,
             &mut self.private_context,
             private,
-        ))
-        .with_url(url)
-        .with_bounds(rect)
-        .with_visible(visible)
-        .with_focused(visible)
-        .with_initialization_script(page_init_script(&self.token))
-        .with_custom_protocol(url_util::INTERNAL_SCHEME.into(), |_id, req| {
-            internal_pages::handle(req)
-        })
-        .with_ipc_handler(move |req| {
-            let url = req.uri().to_string();
-            let _ = p_ipc.send_event(UserEvent::ContentIpc {
-                tab,
-                url,
-                body: req.into_body(),
-            });
-        })
-        .with_on_page_load_handler(move |ev, url| {
-            let _ = p_load.send_event(UserEvent::PageLoad {
-                tab,
-                started: matches!(ev, PageLoadEvent::Started),
-                url,
-            });
-        })
-        .with_document_title_changed_handler(move |title| {
-            let _ = p_title.send_event(UserEvent::TitleChanged { tab, title });
-        })
-        .with_navigation_handler(move |url| {
-            let _ = p_nav.send_event(UserEvent::Navigating { tab, url });
-            true
-        })
-        .with_new_window_req_handler(move |url, _features| {
-            let _ = p_new.send_event(UserEvent::NewWindowRequest { tab, url });
-            NewWindowResponse::Deny
-        })
-        .with_browser_accelerator_keys(false)
-        .with_hotkeys_zoom(false)
-        .with_devtools(true)
-        .with_incognito(private)
-        .with_theme(theme)
-        .with_background_color(background)
-        .build_as_child(&w.window)
-        .map_err(|e| eprintln!("[app] content webview failed: {e}"))
-        .ok()?;
+        ));
+        if let Some(ua) = &self.user_agent {
+            builder = builder.with_user_agent(ua);
+        }
+        let webview = builder
+            .with_url(url)
+            .with_bounds(rect)
+            .with_visible(visible)
+            .with_focused(visible)
+            .with_initialization_script(page_init_script(&self.token))
+            .with_custom_protocol(url_util::INTERNAL_SCHEME.into(), |_id, req| {
+                internal_pages::handle(req)
+            })
+            .with_ipc_handler(move |req| {
+                let url = req.uri().to_string();
+                let _ = p_ipc.send_event(UserEvent::ContentIpc {
+                    tab,
+                    url,
+                    body: req.into_body(),
+                });
+            })
+            .with_on_page_load_handler(move |ev, url| {
+                let _ = p_load.send_event(UserEvent::PageLoad {
+                    tab,
+                    started: matches!(ev, PageLoadEvent::Started),
+                    url,
+                });
+            })
+            .with_document_title_changed_handler(move |title| {
+                let _ = p_title.send_event(UserEvent::TitleChanged { tab, title });
+            })
+            .with_navigation_handler(move |url| {
+                let _ = p_nav.send_event(UserEvent::Navigating { tab, url });
+                true
+            })
+            .with_new_window_req_handler(move |url, _features| {
+                let _ = p_new.send_event(UserEvent::NewWindowRequest { tab, url });
+                NewWindowResponse::Deny
+            })
+            .with_browser_accelerator_keys(false)
+            .with_hotkeys_zoom(false)
+            .with_devtools(true)
+            .with_incognito(private)
+            .with_theme(theme)
+            .with_background_color(background)
+            .build_as_child(&w.window)
+            .map_err(|e| eprintln!("[app] content webview failed: {e}"))
+            .ok()?;
         let dir = self.download_dir.clone();
         let hooked = download_hook::attach(&webview, tab, self.proxy.clone(), move |suggested| {
             let name = suggested
@@ -918,7 +929,7 @@ impl App {
             .collect()
     }
 
-    /// Update rb://downloads pages (one item, or the whole list).
+    /// Update rustsurf://downloads pages (one item, or the whole list).
     fn refresh_downloads(&mut self, private: bool, item: Option<u64>) {
         let msg = match item.and_then(|id| self.profile(private).downloads.get(id)) {
             Some(d) => json!({"type": "downloadUpdate", "item": Self::download_json(d)}),
@@ -1107,7 +1118,7 @@ impl App {
 
     /// Open an internal page in a new tab, or switch to it if already open.
     fn open_internal(&mut self, wid: WindowId, page: &str) {
-        let real = url_util::internal_to_real(&format!("rb://{page}"));
+        let real = url_util::internal_to_real(&format!("rustsurf://{page}"));
         let existing = self.windows.get(&wid).and_then(|w| {
             w.tabs
                 .position(|t| url_util::internal_page_name(&t.url).as_deref() == Some(page))
@@ -1939,7 +1950,7 @@ impl App {
             "settings" => self.open_internal(wid, "settings"),
             "shortcuts" => self.open_internal(wid, "shortcuts"),
             "clearData" => {
-                let url = url_util::internal_to_real("rb://settings#clear");
+                let url = url_util::internal_to_real("rustsurf://settings#clear");
                 self.create_tab(wid, &url, None, true);
             }
             "bookmark" => self.toggle_bookmark(wid),

@@ -28,7 +28,7 @@
 <body>
 <header class="top"><h1>Settings</h1><span class="saved" id="saved">Saved</span></header>
 <nav class="side"><a href="#startup">On startup</a><a href="#search">Search engine</a><a href="#appearance">Appearance</a>
-  <a href="#downloads">Downloads</a><a href="#privacy">Privacy</a><a href="rb://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
+  <a href="#downloads">Downloads</a><a href="#privacy">Privacy</a><a href="rustsurf://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
 <main>
   <div class="card private-only"><div class="note">This is a private window: changes made here apply only to this private session and are not saved.</div></div>
 
@@ -100,7 +100,7 @@
     $("bmbar").checked = m.showBookmarksBar;
     $("restore").checked = m.restoreSession;
     $("dldir").value = m.downloadDir;
-    const isNewtab = m.homepage === "rb://newtab";
+    const isNewtab = m.homepage === "rustsurf://newtab";
     $("home-newtab").checked = isNewtab;
     $("home-custom").checked = !isNewtab;
     if (!isNewtab) $("home-url").value = m.homepage;
@@ -113,14 +113,14 @@
   $("bmbar").onchange = () => set("showBookmarksBar", $("bmbar").checked);
   $("restore").onchange = () => set("restoreSession", $("restore").checked);
   $("dldir").onchange = () => set("downloadDir", $("dldir").value);
-  $("home-newtab").onchange = () => set("homepage", "rb://newtab");
+  $("home-newtab").onchange = () => set("homepage", "rustsurf://newtab");
   $("home-custom").onchange = () => { if ($("home-url").value.trim()) set("homepage", $("home-url").value); else $("home-url").focus(); };
-  $("home-url").addEventListener("change", () => { $("home-custom").checked = true; set("homepage", $("home-url").value || "rb://newtab"); });
+  $("home-url").addEventListener("change", () => { $("home-custom").checked = true; set("homepage", $("home-url").value || "rustsurf://newtab"); });
   $("home-url").addEventListener("focus", () => { $("home-custom").checked = true; });
   $("clear").onclick = () => {
     rb.send({ cmd: "settings.clearData", history: $("c-history").checked, downloads: $("c-downloads").checked, cookies: $("c-cookies").checked });
   };
-  $("shortcuts-link").onclick = (e) => { e.preventDefault(); rb.send({ cmd: "openUrl", url: "rb://shortcuts", newTab: false }); };
+  $("shortcuts-link").onclick = (e) => { e.preventDefault(); rb.send({ cmd: "openUrl", url: "rustsurf://shortcuts", newTab: false }); };
   if (location.hash === "#clear") setTimeout(() => $("privacy").scrollIntoView(), 100);
   rb.send({ cmd: "settings.get" });
 </script>

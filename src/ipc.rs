@@ -74,7 +74,7 @@ pub enum Msg {
         index: usize,
     },
 
-    // ---- internal rb:// pages ----
+    // ---- internal rustsurf:// pages ----
     #[serde(rename = "newtab.data")]
     NewtabData,
     #[serde(rename = "history.query")]
@@ -200,7 +200,7 @@ impl Msg {
 }
 
 /// Decide whether a message from a page webview should be accepted.
-/// `page_is_internal`: the sending document is an `rb://` page.
+/// `page_is_internal`: the sending document is an `rustsurf://` page.
 pub fn accept_content_msg(
     msg: &Msg,
     token: Option<&str>,

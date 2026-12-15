@@ -1591,20 +1591,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "rust-browser"
-version = "0.1.0"
-dependencies = [
- "dirs",
- "serde",
- "serde_json",
- "tao",
- "url",
- "webview2-com",
- "windows",
- "wry",
-]
-
-[[package]]
 name = "rustc-hash"
 version = "2.1.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1617,6 +1603,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cfcb3a22ef46e85b45de6ee7e79d063319ebb6594faafcf1c225ea92ab6e9b92"
 dependencies = [
  "semver",
+]
+
+[[package]]
+name = "rustsurf"
+version = "0.2.0"
+dependencies = [
+ "dirs",
+ "serde",
+ "serde_json",
+ "tao",
+ "url",
+ "webview2-com",
+ "windows",
+ "wry",
 ]
 
 [[package]]

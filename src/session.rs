@@ -74,7 +74,7 @@ mod tests {
             &[
                 "https://a.com/".into(),
                 "about:blank".into(),
-                "http://rb.history/".into(),
+                "http://rustsurf.history/".into(),
                 "https://b.com/".into(),
             ],
             3,

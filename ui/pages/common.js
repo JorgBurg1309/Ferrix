@@ -1,4 +1,4 @@
-// Shared helpers for internal rb:// pages.
+// Shared helpers for internal rustsurf:// pages.
 const rb = {
   send(msg) { window.ipc.postMessage(JSON.stringify(msg)); },
   handlers: {},
@@ -40,7 +40,7 @@ window.rbReceive = (msg) => {
     settings: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
     shortcuts: '<rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>',
   };
-  const page = location.hostname.replace(/^rb\./, "");
+  const page = location.hostname.replace(/^rustsurf\./, "");
   if (!paths[page]) return;
   const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#1a73e8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + paths[page] + "</svg>";
   const link = document.createElement("link");

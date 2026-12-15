@@ -16,6 +16,7 @@ mod storage;
 mod tabs;
 mod url_util;
 mod window;
+mod wv2;
 
 use app::{App, UserEvent};
 use std::time::{Duration, Instant};

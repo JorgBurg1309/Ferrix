@@ -82,15 +82,20 @@ impl Storage {
     }
 }
 
-/// Default application data directory: `%LOCALAPPDATA%\RustBrowser`,
+/// Default application data directory: `%LOCALAPPDATA%\RustSurf`,
 /// overridable with the `RB_DATA_DIR` environment variable (used for testing).
 pub fn default_data_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("RB_DATA_DIR") {
         return PathBuf::from(d);
     }
-    dirs::data_local_dir()
-        .unwrap_or_else(std::env::temp_dir)
-        .join("RustBrowser")
+    let base = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir);
+    let dir = base.join("RustSurf");
+    // Profiles created before the rename live in `RustBrowser`; move them over once.
+    let old = base.join("RustBrowser");
+    if !dir.exists() && old.is_dir() {
+        let _ = std::fs::rename(&old, &dir);
+    }
+    dir
 }
 
 /// Milliseconds since the Unix epoch.

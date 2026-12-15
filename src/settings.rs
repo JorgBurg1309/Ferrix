@@ -75,7 +75,7 @@ impl Settings {
         let input = input.trim();
         self.homepage = if input.is_empty() {
             NEW_TAB_URL.to_string()
-        } else if input.starts_with("rb:") {
+        } else if input.starts_with("rustsurf:") {
             crate::url_util::real_to_display(
                 &crate::url_util::resolve_input(input, self.search_engine)
                     .unwrap_or_else(|| NEW_TAB_URL.into()),
@@ -95,7 +95,7 @@ mod tests {
     #[test]
     fn defaults() {
         let s = Settings::default();
-        assert_eq!(s.homepage, "rb://newtab");
+        assert_eq!(s.homepage, "rustsurf://newtab");
         assert_eq!(s.search_engine, SearchEngine::DuckDuckGo);
         assert!(s.show_bookmarks_bar);
     }
@@ -106,14 +106,28 @@ mod tests {
         let st = Storage::on_disk(&t.0);
         let mut s = Settings::load(&st);
         assert_eq!(s, Settings::default());
-        s.search_engine = SearchEngine::Google;
+        s.search_engine = SearchEngine::Ecosia;
         s.set_homepage("example.com");
         s.theme = Theme::Dark;
         s.save(&st);
         let l = Settings::load(&st);
-        assert_eq!(l.search_engine, SearchEngine::Google);
+        assert_eq!(l.search_engine, SearchEngine::Ecosia);
         assert_eq!(l.homepage, "https://example.com/");
         assert_eq!(l.theme, Theme::Dark);
+    }
+
+    #[test]
+    fn retired_engine_falls_back_to_default() {
+        let t = TempDir::new("settings-retired");
+        std::fs::create_dir_all(&t.0).unwrap();
+        std::fs::write(
+            t.0.join(SETTINGS_FILE),
+            br#"{"search_engine":"google","theme":"dark"}"#,
+        )
+        .unwrap();
+        let s = Settings::load(&Storage::on_disk(&t.0));
+        assert_eq!(s.search_engine, SearchEngine::DuckDuckGo);
+        assert_eq!(s.theme, Theme::Dark);
     }
 
     #[test]
@@ -123,16 +137,16 @@ mod tests {
         std::fs::write(t.0.join(SETTINGS_FILE), br#"{"search_engine":"bing"}"#).unwrap();
         let s = Settings::load(&Storage::on_disk(&t.0));
         assert_eq!(s.search_engine, SearchEngine::Bing);
-        assert_eq!(s.homepage, "rb://newtab");
+        assert_eq!(s.homepage, "rustsurf://newtab");
     }
 
     #[test]
     fn homepage_normalization() {
         let mut s = Settings::default();
         s.set_homepage("  ");
-        assert_eq!(s.homepage, "rb://newtab");
-        s.set_homepage("rb://history");
-        assert_eq!(s.homepage, "rb://history");
+        assert_eq!(s.homepage, "rustsurf://newtab");
+        s.set_homepage("rustsurf://history");
+        assert_eq!(s.homepage, "rustsurf://history");
         s.set_homepage("https://rust-lang.org");
         assert_eq!(s.homepage, "https://rust-lang.org/");
         assert_eq!(Theme::from_id("dark"), Some(Theme::Dark));

@@ -183,7 +183,7 @@ mod tests {
     #[test]
     fn skips_unrecordable() {
         let mut h = History::default();
-        assert!(!h.record_visit("http://rb.history/", "History", 1));
+        assert!(!h.record_visit("http://rustsurf.history/", "History", 1));
         assert!(!h.record_visit("about:blank", "", 1));
         assert!(!h.record_visit("data:text/html,x", "", 1));
         assert!(h.is_empty());

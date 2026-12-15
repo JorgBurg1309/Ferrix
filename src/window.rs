@@ -43,7 +43,7 @@ pub fn step_zoom(current: f64, dir: i32) -> f64 {
 pub struct Tab {
     pub id: TabId,
     pub webview: WebView,
-    /// Real URL of the current page (internal pages as `http://rb.x/`).
+    /// Real URL of the current page (internal pages as `http://rustsurf.x/`).
     pub url: String,
     pub title: String,
     pub favicon: Option<String>,
@@ -194,9 +194,9 @@ impl BrowserWindow {
             .map(|t| t.display_title())
             .unwrap_or_default();
         let suffix = if self.private {
-            "Rust Browser (Private)"
+            "RustSurf (Private)"
         } else {
-            "Rust Browser"
+            "RustSurf"
         };
         self.window.set_title(&if base.is_empty() {
             suffix.to_string()
