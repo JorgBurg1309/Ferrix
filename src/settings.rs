@@ -1,0 +1,130 @@
+//! User settings (homepage, search engine, appearance, ...).
+
+use crate::storage::Storage;
+use crate::url_util::{NEW_TAB_URL, SearchEngine};
+use serde::{Deserialize, Serialize};
+
+pub const SETTINGS_FILE: &str = "settings.json";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    pub fn from_id(id: &str) -> Option<Theme> {
+        match id {
+            "system" => Some(Theme::System),
+            "light" => Some(Theme::Light),
+            "dark" => Some(Theme::Dark),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub homepage: String,
+    pub search_engine: SearchEngine,
+    pub show_bookmarks_bar: bool,
+    pub theme: Theme,
+    pub restore_session: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Settings {
+            homepage: NEW_TAB_URL.to_string(),
+            search_engine: SearchEngine::DuckDuckGo,
+            show_bookmarks_bar: true,
+            theme: Theme::System,
+            restore_session: true,
+        }
+    }
+}
+
+impl Settings {
+    pub fn load(storage: &Storage) -> Settings {
+        storage.load(SETTINGS_FILE)
+    }
+
+    pub fn save(&self, storage: &Storage) {
+        if let Err(e) = storage.save(SETTINGS_FILE, self) {
+            eprintln!("[settings] save failed: {e}");
+        }
+    }
+
+    /// Normalize a homepage typed by the user into a loadable URL.
+    pub fn set_homepage(&mut self, input: &str) {
+        let input = input.trim();
+        self.homepage = if input.is_empty() {
+            NEW_TAB_URL.to_string()
+        } else if input.starts_with("rb:") {
+            crate::url_util::real_to_display(
+                &crate::url_util::resolve_input(input, self.search_engine)
+                    .unwrap_or_else(|| NEW_TAB_URL.into()),
+            )
+        } else {
+            crate::url_util::resolve_input(input, self.search_engine)
+                .unwrap_or_else(|| NEW_TAB_URL.into())
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::test_util::TempDir;
+
+    #[test]
+    fn defaults() {
+        let s = Settings::default();
+        assert_eq!(s.homepage, "rb://newtab");
+        assert_eq!(s.search_engine, SearchEngine::DuckDuckGo);
+        assert!(s.show_bookmarks_bar);
+    }
+
+    #[test]
+    fn persist_round_trip() {
+        let t = TempDir::new("settings");
+        let st = Storage::on_disk(&t.0);
+        let mut s = Settings::load(&st);
+        assert_eq!(s, Settings::default());
+        s.search_engine = SearchEngine::Google;
+        s.set_homepage("example.com");
+        s.theme = Theme::Dark;
+        s.save(&st);
+        let l = Settings::load(&st);
+        assert_eq!(l.search_engine, SearchEngine::Google);
+        assert_eq!(l.homepage, "https://example.com/");
+        assert_eq!(l.theme, Theme::Dark);
+    }
+
+    #[test]
+    fn partial_json_fills_defaults() {
+        let t = TempDir::new("settings-partial");
+        std::fs::create_dir_all(&t.0).unwrap();
+        std::fs::write(t.0.join(SETTINGS_FILE), br#"{"search_engine":"bing"}"#).unwrap();
+        let s = Settings::load(&Storage::on_disk(&t.0));
+        assert_eq!(s.search_engine, SearchEngine::Bing);
+        assert_eq!(s.homepage, "rb://newtab");
+    }
+
+    #[test]
+    fn homepage_normalization() {
+        let mut s = Settings::default();
+        s.set_homepage("  ");
+        assert_eq!(s.homepage, "rb://newtab");
+        s.set_homepage("rb://history");
+        assert_eq!(s.homepage, "rb://history");
+        s.set_homepage("https://rust-lang.org");
+        assert_eq!(s.homepage, "https://rust-lang.org/");
+        assert_eq!(Theme::from_id("dark"), Some(Theme::Dark));
+        assert_eq!(Theme::from_id("x"), None);
+    }
+}

@@ -1,3 +1,72 @@
+// Hide the console window in release builds.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// TODO(M9): remove once every store API is wired up; tracked in PROGRESS.md.
+#![allow(dead_code)]
+
+mod app;
+mod automation;
+mod internal_pages;
+mod ipc;
+mod profile;
+mod settings;
+mod storage;
+mod tabs;
+mod url_util;
+mod window;
+
+use app::{App, UserEvent};
+use tao::event::{Event, StartCause, WindowEvent};
+use tao::event_loop::{ControlFlow, EventLoopBuilder};
+
 fn main() {
-    println!("Hello, world!");
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let mut app = App::new(event_loop.create_proxy(), storage::default_data_dir());
+    automation::start(event_loop.create_proxy());
+
+    // Command-line URLs (or search terms) to open at startup.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let private = args.iter().any(|a| a == "--private");
+    let startup: Vec<String> = args
+        .iter()
+        .filter(|a| !a.starts_with("--"))
+        .filter_map(|a| url_util::resolve_input(a, url_util::SearchEngine::default()))
+        .collect();
+    let mut startup = Some(startup);
+
+    event_loop.run(move |event, target, control_flow| {
+        *control_flow = ControlFlow::Wait;
+        match event {
+            Event::NewEvents(StartCause::Init) => {
+                let urls = startup.take().unwrap_or_default();
+                if app.open_window(target, private, urls).is_none() {
+                    eprintln!(
+                        "Failed to open the browser window (is the WebView2 runtime installed?)"
+                    );
+                    *control_flow = ControlFlow::Exit;
+                }
+            }
+            Event::WindowEvent {
+                window_id, event, ..
+            } => match event {
+                WindowEvent::CloseRequested => {
+                    app.close_window(window_id);
+                    if app.windows.is_empty() {
+                        *control_flow = ControlFlow::Exit;
+                    }
+                }
+                WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
+                    app.on_resized(window_id)
+                }
+                WindowEvent::Focused(true) => app.on_focused(window_id),
+                _ => {}
+            },
+            Event::UserEvent(ev) => {
+                app.handle_user_event(target, ev);
+                if app.windows.is_empty() {
+                    *control_flow = ControlFlow::Exit;
+                }
+            }
+            _ => {}
+        }
+    });
 }

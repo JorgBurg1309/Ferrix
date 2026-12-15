@@ -1,0 +1,898 @@
+//! Application state and event handling: windows, tabs, profiles and the
+//! routing of IPC messages / webview events.
+
+use crate::automation;
+use crate::internal_pages;
+use crate::ipc::{self, Msg};
+use crate::profile::Profile;
+use crate::storage::Storage;
+use crate::url_util::{self, NEW_TAB_URL};
+use crate::window::{BrowserWindow, FindState, Tab, TabId, js_call, step_zoom};
+use serde_json::json;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use tao::dpi::LogicalSize;
+use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
+use tao::window::{Fullscreen, WindowBuilder, WindowId};
+use wry::{
+    NewWindowResponse, PageLoadEvent, WebContext, WebView, WebViewBuilder, WebViewBuilderExtWindows,
+};
+
+const CHROME_HTML: &str = include_str!("../ui/chrome.html");
+const SHORTCUTS_JS: &str = include_str!("../ui/shortcuts.js");
+const CONTENT_JS: &str = include_str!("../ui/content.js");
+
+/// Events posted from webview callbacks to the event loop.
+#[derive(Debug)]
+pub enum UserEvent {
+    ChromeIpc {
+        window: WindowId,
+        body: String,
+    },
+    ContentIpc {
+        tab: TabId,
+        url: String,
+        body: String,
+    },
+    PageLoad {
+        tab: TabId,
+        started: bool,
+        url: String,
+    },
+    TitleChanged {
+        tab: TabId,
+        title: String,
+    },
+    Navigating {
+        tab: TabId,
+        url: String,
+    },
+    NewWindowRequest {
+        tab: TabId,
+        url: String,
+    },
+    DownloadStarted {
+        tab: TabId,
+        url: String,
+        path: PathBuf,
+    },
+    DownloadCompleted {
+        url: String,
+        path: Option<PathBuf>,
+        success: bool,
+    },
+    Automation(automation::Command),
+}
+
+pub struct App {
+    proxy: EventLoopProxy<UserEvent>,
+    pub windows: HashMap<WindowId, BrowserWindow>,
+    profile: Profile,
+    private_profile: Option<Profile>,
+    web_context: WebContext,
+    next_tab_id: TabId,
+    token: String,
+    /// Recently closed tabs (window privacy, url) for Ctrl+Shift+T.
+    closed_tabs: Vec<(bool, String)>,
+    /// Window that most recently had focus.
+    last_focused: Option<WindowId>,
+}
+
+fn random_token() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let mut out = String::new();
+    for i in 0..2u8 {
+        let mut h = RandomState::new().build_hasher();
+        h.write_u8(i);
+        h.write_u128(
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0),
+        );
+        h.write_u32(std::process::id());
+        out.push_str(&format!("{:016x}", h.finish()));
+    }
+    out
+}
+
+/// Initialization script for content webviews.
+pub fn page_init_script(token: &str) -> String {
+    SHORTCUTS_JS
+        .replace("__RB_TOKEN__", token)
+        .replace("/*@@EXTRA@@*/", CONTENT_JS)
+}
+
+/// Initialization script for the browser-UI webview.
+pub fn chrome_init_script(token: &str) -> String {
+    SHORTCUTS_JS.replace("__RB_TOKEN__", token)
+}
+
+impl App {
+    pub fn new(proxy: EventLoopProxy<UserEvent>, data_dir: PathBuf) -> App {
+        let profile = Profile::load(Storage::on_disk(&data_dir));
+        let web_context = WebContext::new(Some(data_dir.join("webview2")));
+        App {
+            proxy,
+            windows: HashMap::new(),
+            profile,
+            private_profile: None,
+            web_context,
+            next_tab_id: 1,
+            token: random_token(),
+            closed_tabs: Vec::new(),
+            last_focused: None,
+        }
+    }
+
+    fn profile(&self, private: bool) -> &Profile {
+        if private {
+            self.private_profile.as_ref().unwrap_or(&self.profile)
+        } else {
+            &self.profile
+        }
+    }
+
+    fn profile_mut(&mut self, private: bool) -> &mut Profile {
+        if private {
+            if self.private_profile.is_none() {
+                self.private_profile = Some(Profile::private_from(&self.profile));
+            }
+            self.private_profile.as_mut().unwrap()
+        } else {
+            &mut self.profile
+        }
+    }
+
+    fn is_private(&self, wid: WindowId) -> bool {
+        self.windows.get(&wid).is_some_and(|w| w.private)
+    }
+
+    fn window_of_tab(&self, tab: TabId) -> Option<WindowId> {
+        self.windows
+            .iter()
+            .find(|(_, w)| w.tabs.iter().any(|t| t.id == tab))
+            .map(|(id, _)| *id)
+    }
+
+    fn homepage_real(&self, private: bool) -> String {
+        url_util::internal_to_real(&self.profile(private).settings.homepage)
+    }
+
+    // ------------------------------------------------------------------
+    // windows
+    // ------------------------------------------------------------------
+
+    /// Open a browser window with the given (real) URLs, or the homepage.
+    pub fn open_window(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        private: bool,
+        urls: Vec<String>,
+    ) -> Option<WindowId> {
+        if private {
+            self.profile_mut(true);
+        }
+        let window = WindowBuilder::new()
+            .with_title(if private {
+                "Rust Browser (Private)"
+            } else {
+                "Rust Browser"
+            })
+            .with_inner_size(LogicalSize::new(1280.0, 820.0))
+            .with_min_inner_size(LogicalSize::new(480.0, 300.0))
+            .build(target)
+            .map_err(|e| eprintln!("[app] window creation failed: {e}"))
+            .ok()?;
+        let wid = window.id();
+
+        let proxy = self.proxy.clone();
+        let chrome = WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_html(CHROME_HTML)
+            .with_initialization_script(chrome_init_script(&self.token))
+            .with_ipc_handler(move |req| {
+                let _ = proxy.send_event(UserEvent::ChromeIpc {
+                    window: wid,
+                    body: req.into_body(),
+                });
+            })
+            // The UI webview never navigates anywhere.
+            .with_navigation_handler(|url| !(url.starts_with("http") || url.starts_with("file")))
+            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_browser_accelerator_keys(false)
+            .with_default_context_menus(false)
+            .with_hotkeys_zoom(false)
+            .with_incognito(private)
+            .with_background_color((255, 255, 255, 255))
+            .build_as_child(&window)
+            .map_err(|e| eprintln!("[app] chrome webview failed: {e}"))
+            .ok()?;
+
+        let bw = BrowserWindow {
+            window,
+            chrome,
+            tabs: Default::default(),
+            private,
+            fullscreen: false,
+            find: FindState::default(),
+            chrome_ready: false,
+            show_bookmarks_bar: self.profile(private).settings.show_bookmarks_bar,
+            pending_chrome_js: Vec::new(),
+        };
+        bw.layout();
+        self.windows.insert(wid, bw);
+        self.last_focused = Some(wid);
+
+        let urls = if urls.is_empty() {
+            vec![self.homepage_real(private)]
+        } else {
+            urls
+        };
+        for (i, u) in urls.into_iter().enumerate() {
+            self.create_tab(wid, &u, None, i == 0);
+        }
+        self.after_change(wid);
+        Some(wid)
+    }
+
+    pub fn close_window(&mut self, wid: WindowId) {
+        if let Some(w) = self.windows.remove(&wid) {
+            for t in w.tabs.iter() {
+                self.closed_tabs.push((w.private, t.url.clone()));
+            }
+            drop(w);
+        }
+        if !self.windows.values().any(|w| w.private) {
+            // Last private window closed: discard the private profile.
+            self.private_profile = None;
+        }
+    }
+
+    pub fn on_resized(&mut self, wid: WindowId) {
+        if let Some(w) = self.windows.get(&wid) {
+            w.layout();
+        }
+    }
+
+    pub fn on_focused(&mut self, wid: WindowId) {
+        self.last_focused = Some(wid);
+    }
+
+    // ------------------------------------------------------------------
+    // tabs
+    // ------------------------------------------------------------------
+
+    fn build_content_webview(
+        &mut self,
+        wid: WindowId,
+        tab: TabId,
+        url: &str,
+        visible: bool,
+    ) -> Option<WebView> {
+        let w = self.windows.get(&wid)?;
+        let private = w.private;
+        let rect = w.content_rect();
+        let p_ipc = self.proxy.clone();
+        let p_load = self.proxy.clone();
+        let p_title = self.proxy.clone();
+        let p_nav = self.proxy.clone();
+        let p_new = self.proxy.clone();
+        let p_dl = self.proxy.clone();
+        let p_dl2 = self.proxy.clone();
+        WebViewBuilder::new_with_web_context(&mut self.web_context)
+            .with_url(url)
+            .with_bounds(rect)
+            .with_visible(visible)
+            .with_focused(visible)
+            .with_initialization_script(page_init_script(&self.token))
+            .with_custom_protocol(url_util::INTERNAL_SCHEME.into(), |_id, req| {
+                internal_pages::handle(req)
+            })
+            .with_ipc_handler(move |req| {
+                let url = req.uri().to_string();
+                let _ = p_ipc.send_event(UserEvent::ContentIpc {
+                    tab,
+                    url,
+                    body: req.into_body(),
+                });
+            })
+            .with_on_page_load_handler(move |ev, url| {
+                let _ = p_load.send_event(UserEvent::PageLoad {
+                    tab,
+                    started: matches!(ev, PageLoadEvent::Started),
+                    url,
+                });
+            })
+            .with_document_title_changed_handler(move |title| {
+                let _ = p_title.send_event(UserEvent::TitleChanged { tab, title });
+            })
+            .with_navigation_handler(move |url| {
+                let _ = p_nav.send_event(UserEvent::Navigating { tab, url });
+                true
+            })
+            .with_new_window_req_handler(move |url, _features| {
+                let _ = p_new.send_event(UserEvent::NewWindowRequest { tab, url });
+                NewWindowResponse::Deny
+            })
+            .with_download_started_handler(move |url, path| {
+                let _ = p_dl.send_event(UserEvent::DownloadStarted {
+                    tab,
+                    url,
+                    path: path.clone(),
+                });
+                true
+            })
+            .with_download_completed_handler(move |url, path, success| {
+                let _ = p_dl2.send_event(UserEvent::DownloadCompleted { url, path, success });
+            })
+            .with_browser_accelerator_keys(false)
+            .with_hotkeys_zoom(false)
+            .with_devtools(true)
+            .with_incognito(private)
+            .with_background_color((255, 255, 255, 255))
+            .build_as_child(&w.window)
+            .map_err(|e| eprintln!("[app] content webview failed: {e}"))
+            .ok()
+    }
+
+    /// Create a tab loading `url` (real URL). `index` None = append at end.
+    pub fn create_tab(
+        &mut self,
+        wid: WindowId,
+        url: &str,
+        index: Option<usize>,
+        activate: bool,
+    ) -> Option<TabId> {
+        let id = self.next_tab_id;
+        self.next_tab_id += 1;
+        let webview = self.build_content_webview(wid, id, url, activate)?;
+        let w = self.windows.get_mut(&wid)?;
+        let tab = Tab {
+            id,
+            webview,
+            url: url.to_string(),
+            title: String::new(),
+            favicon: None,
+            loading: true,
+            zoom: 1.0,
+            can_back: false,
+            can_forward: false,
+        };
+        let idx = w.tabs.insert(index.unwrap_or(usize::MAX), tab);
+        if activate || w.tabs.len() == 1 {
+            self.activate_index(wid, idx);
+        }
+        Some(id)
+    }
+
+    fn activate_index(&mut self, wid: WindowId, idx: usize) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        w.tabs.activate(idx);
+        w.sync_visibility();
+        if w.find.open {
+            w.find = FindState::default();
+            w.layout();
+        }
+        let focus_address = w.active_tab().is_some_and(|t| t.display_url().is_empty());
+        if focus_address {
+            let _ = w.chrome.focus();
+            w.chrome_js("rb.focusAddress()".into());
+        } else if let Some(t) = w.active_tab() {
+            let _ = t.webview.focus();
+        }
+        self.after_change(wid);
+    }
+
+    pub fn close_tab(&mut self, wid: WindowId, id: TabId) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        let Some(idx) = w.tab_index(id) else {
+            return;
+        };
+        let was_active = idx == w.tabs.active_index();
+        let tab = w.tabs.remove(idx);
+        if let Some(t) = tab {
+            self.closed_tabs.push((w.private, t.url.clone()));
+            if self.closed_tabs.len() > 50 {
+                self.closed_tabs.remove(0);
+            }
+        }
+        if w.tabs.is_empty() {
+            self.close_window(wid);
+            return;
+        }
+        if was_active {
+            let a = w.tabs.active_index();
+            self.activate_index(wid, a);
+        } else {
+            self.after_change(wid);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // state -> UI
+    // ------------------------------------------------------------------
+
+    /// Refresh window title, UI state and layout after anything changed.
+    fn after_change(&mut self, wid: WindowId) {
+        self.push_state(wid);
+        if let Some(w) = self.windows.get(&wid) {
+            w.update_title();
+        }
+    }
+
+    fn push_state(&mut self, wid: WindowId) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        let private = w.private;
+        let profile = self.profile(private);
+        let active = w.active_tab();
+        let state = json!({
+            "tabs": w.tabs_json(),
+            "activeId": active.map(|t| t.id),
+            "url": active.map(|t| t.display_url()).unwrap_or_default(),
+            "canBack": active.is_some_and(|t| t.can_back),
+            "canForward": active.is_some_and(|t| t.can_forward),
+            "loading": active.is_some_and(|t| t.loading),
+            "zoom": active.map(|t| t.zoom).unwrap_or(1.0),
+            "bookmarked": false,
+            "bookmarks": [],
+            "showBookmarksBar": w.show_bookmarks_bar,
+            "private": private,
+            "dark": false,
+            "engineName": profile.settings.search_engine.name(),
+            "find": {
+                "open": w.find.open,
+                "query": w.find.query,
+                "count": w.find.count,
+                "index": w.find.index,
+            },
+            "downloadsVisible": false,
+            "downloadsActive": 0,
+        });
+        let js = js_call("rb.setState", &state);
+        if let Some(w) = self.windows.get_mut(&wid) {
+            w.chrome_js(js);
+        }
+    }
+
+    /// Send a message to the page in a tab (internal pages listen via `rbReceive`).
+    fn send_to_tab(&self, tab: TabId, mut msg: serde_json::Value) {
+        let Some(wid) = self.window_of_tab(tab) else {
+            return;
+        };
+        let w = &self.windows[&wid];
+        if let Some(obj) = msg.as_object_mut() {
+            obj.insert(
+                "theme".into(),
+                json!(if w.private { "private" } else { "light" }),
+            );
+        }
+        if let Some(t) = w.tabs.iter().find(|t| t.id == tab) {
+            let _ = t
+                .webview
+                .evaluate_script(&format!("window.rbReceive && window.rbReceive({msg})"));
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // navigation
+    // ------------------------------------------------------------------
+
+    fn navigate_tab(&mut self, wid: WindowId, tab: TabId, url: &str) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        let Some(t) = w.tab_mut(tab) else {
+            return;
+        };
+        t.url = url.to_string();
+        t.loading = true;
+        let _ = t.webview.load_url(url);
+        let _ = t.webview.focus();
+        self.after_change(wid);
+    }
+
+    fn navigate_active(&mut self, wid: WindowId, url: &str, new_tab: bool) {
+        if new_tab {
+            self.create_tab(wid, url, None, true);
+            return;
+        }
+        if let Some(id) = self
+            .windows
+            .get(&wid)
+            .and_then(|w| w.active_tab())
+            .map(|t| t.id)
+        {
+            self.navigate_tab(wid, id, url);
+        }
+    }
+
+    fn resolve(&self, wid: WindowId, input: &str) -> Option<String> {
+        let engine = self.profile(self.is_private(wid)).settings.search_engine;
+        url_util::resolve_input(input, engine)
+    }
+
+    fn with_active<F: FnOnce(&mut Tab)>(&mut self, wid: WindowId, f: F) {
+        if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.active_tab_mut()) {
+            f(t);
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // event handling
+    // ------------------------------------------------------------------
+
+    pub fn handle_user_event(&mut self, target: &EventLoopWindowTarget<UserEvent>, ev: UserEvent) {
+        match ev {
+            UserEvent::ChromeIpc { window, body } => {
+                if let Some((msg, _)) = Msg::parse(&body) {
+                    self.handle_msg(target, window, None, msg);
+                } else {
+                    eprintln!("[ipc] bad chrome message: {body}");
+                }
+            }
+            UserEvent::ContentIpc { tab, url, body } => {
+                let Some(wid) = self.window_of_tab(tab) else {
+                    return;
+                };
+                let Some((msg, token)) = Msg::parse(&body) else {
+                    return;
+                };
+                let internal = url_util::is_internal(&url);
+                if ipc::accept_content_msg(&msg, token.as_deref(), &self.token, internal) {
+                    self.handle_msg(target, wid, Some(tab), msg);
+                } else {
+                    eprintln!("[ipc] rejected message from {url}");
+                }
+            }
+            UserEvent::PageLoad { tab, started, url } => self.on_page_load(tab, started, url),
+            UserEvent::TitleChanged { tab, title } => {
+                if let Some(wid) = self.window_of_tab(tab) {
+                    if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) {
+                        t.title = title;
+                    }
+                    self.after_change(wid);
+                }
+            }
+            UserEvent::Navigating { tab, url } => {
+                if let Some(wid) = self.window_of_tab(tab) {
+                    if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab))
+                        && !url.starts_with("javascript:")
+                    {
+                        t.loading = true;
+                    }
+                    self.after_change(wid);
+                }
+            }
+            UserEvent::NewWindowRequest { tab, url } => {
+                if let Some(wid) = self.window_of_tab(tab) {
+                    let idx = self.windows[&wid].tab_index(tab).map(|i| i + 1);
+                    self.create_tab(wid, &url, idx, true);
+                }
+            }
+            UserEvent::DownloadStarted { .. } | UserEvent::DownloadCompleted { .. } => {}
+            UserEvent::Automation(cmd) => self.automation(target, cmd),
+        }
+    }
+
+    fn focused_window(&self) -> Option<WindowId> {
+        self.last_focused
+            .filter(|w| self.windows.contains_key(w))
+            .or_else(|| self.windows.keys().next().copied())
+    }
+
+    /// Execute a test-automation command (see automation.rs).
+    fn automation(&mut self, target: &EventLoopWindowTarget<UserEvent>, cmd: automation::Command) {
+        use automation::Command as C;
+        let Some(wid) = self.focused_window() else {
+            automation::log("no window");
+            return;
+        };
+        match cmd {
+            C::Chrome(js) => {
+                let w = &self.windows[&wid];
+                let label = js.clone();
+                let _ = w.chrome.evaluate_script_with_callback(&js, move |r| {
+                    automation::log(&format!("chrome {label} => {r}"));
+                });
+            }
+            C::Page(js) => {
+                if let Some(t) = self.windows[&wid].active_tab() {
+                    let label = js.clone();
+                    let _ = t.webview.evaluate_script_with_callback(&js, move |r| {
+                        automation::log(&format!("page {label} => {r}"));
+                    });
+                }
+            }
+            C::Shortcut(name) => self.shortcut(target, wid, &name),
+            C::Msg(body) => match Msg::parse(&body) {
+                Some((m, _)) => self.handle_msg(target, wid, None, m),
+                None => automation::log(&format!("bad msg {body}")),
+            },
+            C::Dump => automation::log(&format!("dump {}", self.debug_state())),
+            C::Log(t) => automation::log(&format!("---- {t}")),
+            C::Quit => {
+                let ids: Vec<_> = self.windows.keys().copied().collect();
+                for id in ids {
+                    self.close_window(id);
+                }
+            }
+        }
+    }
+
+    /// Snapshot of the whole browser state for automation/debugging.
+    pub fn debug_state(&self) -> serde_json::Value {
+        let windows: Vec<_> = self
+            .windows
+            .iter()
+            .map(|(id, w)| {
+                json!({
+                    "id": format!("{id:?}"),
+                    "focused": Some(*id) == self.last_focused,
+                    "private": w.private,
+                    "fullscreen": w.fullscreen,
+                    "title": w.window.title(),
+                    "chromeHeight": w.chrome_height(),
+                    "find": {"open": w.find.open, "query": w.find.query, "count": w.find.count, "index": w.find.index},
+                    "active": w.tabs.active_index(),
+                    "tabs": w.tabs.iter().map(|t| json!({
+                        "id": t.id, "url": t.url, "display": t.display_url(), "title": t.display_title(),
+                        "favicon": t.favicon, "loading": t.loading, "zoom": t.zoom,
+                        "canBack": t.can_back, "canForward": t.can_forward,
+                    })).collect::<Vec<_>>(),
+                })
+            })
+            .collect();
+        json!({ "windows": windows })
+    }
+
+    fn on_page_load(&mut self, tab: TabId, started: bool, url: String) {
+        let Some(wid) = self.window_of_tab(tab) else {
+            return;
+        };
+        let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) else {
+            return;
+        };
+        if !url.is_empty() {
+            if t.url != url {
+                t.favicon = None;
+            }
+            t.url = url.clone();
+        }
+        t.loading = started;
+        t.refresh_nav_state();
+        if !started && t.favicon.is_none() {
+            t.favicon = url_util::default_favicon(&url);
+        }
+        self.after_change(wid);
+    }
+
+    fn handle_msg(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        wid: WindowId,
+        from_tab: Option<TabId>,
+        msg: Msg,
+    ) {
+        match msg {
+            Msg::Ready => {
+                if let Some(w) = self.windows.get_mut(&wid) {
+                    w.chrome_ready = true;
+                    for js in std::mem::take(&mut w.pending_chrome_js) {
+                        let _ = w.chrome.evaluate_script(&js);
+                    }
+                }
+                self.after_change(wid);
+            }
+            Msg::Navigate { input, new_tab } => {
+                if let Some(url) = self.resolve(wid, &input) {
+                    match from_tab {
+                        Some(tab) => self.navigate_tab(wid, tab, &url),
+                        None => self.navigate_active(wid, &url, new_tab),
+                    }
+                }
+            }
+            Msg::OpenUrl { url, new_tab } => {
+                let url = url_util::internal_to_real(&url);
+                self.navigate_active(wid, &url, new_tab);
+            }
+            Msg::Back => self.with_active(wid, |t| {
+                let _ = t.webview.go_back();
+            }),
+            Msg::Forward => self.with_active(wid, |t| {
+                let _ = t.webview.go_forward();
+            }),
+            Msg::Reload => self.with_active(wid, |t| {
+                t.loading = true;
+                let _ = t.webview.reload();
+            }),
+            Msg::Stop => {
+                self.with_active(wid, |t| {
+                    let _ = t.webview.evaluate_script("window.stop()");
+                    t.loading = false;
+                });
+                self.after_change(wid);
+            }
+            Msg::Home => {
+                let home = self.homepage_real(self.is_private(wid));
+                self.navigate_active(wid, &home, false);
+            }
+            Msg::NewTab => {
+                let url = url_util::internal_to_real(NEW_TAB_URL);
+                self.create_tab(wid, &url, None, true);
+            }
+            Msg::CloseTab { id } => self.close_tab(wid, id),
+            Msg::ActivateTab { id } => {
+                if let Some(idx) = self.windows.get(&wid).and_then(|w| w.tab_index(id))
+                    && self.windows[&wid].tabs.active_index() != idx
+                {
+                    self.activate_index(wid, idx);
+                }
+            }
+            Msg::MoveTab { id, index } => {
+                if let Some(w) = self.windows.get_mut(&wid)
+                    && let Some(from) = w.tab_index(id)
+                {
+                    w.tabs.move_tab(from, index);
+                }
+                self.after_change(wid);
+            }
+            Msg::FocusContent => {
+                if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
+                    let _ = t.webview.focus();
+                }
+            }
+            Msg::PageInfo {
+                url,
+                title,
+                favicon,
+            } => {
+                if let Some(tab) = from_tab {
+                    if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) {
+                        t.url = url.clone();
+                        if !title.is_empty() {
+                            t.title = title;
+                        }
+                        t.favicon = favicon.or_else(|| url_util::default_favicon(&url));
+                        t.refresh_nav_state();
+                    }
+                    self.after_change(wid);
+                }
+            }
+            Msg::Shortcut { name } => self.shortcut(target, wid, &name),
+            Msg::NewtabData => {
+                if let Some(tab) = from_tab {
+                    let engine = self.profile(self.is_private(wid)).settings.search_engine;
+                    self.send_to_tab(
+                        tab,
+                        json!({"type": "newtab", "engineName": engine.name(), "tiles": []}),
+                    );
+                }
+            }
+            other => eprintln!("[app] unhandled message: {other:?}"),
+        }
+    }
+
+    pub fn shortcut(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        wid: WindowId,
+        name: &str,
+    ) {
+        match name {
+            "newTab" => self.handle_msg(target, wid, None, Msg::NewTab),
+            "closeTab" => {
+                if let Some(id) = self
+                    .windows
+                    .get(&wid)
+                    .and_then(|w| w.active_tab())
+                    .map(|t| t.id)
+                {
+                    self.close_tab(wid, id);
+                }
+            }
+            "reopenTab" => {
+                let private = self.is_private(wid);
+                if let Some(pos) = self.closed_tabs.iter().rposition(|(p, _)| *p == private) {
+                    let (_, url) = self.closed_tabs.remove(pos);
+                    self.create_tab(wid, &url, None, true);
+                }
+            }
+            "nextTab" | "prevTab" => {
+                if let Some(w) = self.windows.get(&wid) {
+                    let idx = w.tabs.cycle_index(name == "nextTab");
+                    self.activate_index(wid, idx);
+                }
+            }
+            n if n.starts_with("tab") => {
+                let num: usize = n[3..].parse().unwrap_or(0);
+                if let Some(idx) = self
+                    .windows
+                    .get(&wid)
+                    .and_then(|w| w.tabs.number_shortcut_index(num))
+                {
+                    self.activate_index(wid, idx);
+                }
+            }
+            "focusAddress" => {
+                if let Some(w) = self.windows.get_mut(&wid) {
+                    if w.fullscreen {
+                        return;
+                    }
+                    let _ = w.chrome.focus();
+                    w.chrome_js("rb.focusAddress()".into());
+                }
+            }
+            "reload" | "hardReload" => self.handle_msg(target, wid, None, Msg::Reload),
+            "back" => self.handle_msg(target, wid, None, Msg::Back),
+            "forward" => self.handle_msg(target, wid, None, Msg::Forward),
+            "home" => self.handle_msg(target, wid, None, Msg::Home),
+            "zoomIn" | "zoomOut" | "zoomReset" => {
+                let dir = match name {
+                    "zoomIn" => 1,
+                    "zoomOut" => -1,
+                    _ => 0,
+                };
+                self.with_active(wid, |t| {
+                    t.zoom = step_zoom(t.zoom, dir);
+                    let _ = t.webview.zoom(t.zoom);
+                });
+                self.after_change(wid);
+            }
+            "fullscreen" => self.toggle_fullscreen(wid),
+            "escape" => {
+                let Some(w) = self.windows.get(&wid) else {
+                    return;
+                };
+                if w.fullscreen {
+                    self.toggle_fullscreen(wid);
+                } else if w.active_tab().is_some_and(|t| t.loading) {
+                    self.handle_msg(target, wid, None, Msg::Stop);
+                }
+            }
+            "newWindow" => {
+                self.open_window(target, false, vec![]);
+            }
+            "newPrivateWindow" => {
+                self.open_window(target, true, vec![]);
+            }
+            "devtools" => {
+                if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
+                    if t.webview.is_devtools_open() {
+                        t.webview.close_devtools();
+                    } else {
+                        t.webview.open_devtools();
+                    }
+                }
+            }
+            "print" => {
+                if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
+                    let _ = t.webview.print();
+                }
+            }
+            other => eprintln!("[app] shortcut not implemented yet: {other}"),
+        }
+    }
+
+    fn toggle_fullscreen(&mut self, wid: WindowId) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        w.fullscreen = !w.fullscreen;
+        w.window.set_fullscreen(if w.fullscreen {
+            Some(Fullscreen::Borderless(None))
+        } else {
+            None
+        });
+        w.layout();
+        if let Some(t) = w.active_tab() {
+            let _ = t.webview.focus();
+        }
+    }
+}

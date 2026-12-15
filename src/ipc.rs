@@ -1,0 +1,257 @@
+//! Messages sent from JavaScript (browser UI, web pages, internal pages) to Rust.
+
+use serde::Deserialize;
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "cmd", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Msg {
+    // ---- browser UI ----
+    Ready,
+    Navigate {
+        input: String,
+        #[serde(default)]
+        new_tab: bool,
+    },
+    OpenUrl {
+        url: String,
+        #[serde(default)]
+        new_tab: bool,
+    },
+    Back,
+    Forward,
+    Reload,
+    Stop,
+    Home,
+    NewTab,
+    CloseTab {
+        id: u64,
+    },
+    ActivateTab {
+        id: u64,
+    },
+    MoveTab {
+        id: u64,
+        index: usize,
+    },
+    DetachTab {
+        id: u64,
+        screen_x: f64,
+        screen_y: f64,
+    },
+    FocusContent,
+    Find {
+        query: String,
+        forward: bool,
+        #[serde(default)]
+        incremental: bool,
+    },
+    FindClose,
+    Menu {
+        x: f64,
+        y: f64,
+    },
+    MenuAction {
+        action: String,
+    },
+    Shortcut {
+        name: String,
+    },
+
+    // ---- web pages (token-authenticated injected script) ----
+    PageInfo {
+        url: String,
+        #[serde(default)]
+        title: String,
+        #[serde(default)]
+        favicon: Option<String>,
+    },
+    FindResult {
+        count: usize,
+        index: usize,
+    },
+
+    // ---- internal rb:// pages ----
+    #[serde(rename = "newtab.data")]
+    NewtabData,
+    #[serde(rename = "history.query")]
+    HistoryQuery {
+        #[serde(default)]
+        query: String,
+    },
+    #[serde(rename = "history.delete")]
+    HistoryDelete {
+        urls: Vec<String>,
+    },
+    #[serde(rename = "history.clear")]
+    HistoryClear,
+    #[serde(rename = "bookmarks.list")]
+    BookmarksList,
+    #[serde(rename = "bookmarks.add")]
+    BookmarksAdd {
+        title: String,
+        url: String,
+    },
+    #[serde(rename = "bookmarks.update")]
+    BookmarksUpdate {
+        id: u64,
+        title: String,
+        url: String,
+    },
+    #[serde(rename = "bookmarks.delete")]
+    BookmarksDelete {
+        id: u64,
+    },
+    #[serde(rename = "bookmarks.move")]
+    BookmarksMove {
+        id: u64,
+        index: usize,
+    },
+    #[serde(rename = "downloads.list")]
+    DownloadsList,
+    #[serde(rename = "downloads.open")]
+    DownloadsOpen {
+        id: u64,
+    },
+    #[serde(rename = "downloads.show")]
+    DownloadsShow {
+        id: u64,
+    },
+    #[serde(rename = "downloads.remove")]
+    DownloadsRemove {
+        id: u64,
+    },
+    #[serde(rename = "downloads.clear")]
+    DownloadsClear,
+    #[serde(rename = "settings.get")]
+    SettingsGet,
+    #[serde(rename = "settings.set")]
+    SettingsSet {
+        key: String,
+        value: serde_json::Value,
+    },
+    #[serde(rename = "settings.clearData")]
+    SettingsClearData {
+        history: bool,
+        downloads: bool,
+        cookies: bool,
+    },
+}
+
+impl Msg {
+    pub fn parse(body: &str) -> Option<(Msg, Option<String>)> {
+        let v: serde_json::Value = serde_json::from_str(body).ok()?;
+        let token = v.get("token").and_then(|t| t.as_str()).map(str::to_string);
+        let msg = serde_json::from_value(v).ok()?;
+        Some((msg, token))
+    }
+
+    /// Messages a web page's injected (token-holding) script may send.
+    pub fn allowed_from_web_page(&self) -> bool {
+        matches!(
+            self,
+            Msg::Shortcut { .. } | Msg::PageInfo { .. } | Msg::FindResult { .. }
+        )
+    }
+
+    /// Messages internal pages may send (on top of the web-page set).
+    pub fn allowed_from_internal_page(&self) -> bool {
+        matches!(
+            self,
+            Msg::Navigate { .. }
+                | Msg::OpenUrl { .. }
+                | Msg::NewtabData
+                | Msg::HistoryQuery { .. }
+                | Msg::HistoryDelete { .. }
+                | Msg::HistoryClear
+                | Msg::BookmarksList
+                | Msg::BookmarksAdd { .. }
+                | Msg::BookmarksUpdate { .. }
+                | Msg::BookmarksDelete { .. }
+                | Msg::BookmarksMove { .. }
+                | Msg::DownloadsList
+                | Msg::DownloadsOpen { .. }
+                | Msg::DownloadsShow { .. }
+                | Msg::DownloadsRemove { .. }
+                | Msg::DownloadsClear
+                | Msg::SettingsGet
+                | Msg::SettingsSet { .. }
+                | Msg::SettingsClearData { .. }
+        )
+    }
+}
+
+/// Decide whether a message from a page webview should be accepted.
+/// `page_is_internal`: the sending document is an `rb://` page.
+pub fn accept_content_msg(
+    msg: &Msg,
+    token: Option<&str>,
+    expected_token: &str,
+    page_is_internal: bool,
+) -> bool {
+    let token_ok = token == Some(expected_token);
+    (token_ok && msg.allowed_from_web_page())
+        || (page_is_internal && msg.allowed_from_internal_page())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_messages() {
+        let (m, t) = Msg::parse(r#"{"cmd":"navigate","input":"rust","newTab":true}"#).unwrap();
+        assert_eq!(
+            m,
+            Msg::Navigate {
+                input: "rust".into(),
+                new_tab: true
+            }
+        );
+        assert_eq!(t, None);
+        let (m, t) = Msg::parse(r#"{"cmd":"shortcut","name":"newTab","token":"abc"}"#).unwrap();
+        assert_eq!(
+            m,
+            Msg::Shortcut {
+                name: "newTab".into()
+            }
+        );
+        assert_eq!(t.as_deref(), Some("abc"));
+        let (m, _) = Msg::parse(r#"{"cmd":"history.query","query":"x"}"#).unwrap();
+        assert_eq!(m, Msg::HistoryQuery { query: "x".into() });
+        let (m, _) = Msg::parse(r#"{"cmd":"moveTab","id":3,"index":0}"#).unwrap();
+        assert_eq!(m, Msg::MoveTab { id: 3, index: 0 });
+        let (m, _) =
+            Msg::parse(r#"{"cmd":"pageInfo","url":"https://a/","title":"A","favicon":null}"#)
+                .unwrap();
+        assert!(matches!(m, Msg::PageInfo { favicon: None, .. }));
+    }
+
+    #[test]
+    fn rejects_garbage() {
+        assert!(Msg::parse("not json").is_none());
+        assert!(Msg::parse(r#"{"cmd":"nope"}"#).is_none());
+        assert!(Msg::parse(r#"{"cmd":"closeTab"}"#).is_none());
+    }
+
+    #[test]
+    fn content_permissions() {
+        let shortcut = Msg::Shortcut {
+            name: "newTab".into(),
+        };
+        let hist = Msg::HistoryClear;
+        // web page with valid token: shortcuts only
+        assert!(accept_content_msg(&shortcut, Some("t"), "t", false));
+        assert!(!accept_content_msg(&hist, Some("t"), "t", false));
+        // forged token
+        assert!(!accept_content_msg(&shortcut, Some("x"), "t", false));
+        assert!(!accept_content_msg(&shortcut, None, "t", false));
+        // internal page without token
+        assert!(accept_content_msg(&hist, None, "t", true));
+        assert!(!accept_content_msg(
+            &Msg::CloseTab { id: 1 },
+            None,
+            "t",
+            true
+        ));
+    }
+}
