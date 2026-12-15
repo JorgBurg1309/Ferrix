@@ -264,7 +264,7 @@ pub fn normalize_dir(dir: &Path) -> PathBuf {
 /// Default download directory: `RB_DOWNLOAD_DIR` (tests) or the user's Downloads folder.
 pub fn default_download_dir() -> PathBuf {
     if let Some(d) = std::env::var_os("RB_DOWNLOAD_DIR") {
-        return PathBuf::from(d);
+        return normalize_dir(std::path::Path::new(&d));
     }
     dirs::download_dir()
         .or_else(|| dirs::home_dir().map(|h| h.join("Downloads")))
