@@ -81,6 +81,15 @@ pub enum Msg {
         #[serde(default)]
         new_tab: bool,
     },
+    /// Click on the security indicator: show the site info popup at client (`x`, `y`).
+    SiteInfo {
+        x: f64,
+        y: f64,
+    },
+    /// From the certificate warning page: continue to `url` despite the error.
+    CertProceed {
+        url: String,
+    },
     /// The pointer entered the tab strip (the user may switch tabs soon).
     TabStripEnter,
     /// Click on a tab group's label: collapse or expand it.
@@ -261,7 +270,11 @@ impl Msg {
     pub fn allowed_from_web_page(&self) -> bool {
         matches!(
             self,
-            Msg::Shortcut { .. } | Msg::PageInfo { .. } | Msg::FindResult { .. }
+            Msg::Shortcut { .. }
+                | Msg::PageInfo { .. }
+                | Msg::FindResult { .. }
+                // Only honoured while the tab shows the warning for exactly this URL.
+                | Msg::CertProceed { .. }
         )
     }
 

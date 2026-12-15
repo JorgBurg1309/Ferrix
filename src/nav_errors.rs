@@ -161,6 +161,20 @@ pub fn attach(
 ) -> windows::core::Result<()> {
     let core = webview.webview();
     let mut token = 0i64;
+    // Only the latest navigation's failure counts: a superseded one (reload cut short by
+    // a new navigation, ...) must not replace the page the user went to since.
+    let latest = std::rc::Rc::new(std::cell::Cell::new(0u64));
+    let started = latest.clone();
+    let on_start =
+        webview2_com::NavigationStartingEventHandler::create(Box::new(move |_, args| {
+            if let Some(args) = args {
+                let mut id = 0u64;
+                unsafe { args.NavigationId(&mut id)? };
+                started.set(id);
+            }
+            Ok(())
+        }));
+    unsafe { core.add_NavigationStarting(&on_start, &mut token)? };
     let handler = NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
         let (Some(sender), Some(args)) = (sender, args) else {
             return Ok(());
@@ -169,6 +183,11 @@ pub fn attach(
             let mut ok = BOOL(1);
             args.IsSuccess(&mut ok)?;
             if ok.as_bool() {
+                return Ok(());
+            }
+            let mut id = 0u64;
+            args.NavigationId(&mut id)?;
+            if id != latest.get() {
                 return Ok(());
             }
             let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
@@ -190,8 +209,173 @@ pub fn attach(
     unsafe { core.add_NavigationCompleted(&handler, &mut token) }
 }
 
+/// The user's certificate decisions this session, by (private profile, host).
+#[derive(Debug, Default)]
+pub struct CertDecisions {
+    /// Visit despite the certificate error.
+    allowed: std::collections::HashSet<(bool, String)>,
+    /// Stopped allowing: show the warning again (with this error status). WebView2 keeps
+    /// its own "allow" for the session, so these navigations are stopped by Ferrix.
+    revoked: std::collections::HashMap<(bool, String), i32>,
+}
+
+impl CertDecisions {
+    pub fn allow(&mut self, private: bool, host: &str) {
+        self.revoked.remove(&(private, host.to_string()));
+        self.allowed.insert((private, host.to_string()));
+    }
+
+    pub fn revoke(&mut self, private: bool, host: &str, status: i32) {
+        self.allowed.remove(&(private, host.to_string()));
+        self.revoked.insert((private, host.to_string()), status);
+    }
+
+    pub fn allows(&self, private: bool, host: &str) -> bool {
+        self.allowed.contains(&(private, host.to_string()))
+    }
+
+    /// The error status to show instead of loading a page from `host`, if revoked.
+    pub fn blocked(&self, private: bool, host: &str) -> Option<i32> {
+        self.revoked.get(&(private, host.to_string())).copied()
+    }
+}
+
+pub type CertAllowed = std::sync::Arc<std::sync::Mutex<CertDecisions>>;
+
+/// Let pages through whose certificate the user accepted (see `CertAllowed`); other
+/// certificate errors keep failing and get Ferrix's warning page.
+pub fn attach_cert(
+    webview: &wry::WebView,
+    private: bool,
+    allowed: CertAllowed,
+) -> windows::core::Result<()> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_ALWAYS_ALLOW, ICoreWebView2_14,
+    };
+    use webview2_com::ServerCertificateErrorDetectedEventHandler;
+    use windows::core::Interface;
+    let w14: ICoreWebView2_14 = webview.webview().cast()?;
+    let mut token = 0i64;
+    let handler = ServerCertificateErrorDetectedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else {
+            return Ok(());
+        };
+        unsafe {
+            let mut uri = PWSTR::null();
+            args.RequestUri(&mut uri)?;
+            let uri = take_pwstr(uri);
+            let host = url::Url::parse(&uri)
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string));
+            let ok = host.is_some_and(|h| allowed.lock().is_ok_and(|a| a.allows(private, &h)));
+            if ok {
+                args.SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_ALWAYS_ALLOW)?;
+            }
+        }
+        Ok(())
+    }));
+    unsafe { w14.add_ServerCertificateErrorDetected(&handler, &mut token) }
+}
+
+/// What the address bar says about a page's connection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Security {
+    /// Empty address bar (new tab page).
+    None,
+    /// A ferrix:// page.
+    Internal,
+    /// https with a valid certificate.
+    Secure,
+    /// Plain http.
+    Insecure,
+    /// The page failed with a certificate error (warning page shown).
+    CertError,
+    /// https whose invalid certificate the user accepted.
+    CertBypassed,
+    /// file:, data:, ... (no connection to judge).
+    Local,
+}
+
+impl Security {
+    pub fn id(self) -> &'static str {
+        match self {
+            Security::None => "none",
+            Security::Internal => "internal",
+            Security::Secure => "secure",
+            Security::Insecure => "insecure",
+            Security::CertError => "cert-error",
+            Security::CertBypassed => "cert-bypassed",
+            Security::Local => "local",
+        }
+    }
+}
+
+/// Security state for a display URL. `error`: the tab shows an error page (`Some(true)`
+/// for the certificate warning); `bypassed`: the user accepted this host's invalid
+/// certificate.
+pub fn security(display_url: &str, error: Option<bool>, bypassed: bool) -> Security {
+    if display_url.is_empty() {
+        Security::None
+    } else if display_url.starts_with("ferrix://") {
+        Security::Internal
+    } else if error == Some(true) {
+        Security::CertError
+    } else if error.is_some() {
+        // Nothing was loaded from the site.
+        Security::Local
+    } else if display_url.starts_with("https://") {
+        if bypassed {
+            Security::CertBypassed
+        } else {
+            Security::Secure
+        }
+    } else if display_url.starts_with("http://") {
+        Security::Insecure
+    } else {
+        Security::Local
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cert_decisions() {
+        let mut d = super::CertDecisions::default();
+        assert!(!d.allows(false, "a.test"));
+        d.allow(false, "a.test");
+        assert!(d.allows(false, "a.test"));
+        assert!(
+            !d.allows(true, "a.test"),
+            "private windows decide separately"
+        );
+        assert_eq!(d.blocked(false, "a.test"), None);
+        d.revoke(false, "a.test", 2);
+        assert!(!d.allows(false, "a.test"));
+        assert_eq!(d.blocked(false, "a.test"), Some(2));
+        d.allow(false, "a.test");
+        assert_eq!(d.blocked(false, "a.test"), None);
+    }
+
+    #[test]
+    fn security_states() {
+        use super::Security as S;
+        use super::security;
+        assert_eq!(security("", None, false), S::None);
+        assert_eq!(security("ferrix://settings", None, false), S::Internal);
+        assert_eq!(security("https://a.test/", None, false), S::Secure);
+        assert_eq!(security("https://a.test/", None, true), S::CertBypassed);
+        assert_eq!(security("https://a.test/", Some(true), false), S::CertError);
+        assert_eq!(security("https://a.test/", Some(true), true), S::CertError);
+        assert_eq!(security("https://a.test/", Some(false), false), S::Local);
+        assert_eq!(security("http://a.test/", None, false), S::Insecure);
+        assert_eq!(security("file:///C:/a.html", None, false), S::Local);
+        assert_eq!(
+            security("ferrix://settings", Some(true), false),
+            S::Internal
+        );
+        assert_eq!(S::CertBypassed.id(), "cert-bypassed");
+    }
+
     use super::*;
 
     #[test]

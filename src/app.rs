@@ -46,6 +46,9 @@ const HOVERCARD_W: f64 = 280.0;
 /// Height of the hover card's text part, and of the picture (16:9 of the width).
 const HOVERCARD_TEXT_H: f64 = 62.0;
 const HOVERCARD_THUMB_H: f64 = 158.0;
+const SITE_INFO_HTML: &str = include_str!("../ui/siteinfo.html");
+const SITE_INFO_W: f64 = 320.0;
+const SITE_INFO_H: f64 = 118.0;
 const OMNI_HTML: &str = include_str!("../ui/omnibox.html");
 /// Suggestion row height and the dropdown's vertical padding (ui/omnibox.html).
 const OMNI_ROW_H: f64 = 38.0;
@@ -160,6 +163,10 @@ pub struct App {
     /// The window whose popup is the tab search (and the one where it closed last).
     tab_search_open: Option<WindowId>,
     tab_search_closed: Option<WindowId>,
+    /// Hosts whose invalid certificate the user accepted (this session).
+    cert_allowed: crate::nav_errors::CertAllowed,
+    /// Hosts that failed with a certificate error this session, with the error status.
+    cert_bad: HashMap<(bool, String), i32>,
     /// Latest search suggestion request; older ones in flight give up.
     suggest_gen: std::sync::Arc<std::sync::atomic::AtomicU64>,
     token: String,
@@ -239,6 +246,13 @@ fn random_token() -> String {
     out
 }
 
+/// Host name of a URL.
+fn host_of(url: &str) -> Option<String> {
+    url::Url::parse(url)
+        .ok()
+        .and_then(|u| u.host_str().map(str::to_string))
+}
+
 /// Initialization script for content webviews.
 pub fn page_init_script(token: &str) -> String {
     SHORTCUTS_JS.replace("__RB_TOKEN__", token).replace(
@@ -275,6 +289,8 @@ impl App {
             next_group_id: 0,
             tab_search_open: None,
             suggest_gen: Default::default(),
+            cert_allowed: Default::default(),
+            cert_bad: HashMap::new(),
             tab_search_closed: None,
             token: random_token(),
             closed_tabs: Default::default(),
@@ -882,6 +898,7 @@ impl App {
         let p_title = self.proxy.clone();
         let p_nav = self.proxy.clone();
         let p_new = self.proxy.clone();
+        let certs = self.cert_allowed.clone();
         let mut builder = WebViewBuilder::new_with_web_context(Self::context(
             &mut self.web_context,
             &mut self.private_context,
@@ -918,6 +935,13 @@ impl App {
                 let _ = p_title.send_event(UserEvent::TitleChanged { tab, title });
             })
             .with_navigation_handler(move |url| {
+                // A site whose invalid certificate the user stopped allowing: warn again.
+                if let Some(status) = host_of(&url)
+                    .and_then(|h| certs.lock().ok().and_then(|d| d.blocked(private, &h)))
+                {
+                    let _ = p_nav.send_event(UserEvent::NavError { tab, url, status });
+                    return false;
+                }
                 let _ = p_nav.send_event(UserEvent::Navigating { tab, url });
                 true
             })
@@ -949,6 +973,10 @@ impl App {
         }
         if let Err(e) = crate::nav_errors::attach(&webview, tab, self.proxy.clone()) {
             eprintln!("[app] navigation hook failed: {e}");
+        }
+        if let Err(e) = crate::nav_errors::attach_cert(&webview, private, self.cert_allowed.clone())
+        {
+            eprintln!("[app] certificate hook failed: {e}");
         }
         if let Err(e) = crate::wv2::attach_audio(&webview, tab, self.proxy.clone()) {
             eprintln!("[app] audio hook failed: {e}");
@@ -983,6 +1011,9 @@ impl App {
             recorded_url: String::new(),
             has_document: false,
             error_url: None,
+            cert_error: false,
+            error_at: None,
+            error_pending: false,
             pinned: false,
             muted: false,
             audible: false,
@@ -1544,6 +1575,81 @@ impl App {
         }
     }
 
+    /// The page is from a host whose certificate failed this session (and loads only
+    /// because the user accepted it, or over a connection opened before revoking that).
+    fn cert_bypassed(&self, private: bool, url: &str) -> bool {
+        host_of(url).is_some_and(|h| self.cert_bad.contains_key(&(private, h)))
+    }
+
+    fn security_of(&self, private: bool, t: &Tab) -> crate::nav_errors::Security {
+        crate::nav_errors::security(
+            &t.display_url(),
+            t.error_url.as_ref().map(|_| t.cert_error),
+            self.cert_bypassed(private, &t.url),
+        )
+    }
+
+    /// Site info popup under the security indicator: connection state, and (for a
+    /// certificate the user accepted) a way to take that back.
+    fn open_site_info(&mut self, wid: WindowId, x: f64, y: f64) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        if w.popup.is_some() {
+            self.close_menu(wid);
+            return;
+        }
+        if w.popup_closed_at
+            .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(300))
+        {
+            return;
+        }
+        let Some(t) = w.active_tab() else {
+            return;
+        };
+        let display = t.display_url();
+        let security = self.security_of(w.private, t);
+        let state = json!({
+            "security": security.id(),
+            "host": url_util::host_for_display(&display),
+            "dark": self.is_dark(wid),
+            "private": w.private,
+        });
+        let height = match security {
+            crate::nav_errors::Security::CertBypassed => SITE_INFO_H + 44.0,
+            _ => SITE_INFO_H,
+        };
+        let html =
+            crate::internal_pages::compose(SITE_INFO_HTML).replace("__STATE__", &state.to_string());
+        self.open_popup(wid, html, x, y, SITE_INFO_W, height, false);
+    }
+
+    /// Stop accepting the invalid certificate of the active tab's site and show the
+    /// warning again. (WebView2 may keep using an already open connection to the site
+    /// for a while; the address bar keeps saying "Not secure" for it this session.)
+    fn revoke_cert(&mut self, wid: WindowId) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        let private = w.private;
+        let Some(t) = w.active_tab() else {
+            return;
+        };
+        let (tab, url) = (t.id, t.url.clone());
+        let Some(host) = host_of(&url) else {
+            return;
+        };
+        let status = self
+            .cert_bad
+            .get(&(private, host.clone()))
+            .copied()
+            .unwrap_or(5);
+        if let Ok(mut d) = self.cert_allowed.lock() {
+            d.revoke(private, &host, status);
+        }
+        self.show_error_page(tab, &url, status);
+    }
+
     fn push_state(&mut self, wid: WindowId) {
         let Some(w) = self.windows.get(&wid) else {
             return;
@@ -1556,6 +1662,7 @@ impl App {
             "groups": w.groups.iter().map(|g| g.json()).collect::<Vec<_>>(),
             "activeId": active.map(|t| t.id),
             "url": active.map(|t| t.display_url()).unwrap_or_default(),
+            "security": active.map(|t| self.security_of(private, t).id()).unwrap_or("none"),
             "canBack": active.is_some_and(|t| t.can_back),
             "canForward": active.is_some_and(|t| t.can_forward),
             "loading": active.is_some_and(|t| t.loading),
@@ -1815,6 +1922,7 @@ impl App {
         };
         t.url = url.to_string();
         t.loading = true;
+        t.error_pending = false;
         let _ = t.webview.load_url(url);
         let _ = t.webview.focus();
         self.after_change(wid);
@@ -1871,6 +1979,10 @@ impl App {
                         }
                         return;
                     }
+                    if action == "site:revokeCert" {
+                        self.revoke_cert(window);
+                        return;
+                    }
                     // Tab context menu: "tab:<verb>:<id>"
                     if let Some(rest) = action.strip_prefix("tab:") {
                         if let Some((verb, id)) = rest.split_once(':')
@@ -1911,7 +2023,20 @@ impl App {
                 }
             }
             UserEvent::PageLoad { tab, started, url } => self.on_page_load(tab, started, url),
-            UserEvent::NavError { tab, url, status } => self.show_error_page(tab, &url, status),
+            UserEvent::NavError { tab, url, status } => {
+                let again = self
+                    .window_of_tab(tab)
+                    .and_then(|wid| self.windows.get(&wid))
+                    .and_then(|w| w.tab(tab))
+                    .is_some_and(|t| {
+                        t.error_url.as_deref() == Some(url.as_str())
+                            && t.error_at
+                                .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(1))
+                    });
+                if !again {
+                    self.show_error_page(tab, &url, status);
+                }
+            }
             UserEvent::Audio {
                 tab,
                 playing,
@@ -2054,6 +2179,7 @@ impl App {
                     "chromeHeight": w.chrome_height(),
                     "menuOpen": w.popup.is_some(),
                     "hovercard": w.hovercard_tab,
+                    "security": w.active_tab().map(|t| self.security_of(w.private, t).id()),
                     "omni": w.omni_rows.iter().map(|r| format!("{}:{}", r.kind.id(), r.target)).collect::<Vec<_>>(),
                     "maximized": w.window.is_maximized(),
                     "verticalTabs": w.vertical_tabs,
@@ -2091,6 +2217,14 @@ impl App {
         // Our error page is loaded as an HTML string (about:blank); the tab keeps
         // showing the address that failed.
         let error_page = t.error_url.is_some() && (url.is_empty() || url.starts_with("about:"));
+        if t.error_pending && !error_page {
+            // The end of the navigation the error page replaces (a cancelled one reports
+            // the previous address): not a new page.
+            return;
+        }
+        if error_page && started {
+            t.error_pending = false;
+        }
         if error_page {
             t.loading = started;
             t.refresh_nav_state();
@@ -2098,6 +2232,7 @@ impl App {
             return;
         }
         t.error_url = None;
+        t.cert_error = false;
         if started && !url.is_empty() {
             let bg = self.page_background(wid, &url);
             if let Some(t) = self
@@ -3060,13 +3195,27 @@ impl App {
             return;
         };
         let theme = self.page_theme(wid);
-        let engine = self.profile(self.is_private(wid)).settings.search_engine;
+        let private = self.is_private(wid);
+        let engine = self.profile(private).settings.search_engine;
         let html = crate::nav_errors::render(url, status, theme, |q| engine.search_url(q));
         let (title, _, _) = crate::nav_errors::describe(status, "");
-        let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) else {
+        let Some(t) = self
+            .windows
+            .get_mut(&wid)
+            .and_then(|w| w.tabs.find_mut(|t| t.id == tab))
+        else {
             return;
         };
         t.error_url = Some(url.to_string());
+        t.error_at = Some(std::time::Instant::now());
+        t.error_pending = true;
+        t.cert_error =
+            crate::nav_errors::classify(status) == Some(crate::nav_errors::ErrorKind::Certificate);
+        if t.cert_error
+            && let Some(h) = host_of(url)
+        {
+            self.cert_bad.insert((private, h), status);
+        }
         t.url = url.to_string();
         t.title = title;
         t.favicon = None;
@@ -3242,6 +3391,26 @@ impl App {
                 }
             }
             Msg::OmniHide => self.hide_omni(wid),
+            Msg::SiteInfo { x, y } => self.open_site_info(wid, x, y),
+            Msg::CertProceed { url } => {
+                let Some(tab) = from_tab else {
+                    return;
+                };
+                let private = self.is_private(wid);
+                let ok = self
+                    .windows
+                    .get(&wid)
+                    .and_then(|w| w.tab(tab))
+                    .is_some_and(|t| t.cert_error && t.error_url.as_deref() == Some(url.as_str()));
+                if let (true, Some(h)) = (ok, host_of(&url)) {
+                    if let Ok(mut d) = self.cert_allowed.lock() {
+                        d.allow(private, &h);
+                    }
+                    self.navigate_tab(wid, tab, &url);
+                } else {
+                    eprintln!("[ipc] certificate exception refused for {url}");
+                }
+            }
             Msg::OmniPick { index, new_tab } => {
                 let target = self
                     .windows

@@ -1,4 +1,6 @@
   // ---- content.js: spliced into shortcuts.js for web page webviews ----
+  // The certificate warning page's "continue" link (the app checks the tab shows it).
+  window.__rbProceed = (url) => send({ cmd: "certProceed", url });
   if (window.top === window) {
     const pickFavicon = () => {
       let best = null;

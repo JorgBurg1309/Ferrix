@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+/*@THEME@*/
+</style>
+<style>
+  html { background: var(--surface); }
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
+  body { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
+    padding: 14px 16px 12px; box-sizing: border-box; animation: fx-pop 140ms var(--ease); font-size: 13px; }
+  @keyframes fx-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { body { animation: none; } }
+  #host { font-weight: 600; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-bottom: 10px; }
+  #state { display: flex; gap: 10px; align-items: flex-start; }
+  #state .ic { flex: none; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+  #state.secure .ic { color: var(--secondary); }
+  #state.insecure .ic { color: var(--warning); }
+  #state.danger .ic, #state.danger #title { color: var(--danger); }
+  #title { font-weight: 600; margin-bottom: 2px; }
+  #text { color: var(--text-muted); font-size: 12px; line-height: 16px; }
+  #actions { margin-top: 12px; display: none; }
+  #actions.on { display: flex; }
+  .btn { height: 30px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--border-strong); background: var(--surface-2);
+    color: var(--text); font: inherit; font-size: 12px; cursor: default; }
+  .btn:hover { background: var(--hover); }
+  .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+</style></head>
+<body role="dialog" aria-labelledby="host">
+<div id="host"></div>
+<div id="state"><span class="ic"></span><div><div id="title"></div><div id="text"></div></div></div>
+<div id="actions"><button class="btn" id="revoke">Stop allowing this site</button></div>
+<script>
+//@ICONS@
+</script>
+<script>
+  const post = (m) => window.ipc.postMessage(JSON.stringify(m));
+  const S = __STATE__;
+  document.documentElement.classList.toggle("dark", !!S.dark && !S.private);
+  document.documentElement.classList.toggle("private", !!S.private);
+  const INFO = {
+    secure: ["lock", "secure", "Connection is secure", "Information you send to this site (like passwords or card numbers) is private."],
+    insecure: ["warn", "insecure", "Connection is not secure", "Don't enter passwords or card numbers on this site: others on the network could see them."],
+    "cert-error": ["warn", "danger", "Certificate is not valid", "This site's identity could not be verified, so Ferrix stopped loading it."],
+    "cert-bypassed": ["warn", "danger", "Certificate is not valid", "You chose to continue although this site's identity could not be verified. Don't enter private information."],
+    internal: ["ferrix", "", "Ferrix page", "This page is part of Ferrix."],
+    local: ["file", "", "Local or embedded page", "This page did not come from a web server."],
+    none: ["search", "", "New tab", "Search or type a web address."],
+  };
+  const [icon, cls, title, text] = INFO[S.security] || INFO.none;
+  document.getElementById("host").textContent = S.host || "Ferrix";
+  const st = document.getElementById("state");
+  st.className = cls;
+  st.querySelector(".ic").innerHTML = fxIcon(icon, 16);
+  document.getElementById("title").textContent = title;
+  document.getElementById("text").textContent = text;
+  const revoke = document.getElementById("revoke");
+  if (S.security === "cert-bypassed") {
+    document.getElementById("actions").classList.add("on");
+    revoke.focus();
+  }
+  revoke.onclick = () => post({ cmd: "menuAction", action: "site:revokeCert" });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") post({ cmd: "menuClose" }); });
+  window.addEventListener("blur", () => post({ cmd: "menuClose" }));
+</script>
+</body></html>

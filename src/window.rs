@@ -61,6 +61,13 @@ pub struct Tab {
     pub has_document: bool,
     /// The tab shows Ferrix's error page for this (failed) URL.
     pub error_url: Option<String>,
+    /// The error page is the certificate warning.
+    pub cert_error: bool,
+    /// When the error page was last shown (the same error again right after is
+    /// ignored: a failing error page load must not loop).
+    pub error_at: Option<std::time::Instant>,
+    /// The error page was requested but has not started loading yet.
+    pub error_pending: bool,
     /// Pinned tabs sit compactly at the start of the strip.
     pub pinned: bool,
     pub muted: bool,

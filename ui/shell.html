@@ -37,6 +37,10 @@
   #sec { display: flex; align-items: center; gap: 4px; color: var(--text-muted); flex: none; border-radius: var(--r-pill); }
   #sec.secure { color: var(--secondary); }
   #sec.insecure { color: var(--warning); }
+  #sec.danger { color: var(--danger); }
+  #sec:not([data-security="none"]) { cursor: default; padding: 3px 4px; margin-left: -4px; transition: background-color 120ms ease-out; }
+  #sec:not([data-security="none"]):hover { background: var(--hover); }
+  #sec:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   #sec .label { font-size: 12px; font-weight: 600; padding-right: 4px; }
   #address { flex: 1; min-width: 0; height: 100%; border: none; outline: none; background: transparent; font-size: 14px;
     color: var(--text); user-select: text; -webkit-user-select: text; }
@@ -198,7 +202,7 @@
     <div class="drag-fill drag"></div>
   </div>
   <div id="omnibox">
-    <span id="sec" aria-live="polite"></span>
+    <span id="sec" role="button" aria-live="polite"></span>
     <input id="address" spellcheck="false" autocomplete="off" aria-label="Address and search bar" placeholder="Search or type a web address">
     <button id="zoom-ind" title="Reset zoom (Ctrl+0)" aria-label="Reset zoom"></button>
     <button class="ibtn" id="star" aria-label="Bookmark this tab" title="Bookmark this tab (Ctrl+D)"><i data-icon="star"></i></button>
@@ -336,15 +340,33 @@
       '<span>' + esc(b.title || b.url) + '</span></button>').join("");
   }
 
-  function renderSecurity(url) {
+  // Security indicator (src/nav_errors.rs `Security`); a click opens the site info popup.
+  const SEC = {
+    none: ["search", "", "", ""],
+    internal: ["ferrix", "", "", "Ferrix page"],
+    secure: ["lock", "secure", "", "Connection is secure"],
+    insecure: ["warn", "insecure", "Not secure", "Connection is not secure"],
+    "cert-error": ["warn", "danger", "Not secure", "Certificate is not valid"],
+    "cert-bypassed": ["warn", "danger", "Not secure", "Certificate is not valid"],
+    local: ["info", "", "", "Page info"],
+  };
+  function renderSecurity(security) {
     const sec = $("sec");
-    sec.className = "";
-    if (!url) { sec.innerHTML = fxIcon("search", 16); return; }
-    if (url.startsWith("ferrix://")) { sec.innerHTML = fxIcon("ferrix", 16); sec.title = "Ferrix page"; return; }
-    if (url.startsWith("https://")) { sec.className = "secure"; sec.innerHTML = fxIcon("lock", 16); sec.title = "Connection is secure"; return; }
-    if (url.startsWith("http://")) { sec.className = "insecure"; sec.innerHTML = fxIcon("warn", 16) + '<span class="label">Not secure</span>'; sec.title = "Connection is not secure"; return; }
-    sec.innerHTML = fxIcon("info", 16); sec.title = "";
+    const [icon, cls, label, tip] = SEC[security] || SEC.local;
+    sec.className = cls;
+    sec.innerHTML = fxIcon(icon, 16) + (label ? '<span class="label">' + label + "</span>" : "");
+    sec.title = tip ? tip + " (view site information)" : "";
+    sec.setAttribute("aria-label", tip ? tip + ". View site information" : "Search");
+    sec.tabIndex = security === "none" ? -1 : 0;
+    sec.dataset.security = security;
   }
+  function openSiteInfo() {
+    if ($("sec").dataset.security === "none") return;
+    const r = $("sec").getBoundingClientRect();
+    post({ cmd: "siteInfo", x: Math.max(4, r.left - 8), y: $("omnibox").getBoundingClientRect().bottom + 6 });
+  }
+  $("sec").addEventListener("click", openSiteInfo);
+  $("sec").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openSiteInfo(); } });
 
   // Vertical offsets of the bars below the command bar.
   function layoutBars(s) {
@@ -394,7 +416,7 @@
         if (switched) editing = false;
         if (!editing) addr.value = s.url || "";
       }
-      renderSecurity(s.url);
+      renderSecurity(s.security || "none");
       $("star").classList.toggle("on", !!s.bookmarked);
       $("star").setAttribute("aria-pressed", !!s.bookmarked);
       $("star").style.display = s.url ? "" : "none";
