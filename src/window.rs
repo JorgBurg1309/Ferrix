@@ -66,6 +66,8 @@ pub struct Tab {
     pub muted: bool,
     /// The page is playing sound.
     pub audible: bool,
+    /// The tab group this tab is in.
+    pub group: Option<crate::tab_groups::GroupId>,
 }
 
 impl Tab {
@@ -120,6 +122,8 @@ pub struct BrowserWindow {
     pub vertical_tabs: bool,
     /// The Mica backdrop is active (the UI is drawn transparent over it).
     pub mica: bool,
+    /// Tab groups of this window (members are adjacent tabs).
+    pub groups: Vec<crate::tab_groups::TabGroup>,
 }
 
 impl BrowserWindow {
@@ -281,6 +285,24 @@ impl BrowserWindow {
         });
     }
 
+    /// The group id of every tab, in strip order.
+    pub fn group_seq(&self) -> Vec<Option<crate::tab_groups::GroupId>> {
+        self.tabs.iter().map(|t| t.group).collect()
+    }
+
+    pub fn group_mut(
+        &mut self,
+        id: crate::tab_groups::GroupId,
+    ) -> Option<&mut crate::tab_groups::TabGroup> {
+        self.groups.iter_mut().find(|g| g.id == id)
+    }
+
+    /// Drop groups that lost all their tabs.
+    pub fn prune_groups(&mut self) {
+        let empty = crate::tab_groups::empty_groups(&self.groups, &self.group_seq());
+        self.groups.retain(|g| !empty.contains(&g.id));
+    }
+
     /// JSON for the tab strip part of the UI state.
     pub fn tabs_json(&self) -> serde_json::Value {
         let tabs: Vec<_> = self
@@ -295,6 +317,7 @@ impl BrowserWindow {
                     "pinned": t.pinned,
                     "muted": t.muted,
                     "audible": t.audible,
+                    "group": t.group,
                 })
             })
             .collect();

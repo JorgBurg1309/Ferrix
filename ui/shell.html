@@ -104,6 +104,30 @@
   .tab .audio:hover { background: var(--press); }
   .tab.pinned.has-sound { width: 58px; }
   .tab.narrow.has-sound .audio { display: none; }
+  /* ---------- tab groups ---------- */
+  .gchip { display: flex; align-items: center; gap: 6px; height: 24px; max-width: 140px; padding: 0 10px; flex: none;
+    border-radius: var(--r-pill); background: var(--gc); color: var(--on-grp); font-size: 12px; font-weight: 600;
+    cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; align-self: center; margin: 0 2px;
+    transition: filter 120ms; }
+  .gchip:hover { filter: brightness(1.08); }
+  .gchip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .gchip.unnamed { width: 18px; height: 18px; padding: 0; justify-content: center; }
+  .gchip .gname { overflow: hidden; text-overflow: ellipsis; }
+  .gchip .gcount { font-weight: 500; opacity: 0.85; }
+  .gchip.unnamed .gcount { font-size: 10px; }
+  .tab.grouped::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -2px; height: 2px;
+    border-radius: 1px; background: var(--gc); }
+  .tab.grouped.active::after { display: none; }
+  .tab.collapsed { display: none; }
+  :root.vertical .gchip { align-self: stretch; max-width: none; height: 26px; margin: 4px 0 2px; border-radius: var(--r-btn); }
+  :root.vertical .gchip.unnamed { width: auto; padding: 0 10px; justify-content: flex-start; }
+  :root.vertical .gchip .chev { margin-left: auto; display: flex; transition: transform 120ms; }
+  :root.vertical .gchip.closed .chev { transform: rotate(-90deg); }
+  .gchip .chev, .gchip .vonly { display: none; }
+  :root.vertical .gchip .vonly { display: inline; font-weight: 500; }
+  :root.vertical .gchip.unnamed .gcount { display: none; }
+  :root.vertical .tab.grouped { margin-left: 10px; }
+  :root.vertical .tab.grouped::after { left: -7px; right: auto; top: 6px; bottom: 6px; width: 2px; height: auto; }
   :root.vertical .tab.pinned { justify-content: flex-start; padding: 0 4px 0 12px; }
   :root.vertical .tab.pinned .title { display: block; }
   .tab.enter { animation: fx-tab-in 180ms var(--ease); }
@@ -242,28 +266,34 @@
     const focused = document.activeElement && document.activeElement.closest ? document.activeElement.closest(".tab") : null;
     const focusedId = focused ? focused.dataset.id : null;
     let w = 200;
+    const groups = new Map((state.groups || []).map((g) => [g.id, g]));
+    const isHidden = (t) => t.group != null && groups.has(t.group) && groups.get(t.group).collapsed;
     const pinnedN = state.tabs.filter((t) => t.pinned).length;
-    const rest = state.tabs.length - pinnedN;
+    const rest = state.tabs.filter((t) => !t.pinned && !isHidden(t)).length;
     if (!vertical()) {
-      const avail = $("shelf").clientWidth - 20 - 34 - pinnedN * 40 - 22 * state.tabs.filter((t) => t.pinned && (t.audible || t.muted)).length;
+      // Group labels take room too (roughly: text width + padding).
+      const chips = [...groups.values()].reduce((a, g) => a + 4 + (g.name ? Math.min(140, 7 * g.name.length + 20 + (g.collapsed ? 22 : 0)) : (g.collapsed ? 34 : 18)), 0);
+      const avail = $("shelf").clientWidth - 20 - 34 - chips - pinnedN * 40 - 22 * state.tabs.filter((t) => t.pinned && (t.audible || t.muted)).length;
       w = Math.max(36, Math.min(200, Math.floor((avail - 4 * rest) / Math.max(1, rest))));
     }
     const next = new Set();
+    let prevGroup = null;
     tabsEl.innerHTML = state.tabs.map((t) => {
       next.add(t.id);
-      const isNew = known.size > 0 && !known.has(t.id);
-      const active = t.id === state.activeId;
-      const sound = t.muted || t.audible;
-      const label = (t.title || "New Tab") + (t.pinned ? " (pinned)" : "") + (t.muted ? " (muted)" : t.audible ? " (playing sound)" : "");
-      return '<div class="tab' + (active ? " active" : "") + (t.pinned ? " pinned" : "") + (!vertical() && !t.pinned && w < 84 ? " narrow" : "") +
-        (isNew ? " enter" : "") + (sound ? " has-sound" : "") +
-        '" data-id="' + t.id + '" role="tab" tabindex="' + (active ? 0 : -1) + '" aria-selected="' + active + '" aria-label="' + esc(label) + '" title="' + esc(t.title) + '"' +
-        (vertical() || t.pinned ? "" : ' style="width:' + w + 'px"') + '>' +
-        '<span class="icon">' + faviconHtml(t) + '</span>' +
-        '<span class="title">' + esc(t.title || "New Tab") + '</span>' +
-        (sound ? '<button class="audio' + (t.muted ? " muted" : "") + '" tabindex="-1" aria-label="' + (t.muted ? "Unmute tab" : "Mute tab") + '" title="' + (t.muted ? "Unmute tab" : "Mute tab") + '">' + fxIcon(t.muted ? "volumeOff" : "volume", 14) + '</button>' : "") +
-        (t.pinned ? "" : '<button class="close" tabindex="-1" aria-label="Close tab" title="Close tab (Ctrl+W)">' + fxIcon("close", 14) + '</button>') +
-      '</div>';
+      const g = t.group != null ? groups.get(t.group) : null;
+      let chip = "";
+      if (g && g.id !== prevGroup) {
+        const n = state.tabs.filter((x) => x.group === g.id).length;
+        const label = (g.name || "Unnamed group") + ", " + n + " tab" + (n === 1 ? "" : "s") + (g.collapsed ? ", collapsed" : "");
+        chip = '<div class="gchip' + (g.name ? "" : " unnamed") + (g.collapsed ? " closed" : "") + '" data-gid="' + g.id + '" role="button" tabindex="-1"' +
+          ' aria-expanded="' + !g.collapsed + '" aria-label="' + esc(label) + '" title="' + esc(label + " (click to " + (g.collapsed ? "expand" : "collapse") + ", right-click to edit)") + '"' +
+          ' style="--gc: var(--grp-' + esc(g.color) + ')">' +
+          (g.name ? '<span class="gname">' + esc(g.name) + '</span>' : '<span class="gname vonly">' + n + ' tab' + (n === 1 ? "" : "s") + '</span>') +
+          (g.collapsed ? '<span class="gcount">' + (g.name ? "+" : "") + n + '</span>' : "") +
+          '<span class="chev">' + fxIcon("down", 14) + '</span></div>';
+      }
+      prevGroup = g ? g.id : null;
+      return chip + tabHtml(t, w, g);
     }).join("");
     known = next;
     if (focusedId) { const f = tabsEl.querySelector('.tab[data-id="' + focusedId + '"]'); if (f) f.focus(); }
@@ -271,6 +301,25 @@
     if (vertical() && tabsEl.parentElement !== $("sidebar")) $("sidebar").appendChild(tabsEl);
     if (!vertical() && tabsEl.parentElement !== $("shelf")) $("shelf").insertBefore(tabsEl, $("newtab"));
     if (vertical()) $("sidebar").insertBefore(sideNew, tabsEl);
+  }
+
+  function tabHtml(t, w, g) {
+    {
+      const isNew = known.size > 0 && !known.has(t.id);
+      const active = t.id === state.activeId;
+      const sound = t.muted || t.audible;
+      const label = (t.title || "New Tab") + (t.pinned ? " (pinned)" : "") + (g ? " (group " + (g.name || g.color) + ")" : "") + (t.muted ? " (muted)" : t.audible ? " (playing sound)" : "");
+      const style = (vertical() || t.pinned ? "" : "width:" + w + "px;") + (g ? "--gc: var(--grp-" + esc(g.color) + ")" : "");
+      return '<div class="tab' + (active ? " active" : "") + (t.pinned ? " pinned" : "") + (!vertical() && !t.pinned && w < 84 ? " narrow" : "") +
+        (isNew ? " enter" : "") + (sound ? " has-sound" : "") + (g ? " grouped" : "") + (g && g.collapsed ? " collapsed" : "") +
+        '" data-id="' + t.id + '" role="tab" tabindex="' + (active ? 0 : -1) + '" aria-selected="' + active + '" aria-label="' + esc(label) + '" title="' + esc(t.title) + '"' +
+        (style ? ' style="' + style + '"' : "") + '>' +
+        '<span class="icon">' + faviconHtml(t) + '</span>' +
+        '<span class="title">' + esc(t.title || "New Tab") + '</span>' +
+        (sound ? '<button class="audio' + (t.muted ? " muted" : "") + '" tabindex="-1" aria-label="' + (t.muted ? "Unmute tab" : "Mute tab") + '" title="' + (t.muted ? "Unmute tab" : "Mute tab") + '">' + fxIcon(t.muted ? "volumeOff" : "volume", 14) + '</button>' : "") +
+        (t.pinned ? "" : '<button class="close" tabindex="-1" aria-label="Close tab" title="Close tab (Ctrl+W)">' + fxIcon("close", 14) + '</button>') +
+      '</div>';
+    }
   }
 
   function renderBookmarks() {
@@ -470,6 +519,33 @@
     tab.classList.add("leaving");
     setTimeout(() => post({ cmd: "closeTab", id }), matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 130);
   }
+  // Group labels: click collapses/expands, right-click (or the context-menu key) edits.
+  const groupMenuAt = (chip) => {
+    const r = chip.getBoundingClientRect();
+    post({ cmd: "groupMenu", id: Number(chip.dataset.gid), x: r.left, y: r.bottom + 6 });
+  };
+  tabsEl.addEventListener("pointerdown", (e) => { if (e.target.closest(".gchip")) e.stopPropagation(); }, true);
+  tabsEl.addEventListener("click", (e) => {
+    const chip = e.target.closest(".gchip");
+    if (chip) post({ cmd: "groupToggle", id: Number(chip.dataset.gid) });
+  });
+  tabsEl.addEventListener("contextmenu", (e) => {
+    const chip = e.target.closest(".gchip");
+    if (!chip) return;
+    e.preventDefault();
+    e.stopPropagation();
+    groupMenuAt(chip);
+  });
+  tabsEl.addEventListener("keydown", (e) => {
+    const chip = e.target.closest(".gchip");
+    if (!chip) return;
+    if (e.key === "Enter" || e.key === " ") { post({ cmd: "groupToggle", id: Number(chip.dataset.gid) }); e.preventDefault(); }
+    else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) { groupMenuAt(chip); e.preventDefault(); }
+  });
+  rb.editGroup = (gid) => requestAnimationFrame(() => {
+    const chip = tabsEl.querySelector('.gchip[data-gid="' + gid + '"]');
+    if (chip) groupMenuAt(chip);
+  });
   tabsEl.addEventListener("pointerdown", (e) => {
     const tab = e.target.closest(".tab");
     if (!tab || e.button !== 0) return;
@@ -477,8 +553,10 @@
     if (e.target.closest(".close") || e.target.closest(".audio")) return;
     const id = Number(tab.dataset.id);
     post({ cmd: "activateTab", id });
-    const rects = [...tabsEl.children].map((c) => c.getBoundingClientRect());
-    drag = { id, el: tab, startX: e.clientX, startY: e.clientY, moved: false, index: [...tabsEl.children].indexOf(tab), rects, target: -1, out: false };
+    // Only visible tabs take part (group labels and collapsed tabs don't).
+    const els = [...tabsEl.querySelectorAll(".tab:not(.collapsed)")];
+    const rects = els.map((c) => c.getBoundingClientRect());
+    drag = { id, el: tab, els, startX: e.clientX, startY: e.clientY, moved: false, index: els.indexOf(tab), rects, target: -1, out: false };
     try { tab.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events in tests */ }
   });
   tabsEl.addEventListener("pointermove", (e) => {
@@ -504,7 +582,7 @@
     }
     drag.target = target;
     const gap = v ? 3 : 4;
-    [...tabsEl.children].forEach((c, i) => {
+    drag.els.forEach((c, i) => {
       if (c === drag.el) return;
       c.classList.add("shift");
       let shift = 0;
@@ -524,9 +602,10 @@
     if (d.moved && d.out && state) {
       post({ cmd: "detachTab", id: d.id, screenX: e.screenX, screenY: e.screenY });
     } else if (d.moved && d.target >= 0 && d.target !== d.index) {
-      post({ cmd: "moveTab", id: d.id, index: d.target });
+      const to = state.tabs.findIndex((t) => String(t.id) === d.els[d.target].dataset.id);
+      if (to >= 0) post({ cmd: "moveTab", id: d.id, index: to });
     }
-    [...tabsEl.children].forEach((c) => { c.style.transform = ""; c.classList.remove("shift", "dragging"); });
+    d.els.forEach((c) => { c.style.transform = ""; c.classList.remove("shift", "dragging"); });
   };
   tabsEl.addEventListener("pointerup", endDrag);
   tabsEl.addEventListener("pointercancel", endDrag);
@@ -549,16 +628,18 @@
   tabsEl.addEventListener("mousedown", (e) => { if (e.button === 1) e.preventDefault(); });
   // Arrow keys move between tabs (roving tabindex); Enter/Space activates, Delete closes.
   tabsEl.addEventListener("keydown", (e) => {
-    const tab = e.target.closest(".tab");
-    if (!tab) return;
-    const all = [...tabsEl.querySelectorAll(".tab")];
-    const i = all.indexOf(tab);
+    const item = e.target.closest(".tab, .gchip");
+    if (!item) return;
+    const tab = item.classList.contains("tab") ? item : null;
+    const all = [...tabsEl.querySelectorAll(".tab:not(.collapsed), .gchip")];
+    const i = all.indexOf(item);
     const prevKey = vertical() ? "ArrowUp" : "ArrowLeft", nextKey = vertical() ? "ArrowDown" : "ArrowRight";
     let to = -1;
     if (e.key === prevKey) to = Math.max(0, i - 1);
     else if (e.key === nextKey) to = Math.min(all.length - 1, i + 1);
     else if (e.key === "Home") to = 0;
     else if (e.key === "End") to = all.length - 1;
+    else if (!tab) { /* group labels: handled above */ }
     else if (e.key === "Enter" || e.key === " ") { post({ cmd: "activateTab", id: Number(tab.dataset.id) }); e.preventDefault(); return; }
     else if (e.key === "Delete") { closeTabAnimated(tab); e.preventDefault(); return; }
     else if (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey)) {

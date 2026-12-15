@@ -16,6 +16,7 @@ mod profile;
 mod session;
 mod settings;
 mod storage;
+mod tab_groups;
 mod tabs;
 mod url_util;
 mod window;

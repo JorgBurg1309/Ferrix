@@ -41,6 +41,10 @@ impl<T> TabStrip<T> {
         self.items.iter()
     }
 
+    pub fn iter_mut(&mut self) -> std::slice::IterMut<'_, T> {
+        self.items.iter_mut()
+    }
+
     pub fn get(&self, i: usize) -> Option<&T> {
         self.items.get(i)
     }

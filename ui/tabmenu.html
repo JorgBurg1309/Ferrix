@@ -16,10 +16,15 @@
   .item.disabled { opacity: 0.45; pointer-events: none; }
   .item .label { flex: 1; }
   .item .key { color: var(--text-muted); font-size: 12px; }
+  .item[hidden] { display: none; }
+  .dot { width: 10px; height: 10px; margin: 0 4px; border-radius: 50%; background: var(--gc); flex: none; }
   .sep { height: 1px; background: var(--border); margin: 4px 6px; }
 </style></head>
 <body role="menu" aria-label="Tab menu">
 <div class="item" role="menuitem" tabindex="-1" data-v="newRight"><i data-icon="plus"></i><span class="label">New tab to the right</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="newGroup"><i data-icon="group"></i><span class="label">Add tab to new group</span></div>
+<div id="groups"></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="ungroup" id="ungroup" hidden><span style="width:18px"></span><span class="label">Remove from group</span></div>
 <div class="sep"></div>
 <div class="item" role="menuitem" tabindex="-1" data-v="reload"><i data-icon="reload"></i><span class="label">Reload</span><span class="key">Ctrl+R</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-v="duplicate"><i data-icon="copy"></i><span class="label">Duplicate</span></div>
@@ -45,6 +50,11 @@
     el.querySelector(".label").textContent = label;
     el.querySelector("svg").outerHTML = fxIcon(icon, 18);
   };
+  const escH = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  document.getElementById("groups").innerHTML = (S.groups || []).filter((g) => g.id !== S.group).slice(0, 6).map((g) =>
+    '<div class="item" role="menuitem" tabindex="-1" data-v="toGroup-' + g.id + '" style="--gc: var(--grp-' + escH(g.color) + ')">' +
+    '<span class="dot"></span><span class="label">Add to ' + (g.name ? "\u201c" + escH(g.name) + "\u201d" : escH(g.color) + " group") + '</span></div>').join("");
+  document.getElementById("ungroup").hidden = S.group == null;
   if (S.pinned) set("pin", "unpin", "pin", "Unpin");
   if (S.muted) set("mute", "unmute", "volume", "Unmute tab");
   document.getElementById("others").classList.toggle("disabled", !S.hasOthers);
@@ -55,7 +65,7 @@
     const el = e.target.closest("[data-v]");
     if (el) post({ cmd: "menuAction", action: "tab:" + el.dataset.v + ":" + S.id, keep: false });
   });
-  const items = () => [...document.querySelectorAll(".item:not(.disabled)")];
+  const items = () => [...document.querySelectorAll(".item:not(.disabled):not([hidden])")];
   let kb = -1;
   const mark = () => { const it = items(); if (it[kb]) it[kb].focus(); };
   document.addEventListener("keydown", (e) => {

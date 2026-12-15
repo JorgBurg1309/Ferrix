@@ -1,6 +1,7 @@
 //! Session snapshot (open windows and their tabs) for "continue where you left off".
 
 use crate::storage::Storage;
+use crate::tab_groups::{GroupId, TabGroup};
 use crate::url_util;
 use serde::{Deserialize, Serialize};
 
@@ -19,6 +20,11 @@ pub struct SessionWindow {
     /// How many of the leading tabs are pinned.
     #[serde(default)]
     pub pinned: usize,
+    /// Tab groups, and the group of each tab (same length as `tabs`).
+    #[serde(default)]
+    pub groups: Vec<TabGroup>,
+    #[serde(default)]
+    pub tab_groups: Vec<Option<GroupId>>,
 }
 
 impl SessionWindow {
@@ -57,14 +63,17 @@ impl Session {
 
     /// Add a window; tabs that can't be restored (about:blank, data:, empty) are dropped.
     /// Windows with no restorable tabs are skipped.
-    /// `pinned`: number of leading pinned tabs in `urls`.
+    /// `pinned`: number of leading pinned tabs in `urls`; `groups`: the group of each tab
+    /// (may be empty when there are no groups).
     pub fn push_window(
         &mut self,
         urls: &[String],
         active: usize,
         pinned: usize,
+        groups: &[Option<GroupId>],
     ) -> Option<&mut SessionWindow> {
         let mut tabs = Vec::new();
+        let mut tab_groups = Vec::new();
         let mut new_active = 0;
         let mut new_pinned = 0;
         for (i, u) in urls.iter().enumerate() {
@@ -76,6 +85,7 @@ impl Session {
                     new_pinned += 1;
                 }
                 tabs.push(u.clone());
+                tab_groups.push(groups.get(i).copied().flatten());
             } else if i == active {
                 new_active = tabs.len().saturating_sub(1);
             }
@@ -87,6 +97,11 @@ impl Session {
             tabs,
             active: new_active,
             pinned: new_pinned,
+            tab_groups: if tab_groups.iter().any(Option::is_some) {
+                tab_groups
+            } else {
+                Vec::new()
+            },
             ..Default::default()
         });
         self.windows.last_mut()
@@ -119,17 +134,25 @@ mod tests {
             ],
             3,
             2,
+            &[None, None, Some(4), Some(4)],
         );
+        assert_eq!(s.windows[0].tab_groups, vec![None, Some(4), Some(4)]);
         assert_eq!(s.windows[0].tabs.len(), 3);
         assert_eq!(
             s.windows[0].pinned, 1,
             "the unrestorable pinned tab is dropped"
         );
         assert_eq!(s.windows[0].active, 2);
-        s.push_window(&["about:blank".into()], 0, 0);
+        s.push_window(&["about:blank".into()], 0, 0, &[]);
         assert_eq!(s.windows.len(), 1, "empty windows are skipped");
         let mut t = Session::default();
-        t.push_window(&["https://a.com/".into(), "data:text/html,x".into()], 1, 0);
+        t.push_window(
+            &["https://a.com/".into(), "data:text/html,x".into()],
+            1,
+            0,
+            &[],
+        );
+        assert!(t.windows[0].tab_groups.is_empty());
         assert_eq!(t.windows[0].active, 0);
     }
 
@@ -172,8 +195,15 @@ mod tests {
         let st = Storage::on_disk(&d.0);
         assert!(Session::load(&st).is_empty());
         let mut s = Session::default();
-        s.push_window(&["https://a.com/".into(), "https://b.com/".into()], 1, 1);
-        let w = s.push_window(&["https://c.com/".into()], 0, 0).unwrap();
+        s.push_window(
+            &["https://a.com/".into(), "https://b.com/".into()],
+            1,
+            1,
+            &[],
+        );
+        let w = s
+            .push_window(&["https://c.com/".into()], 0, 0, &[])
+            .unwrap();
         w.bounds = Some([10.0, 20.0, 800.0, 600.0]);
         w.maximized = true;
         s.save(&st);

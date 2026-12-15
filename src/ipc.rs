@@ -49,6 +49,23 @@ pub enum Msg {
         x: f64,
         y: f64,
     },
+    /// Click on a tab group's label: collapse or expand it.
+    GroupToggle {
+        id: u32,
+    },
+    /// Right-click on a tab group's label: its editor at client (`x`, `y`).
+    GroupMenu {
+        id: u32,
+        x: f64,
+        y: f64,
+    },
+    /// From the group editor: rename, color, newTab, ungroup, close.
+    GroupAction {
+        id: u32,
+        action: String,
+        #[serde(default)]
+        value: String,
+    },
     /// Start moving the window (pointer down on an empty title-bar area).
     WindowDrag,
     WindowToggleMaximize,

@@ -10,6 +10,7 @@ use crate::profile::Profile;
 use crate::session::Session;
 use crate::settings::Theme;
 use crate::storage::Storage;
+use crate::tab_groups::{GroupId, TabGroup};
 use crate::url_util::{self, NEW_TAB_URL, SearchEngine};
 use crate::window::{BrowserWindow, FindState, Tab, TabId, js_call, step_zoom};
 use serde_json::json;
@@ -35,7 +36,10 @@ const MENU_HTML: &str = include_str!("../ui/menu.html");
 const MENU_W: f64 = 300.0;
 const TAB_MENU_HTML: &str = include_str!("../ui/tabmenu.html");
 const TAB_MENU_W: f64 = 250.0;
-const TAB_MENU_H: f64 = 328.0;
+const TAB_MENU_H: f64 = 360.0;
+const GROUP_MENU_HTML: &str = include_str!("../ui/groupmenu.html");
+const GROUP_MENU_W: f64 = 270.0;
+const GROUP_MENU_H: f64 = 214.0;
 const MENU_H: f64 = 620.0;
 /// Recently closed tabs listed in the menu, and the height each adds.
 const MENU_CLOSED_MAX: usize = 5;
@@ -123,6 +127,7 @@ pub struct App {
     /// Background deletions of private data folders (joined at exit).
     pending_cleanups: Vec<std::thread::JoinHandle<()>>,
     next_tab_id: TabId,
+    next_group_id: GroupId,
     token: String,
     /// Recently closed tabs (window privacy, url) for Ctrl+Shift+T.
     closed_tabs: crate::closed_tabs::ClosedTabs,
@@ -233,6 +238,7 @@ impl App {
             private_context: None,
             pending_cleanups: Vec::new(),
             next_tab_id: 1,
+            next_group_id: 0,
             token: random_token(),
             closed_tabs: Default::default(),
             download_dir: Rc::new(RefCell::new(download_dir)),
@@ -444,6 +450,7 @@ impl App {
             popup_closed_at: None,
             vertical_tabs: self.profile(private).settings.vertical_tabs,
             mica,
+            groups: Vec::new(),
         };
         bw.layout();
         self.windows.insert(wid, bw);
@@ -519,9 +526,10 @@ impl App {
             return;
         };
         let was_active = idx == w.tabs.active_index();
-        let Some(tab) = w.tabs.remove(idx) else {
+        let Some(mut tab) = w.tabs.remove(idx) else {
             return;
         };
+        tab.group = None;
         let source_empty = w.tabs.is_empty();
         let dw = self.windows.get_mut(&to).expect("checked above");
         let _ = tab.webview.reparent(dw.window.hwnd());
@@ -564,9 +572,10 @@ impl App {
             return;
         };
         let was_active = idx == w.tabs.active_index();
-        let Some(tab) = w.tabs.remove(idx) else {
+        let Some(mut tab) = w.tabs.remove(idx) else {
             return;
         };
+        let old_group = tab.group.take();
         if was_active {
             let a = w.tabs.active_index();
             self.activate_index(wid, a);
@@ -577,6 +586,7 @@ impl App {
         let Some(nid) = self.build_window(target, private, Some((x - 120.0, y - 18.0))) else {
             // Could not create a window: put the tab back where it was.
             if let Some(w) = self.windows.get_mut(&wid) {
+                tab.group = old_group;
                 w.tabs.insert(idx, tab);
                 w.sync_visibility();
             }
@@ -921,6 +931,7 @@ impl App {
             pinned: false,
             muted: false,
             audible: false,
+            group: None,
         };
         let idx = w.tabs.insert(index.unwrap_or(usize::MAX), tab);
         if activate || w.tabs.len() == 1 {
@@ -945,6 +956,12 @@ impl App {
             w.layout();
         }
         w.tabs.activate(idx);
+        // A tab inside a collapsed group is shown by expanding the group.
+        if let Some(g) = w.tabs.get(idx).and_then(|t| t.group)
+            && let Some(g) = w.group_mut(g)
+        {
+            g.collapsed = false;
+        }
         w.sync_visibility();
         let focus_address = w.active_tab().is_some_and(|t| t.display_url().is_empty());
         if focus_address {
@@ -1312,7 +1329,14 @@ impl App {
         let mut s = Session::default();
         for w in self.windows.values().filter(|w| !w.private) {
             let urls: Vec<String> = w.tabs.iter().map(|t| t.url.clone()).collect();
-            if let Some(sw) = s.push_window(&urls, w.tabs.active_index(), w.pinned_count()) {
+            let seq = w.group_seq();
+            if let Some(sw) = s.push_window(&urls, w.tabs.active_index(), w.pinned_count(), &seq) {
+                sw.groups = w
+                    .groups
+                    .iter()
+                    .filter(|g| sw.tab_groups.contains(&Some(g.id)))
+                    .cloned()
+                    .collect();
                 // The restored (not maximized) outer rectangle. Outer, because the inner
                 // size is not stable across restarts (the custom frame removes the caption
                 // after creation).
@@ -1354,13 +1378,46 @@ impl App {
             for sw in session.windows {
                 self.next_geometry = Some((sw.usable_bounds(&screens), sw.maximized));
                 let pinned = sw.pinned;
+                let tab_count = sw.tabs.len();
                 if let Some(wid) = self.open_window(target, false, sw.tabs) {
                     opened = true;
+                    // Group ids are given out again so they stay unique in this run.
+                    let ids: Vec<(GroupId, GroupId)> = sw
+                        .groups
+                        .iter()
+                        .map(|g| {
+                            self.next_group_id += 1;
+                            (g.id, self.next_group_id)
+                        })
+                        .collect();
+                    let new_id = |old: GroupId| ids.iter().find(|p| p.0 == old).map(|p| p.1);
                     if let Some(w) = self.windows.get_mut(&wid) {
                         for i in 0..pinned.min(w.tabs.len()) {
                             if let Some(t) = w.tabs.get_mut(i) {
                                 t.pinned = true;
                             }
+                        }
+                        if w.tabs.len() == tab_count {
+                            for (i, g) in sw.tab_groups.iter().enumerate() {
+                                if let Some(t) = w.tabs.get_mut(i)
+                                    && !t.pinned
+                                {
+                                    t.group = g.and_then(new_id);
+                                }
+                            }
+                            w.groups = sw
+                                .groups
+                                .iter()
+                                .filter_map(|g| {
+                                    Some(TabGroup {
+                                        id: new_id(g.id)?,
+                                        name: crate::tab_groups::sanitize_name(&g.name),
+                                        color: crate::tab_groups::sanitize_color(&g.color),
+                                        collapsed: g.collapsed,
+                                    })
+                                })
+                                .collect();
+                            w.prune_groups();
                         }
                     }
                     if let Some(w) = self.windows.get(&wid)
@@ -1419,6 +1476,9 @@ impl App {
         if !self.is_private(wid) {
             self.session_dirty = true;
         }
+        if let Some(w) = self.windows.get_mut(&wid) {
+            w.prune_groups();
+        }
         self.push_state(wid);
         if let Some(w) = self.windows.get(&wid) {
             w.update_title();
@@ -1434,6 +1494,7 @@ impl App {
         let active = w.active_tab();
         let state = json!({
             "tabs": w.tabs_json(),
+            "groups": w.groups.iter().map(|g| g.json()).collect::<Vec<_>>(),
             "activeId": active.map(|t| t.id),
             "url": active.map(|t| t.display_url()).unwrap_or_default(),
             "canBack": active.is_some_and(|t| t.can_back),
@@ -1762,6 +1823,7 @@ impl App {
                     }
                 }
                 Some((Msg::MenuClose, _)) => self.close_menu(window),
+                Some((m @ Msg::GroupAction { .. }, _)) => self.handle_msg(target, window, None, m),
                 _ => {}
             },
             UserEvent::ContentIpc { tab, url, body } => {
@@ -1862,7 +1924,7 @@ impl App {
             C::Shortcut(name) => self.shortcut(target, wid, &name),
             C::Msg(body) => match Msg::parse(&body) {
                 // Menu actions normally come from the popup webview.
-                Some((Msg::MenuAction { .. }, _)) => {
+                Some((Msg::MenuAction { .. } | Msg::MenuClose, _)) => {
                     self.handle_user_event(target, UserEvent::PopupIpc { window: wid, body })
                 }
                 Some((m, _)) => self.handle_msg(target, wid, None, m),
@@ -1987,6 +2049,7 @@ impl App {
         let pinned_before = w.pinned_count();
         if let Some(t) = w.tab_mut(id) {
             t.pinned = pin;
+            t.group = None;
         }
         let to = if pin {
             pinned_before
@@ -2011,14 +2074,16 @@ impl App {
         let Some(idx) = w.tab_index(id) else {
             return;
         };
-        let (url, muted) = {
+        let (url, muted, group) = {
             let t = w.tabs.get(idx).expect("index from tab_index");
-            (t.url.clone(), t.muted)
+            (t.url.clone(), t.muted, t.group)
         };
         match verb {
             "newRight" => {
                 let nt = url_util::internal_to_real(NEW_TAB_URL);
-                self.create_tab(wid, &nt, Some(idx + 1), true);
+                if let Some(nid) = self.create_tab(wid, &nt, Some(idx + 1), true) {
+                    self.inherit_group(wid, nid, group);
+                }
             }
             "reload" => {
                 if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(id)) {
@@ -2032,8 +2097,34 @@ impl App {
                     .tabs
                     .get(idx)
                     .map(|t| t.error_url.clone().unwrap_or(url.clone()));
-                if let Some(u) = u {
-                    self.create_tab(wid, &u, Some(idx + 1), true);
+                if let Some(u) = u
+                    && let Some(nid) = self.create_tab(wid, &u, Some(idx + 1), true)
+                {
+                    self.inherit_group(wid, nid, group);
+                }
+            }
+            "newGroup" => {
+                self.next_group_id += 1;
+                let gid = self.next_group_id;
+                if let Some(w) = self.windows.get_mut(&wid) {
+                    let color = crate::tab_groups::next_color(&w.groups);
+                    w.groups.push(TabGroup {
+                        id: gid,
+                        name: String::new(),
+                        color,
+                        collapsed: false,
+                    });
+                }
+                self.set_tab_group(wid, id, Some(gid));
+                // Let the user name it right away: the shell opens the editor at the label.
+                if let Some(w) = self.windows.get_mut(&wid) {
+                    w.chrome_js(format!("rb.editGroup({gid})"));
+                }
+            }
+            "ungroup" => self.set_tab_group(wid, id, None),
+            v if v.starts_with("toGroup-") => {
+                if let Ok(gid) = v["toGroup-".len()..].parse() {
+                    self.set_tab_group(wid, id, Some(gid));
                 }
             }
             "pin" => self.set_pinned(wid, id, true),
@@ -2082,6 +2173,171 @@ impl App {
         }
     }
 
+    /// Put a tab (opened right next to a group member) into that group.
+    fn inherit_group(&mut self, wid: WindowId, id: TabId, group: Option<GroupId>) {
+        if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(id))
+            && group.is_some()
+            && !t.pinned
+        {
+            t.group = group;
+            self.after_change(wid);
+        }
+    }
+
+    /// Move a tab into a group (next to its other members) or out of its group
+    /// (to just after the group, so the group stays in one piece).
+    fn set_tab_group(&mut self, wid: WindowId, id: TabId, group: Option<GroupId>) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        let Some(from) = w.tab_index(id) else {
+            return;
+        };
+        if group.is_some_and(|g| !w.groups.iter().any(|x| x.id == g)) {
+            return;
+        }
+        if w.tabs.get(from).is_some_and(|t| t.pinned) {
+            // Pinned tabs can't be grouped: unpin first (to the start of the rest).
+            let p = w.pinned_count();
+            if let Some(t) = w.tab_mut(id) {
+                t.pinned = false;
+            }
+            w.tabs.move_tab(from, p - 1);
+        }
+        let from = w.tab_index(id).unwrap_or(from);
+        let seq = w.group_seq();
+        let target = match group {
+            Some(g) => crate::tab_groups::join_index(&seq, from, g),
+            None => seq[from].and_then(|old| crate::tab_groups::join_index(&seq, from, old)),
+        };
+        if let Some(to) = target {
+            w.tabs.move_tab(from, to);
+        }
+        if let Some(t) = w.tab_mut(id) {
+            t.group = group;
+            if let Some(g) = group
+                && let Some(g) = w.group_mut(g)
+            {
+                g.collapsed = false;
+            }
+        }
+        self.after_change(wid);
+    }
+
+    /// Collapse or expand a group. When the active tab gets hidden, the next visible tab
+    /// is activated; a group that holds every visible tab can't collapse.
+    fn toggle_group(&mut self, wid: WindowId, gid: GroupId) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        let Some(g) = w.group_mut(gid) else {
+            return;
+        };
+        if g.collapsed {
+            g.collapsed = false;
+            self.after_change(wid);
+            return;
+        }
+        let active = w.tabs.active_index();
+        let seq = w.group_seq();
+        let mut switch_to = None;
+        if seq.get(active).copied().flatten() == Some(gid) {
+            let collapsed: Vec<GroupId> = w
+                .groups
+                .iter()
+                .filter(|g| g.collapsed)
+                .map(|g| g.id)
+                .collect();
+            match crate::tab_groups::activate_on_collapse(&seq, &collapsed, active, gid) {
+                Some(i) => switch_to = Some(i),
+                None => return,
+            }
+        }
+        if let Some(g) = w.group_mut(gid) {
+            g.collapsed = true;
+        }
+        match switch_to {
+            Some(i) => self.activate_index(wid, i),
+            None => self.after_change(wid),
+        }
+    }
+
+    /// Group editor popup (name, color, actions) at client position (`x`, `y`).
+    fn open_group_menu(&mut self, wid: WindowId, gid: GroupId, x: f64, y: f64) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        let Some(g) = w.groups.iter().find(|g| g.id == gid) else {
+            return;
+        };
+        let state = json!({
+            "group": g.json(),
+            "colors": crate::tab_groups::COLORS,
+            "dark": self.is_dark(wid),
+            "private": w.private,
+        });
+        let html = crate::internal_pages::compose(GROUP_MENU_HTML)
+            .replace("__STATE__", &state.to_string());
+        self.close_menu(wid);
+        self.open_popup(wid, html, x, y, GROUP_MENU_W, GROUP_MENU_H, false);
+    }
+
+    fn group_action(&mut self, wid: WindowId, gid: GroupId, action: &str, value: &str) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        if !w.groups.iter().any(|g| g.id == gid) {
+            return;
+        }
+        let members: Vec<TabId> = w
+            .tabs
+            .iter()
+            .filter(|t| t.group == Some(gid))
+            .map(|t| t.id)
+            .collect();
+        let after_last = members
+            .last()
+            .and_then(|id| w.tab_index(*id))
+            .map(|i| i + 1);
+        match action {
+            "rename" => {
+                if let Some(g) = w.group_mut(gid) {
+                    g.name = crate::tab_groups::sanitize_name(value);
+                }
+                self.after_change(wid);
+            }
+            "color" => {
+                if let Some(g) = w.group_mut(gid) {
+                    g.color = crate::tab_groups::sanitize_color(value);
+                }
+                self.after_change(wid);
+            }
+            "newTab" => {
+                self.close_menu(wid);
+                let nt = url_util::internal_to_real(NEW_TAB_URL);
+                if let Some(nid) = self.create_tab(wid, &nt, after_last, true) {
+                    self.inherit_group(wid, nid, Some(gid));
+                }
+            }
+            "ungroup" => {
+                for t in w.tabs.iter_mut() {
+                    if t.group == Some(gid) {
+                        t.group = None;
+                    }
+                }
+                self.close_menu(wid);
+                self.after_change(wid);
+            }
+            "close" => {
+                self.close_menu(wid);
+                for id in members {
+                    self.close_tab(wid, id);
+                }
+            }
+            _ => eprintln!("[groups] unknown action {action}"),
+        }
+    }
+
     /// Context menu for a tab at client position (`x`, `y`).
     fn open_tab_menu(&mut self, wid: WindowId, id: TabId, x: f64, y: f64) {
         let Some(w) = self.windows.get(&wid) else {
@@ -2099,13 +2355,24 @@ impl App {
             "hasRight": w.tabs.iter().skip(idx + 1).any(|t| !t.pinned),
             "hasOthers": w.tabs.iter().any(|o| o.id != id && !o.pinned),
             "multi": w.tabs.len() > 1,
+            "group": t.group,
+            "groups": w.groups.iter().map(|g| g.json()).collect::<Vec<_>>(),
             "dark": self.is_dark(wid),
             "private": w.private,
         });
         let html =
             crate::internal_pages::compose(TAB_MENU_HTML).replace("__STATE__", &state.to_string());
+        // One row per group the tab can move to, plus "Remove from group".
+        let rows = w
+            .groups
+            .iter()
+            .filter(|g| Some(g.id) != t.group)
+            .count()
+            .min(6)
+            + usize::from(t.group.is_some());
+        let h = TAB_MENU_H + 32.0 * rows as f64;
         self.close_menu(wid);
-        self.open_popup(wid, html, x, y, TAB_MENU_W, TAB_MENU_H, false);
+        self.open_popup(wid, html, x, y, TAB_MENU_W, h, false);
     }
 
     /// Open a recently closed tab again, where it was.
@@ -2295,9 +2562,16 @@ impl App {
                         pinned,
                     );
                     w.tabs.move_tab(from, to);
+                    let seq = w.group_seq();
+                    if let Some(t) = w.tabs.get_mut(to) {
+                        t.group = crate::tab_groups::group_after_move(&seq, to);
+                    }
                 }
                 self.after_change(wid);
             }
+            Msg::GroupToggle { id } => self.toggle_group(wid, id),
+            Msg::GroupMenu { id, x, y } => self.open_group_menu(wid, id, x, y),
+            Msg::GroupAction { id, action, value } => self.group_action(wid, id, &action, &value),
             Msg::Find {
                 query,
                 forward,
