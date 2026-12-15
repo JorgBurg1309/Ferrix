@@ -292,17 +292,42 @@ impl App {
         private: bool,
         urls: Vec<String>,
     ) -> Option<WindowId> {
+        let wid = self.build_window(target, private, None)?;
+        let urls = if urls.is_empty() {
+            vec![self.homepage_real(private)]
+        } else {
+            urls
+        };
+        for (i, u) in urls.into_iter().enumerate() {
+            self.create_tab(wid, &u, None, i == 0);
+        }
+        self.after_change(wid);
+        Some(wid)
+    }
+
+    /// Create an empty browser window (chrome UI only, no tabs yet).
+    /// `pos` = logical screen position of the outer window.
+    fn build_window(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        private: bool,
+        pos: Option<(f64, f64)>,
+    ) -> Option<WindowId> {
         if private {
             self.profile_mut(true);
         }
-        let window = WindowBuilder::new()
+        let mut builder = WindowBuilder::new()
             .with_title(if private {
                 "Rust Browser (Private)"
             } else {
                 "Rust Browser"
             })
             .with_inner_size(LogicalSize::new(1280.0, 820.0))
-            .with_min_inner_size(LogicalSize::new(480.0, 300.0))
+            .with_min_inner_size(LogicalSize::new(480.0, 300.0));
+        if let Some((x, y)) = pos {
+            builder = builder.with_position(tao::dpi::LogicalPosition::new(x, y));
+        }
+        let window = builder
             .build(target)
             .map_err(|e| eprintln!("[app] window creation failed: {e}"))
             .ok()?;
@@ -352,17 +377,55 @@ impl App {
         bw.layout();
         self.windows.insert(wid, bw);
         self.last_focused = Some(wid);
-
-        let urls = if urls.is_empty() {
-            vec![self.homepage_real(private)]
-        } else {
-            urls
-        };
-        for (i, u) in urls.into_iter().enumerate() {
-            self.create_tab(wid, &u, None, i == 0);
-        }
-        self.after_change(wid);
         Some(wid)
+    }
+
+    /// Move a tab (with its live webview, history and zoom) into a new window
+    /// placed under the cursor at logical screen position (`x`, `y`).
+    fn detach_tab(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        wid: WindowId,
+        id: TabId,
+        x: f64,
+        y: f64,
+    ) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        if w.tabs.len() < 2 || w.fullscreen {
+            return;
+        }
+        let private = w.private;
+        let Some(idx) = w.tab_index(id) else {
+            return;
+        };
+        let was_active = idx == w.tabs.active_index();
+        let Some(tab) = w.tabs.remove(idx) else {
+            return;
+        };
+        if was_active {
+            let a = w.tabs.active_index();
+            self.activate_index(wid, a);
+        } else {
+            self.after_change(wid);
+        }
+        // Put the new window's tab strip roughly under the cursor.
+        let Some(nid) = self.build_window(target, private, Some((x - 120.0, y - 18.0))) else {
+            // Could not create a window: put the tab back where it was.
+            if let Some(w) = self.windows.get_mut(&wid) {
+                w.tabs.insert(idx, tab);
+                w.sync_visibility();
+            }
+            self.after_change(wid);
+            return;
+        };
+        let nw = self.windows.get_mut(&nid).expect("window just built");
+        let _ = tab.webview.reparent(nw.window.hwnd());
+        nw.tabs.insert(0, tab);
+        nw.layout();
+        self.activate_index(nid, 0);
+        self.session_dirty = true;
     }
 
     pub fn close_window(&mut self, wid: WindowId) {
@@ -1575,6 +1638,11 @@ impl App {
                     self.activate_index(wid, idx);
                 }
             }
+            Msg::DetachTab {
+                id,
+                screen_x,
+                screen_y,
+            } => self.detach_tab(target, wid, id, screen_x, screen_y),
             Msg::MoveTab { id, index } => {
                 if let Some(w) = self.windows.get_mut(&wid)
                     && let Some(from) = w.tab_index(id)
