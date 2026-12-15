@@ -323,7 +323,8 @@ impl App {
                 "Rust Browser"
             })
             .with_inner_size(LogicalSize::new(1280.0, 820.0))
-            .with_min_inner_size(LogicalSize::new(480.0, 300.0));
+            .with_min_inner_size(LogicalSize::new(480.0, 300.0))
+            .with_window_icon(crate::window::app_icon());
         if let Some((x, y)) = pos {
             builder = builder.with_position(tao::dpi::LogicalPosition::new(x, y));
         }

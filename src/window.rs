@@ -228,6 +228,36 @@ pub fn js_call(func: &str, arg: &serde_json::Value) -> String {
     format!("{func}({arg})")
 }
 
+/// RGBA pixels of the app icon: a blue disc with a white ring and center dot,
+/// anti-aliased. Generated in code so no image files or decoders are needed.
+pub fn icon_rgba(size: u32) -> Vec<u8> {
+    let mut px = Vec::with_capacity((size * size * 4) as usize);
+    let s = size as f32;
+    let c = s / 2.0;
+    // Coverage of a band between radii `a` and `b` at distance `d` (1px soft edges).
+    let band =
+        |d: f32, a: f32, b: f32| ((d - a + 0.5).clamp(0.0, 1.0)) * ((b - d + 0.5).clamp(0.0, 1.0));
+    for y in 0..size {
+        for x in 0..size {
+            let d = ((x as f32 + 0.5 - c).powi(2) + (y as f32 + 0.5 - c).powi(2)).sqrt();
+            let disc = band(d, -1.0, s * 0.47);
+            let white = band(d, s * 0.25, s * 0.33).max(band(d, -1.0, s * 0.1));
+            let blend = |blue: f32| (blue * (1.0 - white) + 255.0 * white).round() as u8;
+            px.extend_from_slice(&[
+                blend(26.0),
+                blend(115.0),
+                blend(232.0),
+                (disc * 255.0).round() as u8,
+            ]);
+        }
+    }
+    px
+}
+
+pub fn app_icon() -> Option<tao::window::Icon> {
+    tao::window::Icon::from_rgba(icon_rgba(64), 64, 64).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,5 +278,18 @@ mod tests {
     fn js_call_escapes_json() {
         let s = js_call("rb.setState", &json!({"a": "</script>\"x"}));
         assert_eq!(s, r#"rb.setState({"a":"</script>\"x"})"#);
+    }
+
+    #[test]
+    fn icon_is_round_and_sized() {
+        let px = icon_rgba(64);
+        assert_eq!(px.len(), 64 * 64 * 4);
+        assert_eq!(px[3], 0, "corner is transparent");
+        let mid = ((32 * 64 + 32) * 4) as usize;
+        assert_eq!(
+            &px[mid..mid + 4],
+            &[255, 255, 255, 255],
+            "center dot is white"
+        );
     }
 }
