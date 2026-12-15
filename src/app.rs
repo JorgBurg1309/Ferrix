@@ -27,6 +27,7 @@ use wry::{
 const CHROME_HTML: &str = include_str!("../ui/chrome.html");
 const SHORTCUTS_JS: &str = include_str!("../ui/shortcuts.js");
 const CONTENT_JS: &str = include_str!("../ui/content.js");
+const FIND_JS: &str = include_str!("../ui/find.js");
 
 /// Events posted from webview callbacks to the event loop.
 #[derive(Debug)]
@@ -112,9 +113,10 @@ fn random_token() -> String {
 
 /// Initialization script for content webviews.
 pub fn page_init_script(token: &str) -> String {
-    SHORTCUTS_JS
-        .replace("__RB_TOKEN__", token)
-        .replace("/*@@EXTRA@@*/", CONTENT_JS)
+    SHORTCUTS_JS.replace("__RB_TOKEN__", token).replace(
+        "/*@@EXTRA@@*/",
+        &CONTENT_JS.replace("/*@@FIND@@*/", FIND_JS),
+    )
 }
 
 /// Initialization script for the browser-UI webview.
@@ -413,12 +415,18 @@ impl App {
         let Some(w) = self.windows.get_mut(&wid) else {
             return;
         };
-        w.tabs.activate(idx);
-        w.sync_visibility();
-        if w.find.open {
+        if w.find.open && w.tabs.active_index() != idx {
+            // The find bar belongs to the tab it was opened on.
+            if let Some(t) = w.active_tab() {
+                let _ = t
+                    .webview
+                    .evaluate_script("window.__rbFindClear && __rbFindClear()");
+            }
             w.find = FindState::default();
             w.layout();
         }
+        w.tabs.activate(idx);
+        w.sync_visibility();
         let focus_address = w.active_tab().is_some_and(|t| t.display_url().is_empty());
         if focus_address {
             let _ = w.chrome.focus();
@@ -1044,6 +1052,15 @@ impl App {
         }
         if !started {
             self.update_history(wid, tab, true);
+            // Re-run an open search on the newly loaded page.
+            let w = &self.windows[&wid];
+            if w.find.open
+                && !w.find.query.is_empty()
+                && w.active_tab().is_some_and(|t| t.id == tab)
+            {
+                let q = w.find.query.clone();
+                self.run_find(wid, &q, true, true);
+            }
         }
         self.after_change(wid);
     }
@@ -1117,6 +1134,22 @@ impl App {
                     w.tabs.move_tab(from, index);
                 }
                 self.after_change(wid);
+            }
+            Msg::Find {
+                query,
+                forward,
+                incremental,
+            } => self.run_find(wid, &query, forward, incremental),
+            Msg::FindClose => self.close_find(wid),
+            Msg::FindResult { count, index } => {
+                if let Some(w) = self.windows.get_mut(&wid) {
+                    let active = w.active_tab().map(|t| t.id);
+                    if w.find.open && from_tab.is_some() && from_tab == active {
+                        w.find.count = count;
+                        w.find.index = index;
+                        self.push_state(wid);
+                    }
+                }
             }
             Msg::FocusContent => {
                 if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
@@ -1336,11 +1369,25 @@ impl App {
                 self.after_change(wid);
             }
             "fullscreen" => self.toggle_fullscreen(wid),
+            "find" => self.open_find(wid),
+            "findNext" | "findPrev" => {
+                let Some(w) = self.windows.get(&wid) else {
+                    return;
+                };
+                if w.find.open && !w.find.query.is_empty() {
+                    let query = w.find.query.clone();
+                    self.run_find(wid, &query, name == "findNext", false);
+                } else {
+                    self.open_find(wid);
+                }
+            }
             "escape" => {
                 let Some(w) = self.windows.get(&wid) else {
                     return;
                 };
-                if w.fullscreen {
+                if w.find.open {
+                    self.close_find(wid);
+                } else if w.fullscreen {
                     self.toggle_fullscreen(wid);
                 } else if w.active_tab().is_some_and(|t| t.loading) {
                     self.handle_msg(target, wid, None, Msg::Stop);
@@ -1377,6 +1424,68 @@ impl App {
             }
             other => eprintln!("[app] shortcut not implemented yet: {other}"),
         }
+    }
+
+    fn open_find(&mut self, wid: WindowId) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        if w.fullscreen {
+            return;
+        }
+        if !w.find.open {
+            w.find.open = true;
+            w.layout();
+        }
+        let query = w.find.query.clone();
+        let _ = w.chrome.focus();
+        // Show the bar (state) before focusing its input.
+        self.push_state(wid);
+        if let Some(w) = self.windows.get_mut(&wid) {
+            w.chrome_js(js_call("rb.focusFind", &json!(query)));
+        }
+        if !query.is_empty() {
+            self.run_find(wid, &query, true, true);
+        }
+    }
+
+    fn run_find(&mut self, wid: WindowId, query: &str, forward: bool, incremental: bool) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        w.find.query = query.to_string();
+        if query.is_empty() {
+            w.find.count = 0;
+            w.find.index = 0;
+        }
+        if let Some(t) = w.active_tab() {
+            let js = format!(
+                "window.__rbFind && __rbFind({}, {forward}, {incremental})",
+                json!(query)
+            );
+            let _ = t.webview.evaluate_script(&js);
+        }
+        self.push_state(wid);
+    }
+
+    fn close_find(&mut self, wid: WindowId) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        if !w.find.open {
+            return;
+        }
+        w.find.open = false;
+        w.find.count = 0;
+        w.find.index = 0;
+        w.layout();
+        if let Some(t) = w.active_tab() {
+            let _ = t
+                .webview
+                .evaluate_script("window.__rbFindClear && __rbFindClear()");
+            let _ = t.webview.focus();
+        }
+        self.push_state(wid);
     }
 
     fn toggle_fullscreen(&mut self, wid: WindowId) {

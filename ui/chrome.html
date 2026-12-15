@@ -235,6 +235,7 @@
     focusFind(query) {
       const f = $("find-input");
       if (typeof query === "string") f.value = query;
+      document.body.classList.add("show-find");
       f.focus();
       f.select();
     },
