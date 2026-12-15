@@ -354,6 +354,14 @@ pub fn https_upgrade(url: &str) -> Option<String> {
     Some(u.to_string())
 }
 
+/// The "view-source:" address for a page; None for pages that have no source to show
+/// (Ferrix's own pages, view-source pages themselves).
+pub fn view_source_url(url: &str) -> Option<String> {
+    let u = Url::parse(url).ok()?;
+    (matches!(u.scheme(), "http" | "https" | "file") && !is_internal(url))
+        .then(|| format!("view-source:{url}"))
+}
+
 /// The site a web address belongs to, for grouping (host without "www."); None for
 /// anything but http(s) pages.
 pub fn site_key(url: &str) -> Option<String> {
@@ -393,6 +401,17 @@ pub fn default_favicon(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn view_source_urls() {
+        assert_eq!(
+            view_source_url("https://a.test/x?y").as_deref(),
+            Some("view-source:https://a.test/x?y")
+        );
+        assert_eq!(view_source_url("http://ferrix.settings/"), None);
+        assert_eq!(view_source_url("view-source:https://a.test/"), None);
+        assert_eq!(view_source_url("about:blank"), None);
+    }
 
     #[test]
     fn site_keys() {

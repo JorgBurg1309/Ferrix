@@ -14,6 +14,7 @@ mod ipc;
 mod nav_errors;
 mod net;
 mod omnibox;
+mod page_menu;
 mod profile;
 mod session;
 mod settings;

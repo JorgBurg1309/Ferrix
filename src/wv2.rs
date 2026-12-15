@@ -214,3 +214,146 @@ mod tests {
         assert_eq!(branded_user_agent(&b2), b2);
     }
 }
+
+thread_local! {
+    /// Right-clicks waiting for the Ferrix menu: the event args (to pick an engine command)
+    /// and the deferral that keeps them alive.
+    static PENDING_MENUS: std::cell::RefCell<
+        std::collections::HashMap<
+            TabId,
+            (
+                webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2ContextMenuRequestedEventArgs,
+                webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Deferral,
+            ),
+        >,
+    > = Default::default();
+}
+
+/// Show Ferrix's own menu for right-clicks in a page: the click is reported as
+/// `UserEvent::PageMenu`; finish it with `finish_page_menu`.
+pub fn attach_context_menu(
+    webview: &WebView,
+    tab: TabId,
+    proxy: EventLoopProxy<UserEvent>,
+) -> windows::core::Result<()> {
+    use webview2_com::ContextMenuRequestedEventHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_11;
+    let w11: ICoreWebView2_11 = webview.webview().cast()?;
+    let mut token = 0i64;
+    unsafe {
+        w11.add_ContextMenuRequested(
+            &ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else {
+                    return Ok(());
+                };
+                let req = read_menu_request(tab, &args)?;
+                args.SetHandled(true)?;
+                let deferral = args.GetDeferral()?;
+                let old = PENDING_MENUS.with(|p| p.borrow_mut().insert(tab, (args, deferral)));
+                if let Some((_, d)) = old {
+                    let _ = d.Complete();
+                }
+                let _ = proxy.send_event(UserEvent::PageMenu(req));
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+    Ok(())
+}
+
+/// Done with a right-click: run the engine's command `command` (from the request's
+/// native items), or nothing.
+pub fn finish_page_menu(tab: TabId, command: Option<i32>) {
+    if let Some((args, deferral)) = PENDING_MENUS.with(|p| p.borrow_mut().remove(&tab)) {
+        unsafe {
+            if let Some(id) = command {
+                let _ = args.SetSelectedCommandId(id);
+            }
+            let _ = deferral.Complete();
+        }
+    }
+}
+
+fn read_menu_request(
+    tab: TabId,
+    args: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2ContextMenuRequestedEventArgs,
+) -> windows::core::Result<crate::page_menu::Request> {
+    use crate::page_menu::{NativeItem, Request, Target};
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    unsafe {
+        let t = args.ContextMenuTarget()?;
+        let mut kind = COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND::default();
+        t.Kind(&mut kind)?;
+        let target = match kind {
+            COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE => Target::Image,
+            COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_SELECTED_TEXT => Target::SelectedText,
+            COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_AUDIO => Target::Audio,
+            COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_VIDEO => Target::Video,
+            _ => Target::Page,
+        };
+        let flag = |f: &dyn Fn(*mut BOOL) -> windows::core::Result<()>| {
+            let mut b = BOOL::default();
+            f(&mut b).map(|_| b.as_bool()).unwrap_or(false)
+        };
+        let text = |f: &dyn Fn(*mut PWSTR) -> windows::core::Result<()>| {
+            let mut s = PWSTR::null();
+            f(&mut s).ok().map(|_| take_pwstr(s))
+        };
+        let editable = flag(&|b| t.IsEditable(b));
+        let link = flag(&|b| t.HasLinkUri(b))
+            .then(|| text(&|s| t.LinkUri(s)))
+            .flatten();
+        // HasSourceUri reads false for images in some runtimes: ask for the address anyway.
+        let source = text(&|s| t.SourceUri(s)).filter(|s| !s.is_empty());
+        let selection = flag(&|b| t.HasSelection(b))
+            .then(|| text(&|s| t.SelectionText(s)))
+            .flatten();
+        let mut at = windows::Win32::Foundation::POINT::default();
+        args.Location(&mut at)?;
+        let items = args.MenuItems()?;
+        let mut count = 0u32;
+        items.Count(&mut count)?;
+        let mut native = Vec::new();
+        for i in 0..count {
+            let item = items.GetValueAtIndex(i)?;
+            let mut k = COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND::default();
+            item.Kind(&mut k)?;
+            let mut id = 0;
+            item.CommandId(&mut id)?;
+            native.push(NativeItem {
+                name: text(&|s| item.Name(s)).unwrap_or_default(),
+                label: text(&|s| item.Label(s)).unwrap_or_default(),
+                id,
+                enabled: flag(&|b| item.IsEnabled(b)),
+                separator: k == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR,
+            });
+        }
+        Ok(Request {
+            tab,
+            x: at.x,
+            y: at.y,
+            target,
+            editable,
+            link,
+            source,
+            selection,
+            native,
+        })
+    }
+}
+
+/// Run a DevTools protocol method on a webview (tests use it for real mouse input).
+pub fn cdp(webview: &WebView, method: &str, params: &str) {
+    use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
+    let w = webview.webview();
+    let method = windows::core::HSTRING::from(method);
+    let params = windows::core::HSTRING::from(params);
+    unsafe {
+        let _ = w.CallDevToolsProtocolMethod(
+            &method,
+            &params,
+            &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))),
+        );
+    }
+}

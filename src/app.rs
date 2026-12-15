@@ -37,6 +37,10 @@ const MENU_W: f64 = 300.0;
 const TAB_MENU_HTML: &str = include_str!("../ui/tabmenu.html");
 const TAB_MENU_W: f64 = 250.0;
 const TAB_MENU_H: f64 = 360.0;
+const PAGE_MENU_HTML: &str = include_str!("../ui/pagemenu.html");
+const PAGE_MENU_W: f64 = 260.0;
+/// Page menu body padding + border (top and bottom).
+const PAGE_MENU_PAD: f64 = 14.0;
 const GROUP_MENU_HTML: &str = include_str!("../ui/groupmenu.html");
 const GROUP_MENU_W: f64 = 270.0;
 const GROUP_MENU_H: f64 = 214.0;
@@ -93,6 +97,8 @@ pub enum UserEvent {
         playing: bool,
         muted: bool,
     },
+    /// Right-click in a page: show the page menu.
+    PageMenu(crate::page_menu::Request),
     /// HTTPS-only mode stopped a navigation to http address `from`: load `to` instead.
     HttpsUpgrade {
         tab: TabId,
@@ -529,6 +535,7 @@ impl App {
             omni_query: None,
             omni_remote: (String::new(), Vec::new()),
             ntp_query: None,
+            page_menu: None,
         };
         bw.layout();
         self.windows.insert(wid, bw);
@@ -863,6 +870,10 @@ impl App {
     }
 
     fn close_menu(&mut self, wid: WindowId) {
+        // A page menu closed without a choice: let the engine know.
+        if let Some(req) = self.windows.get_mut(&wid).and_then(|w| w.page_menu.take()) {
+            crate::wv2::finish_page_menu(req.tab, None);
+        }
         if let Some(w) = self.windows.get_mut(&wid)
             && w.popup.take().is_some()
         {
@@ -1006,6 +1017,9 @@ impl App {
         if let Err(e) = crate::nav_errors::attach_cert(&webview, private, self.decisions.clone()) {
             eprintln!("[app] certificate hook failed: {e}");
         }
+        if let Err(e) = crate::wv2::attach_context_menu(&webview, tab, self.proxy.clone()) {
+            eprintln!("[app] context menu hook failed: {e}");
+        }
         if let Err(e) = crate::wv2::attach_audio(&webview, tab, self.proxy.clone()) {
             eprintln!("[app] audio hook failed: {e}");
         }
@@ -1045,6 +1059,7 @@ impl App {
             error_status: 0,
             upgraded: None,
             quiet_at: None,
+            view_source: url.starts_with("view-source:"),
             pinned: false,
             muted: false,
             audible: false,
@@ -1969,6 +1984,7 @@ impl App {
             return;
         };
         t.url = url.to_string();
+        t.view_source = false;
         t.loading = true;
         t.error_pending = false;
         let _ = t.webview.load_url(url);
@@ -2016,6 +2032,16 @@ impl App {
                 }
             }
             UserEvent::PopupIpc { window, body } => match Msg::parse(&body) {
+                Some((Msg::MenuAction { action, .. }, _)) if action.starts_with("page:") => {
+                    let req = self
+                        .windows
+                        .get_mut(&window)
+                        .and_then(|w| w.page_menu.take());
+                    self.close_menu(window);
+                    if let Some(req) = req {
+                        self.page_menu_action(target, window, req, &action["page:".len()..]);
+                    }
+                }
                 Some((Msg::MenuAction { action, keep }, _)) => {
                     if !keep {
                         self.close_menu(window);
@@ -2150,6 +2176,7 @@ impl App {
                 }
             }
             UserEvent::HttpsUpgrade { tab, from, to } => self.https_upgrade(tab, from, to),
+            UserEvent::PageMenu(req) => self.open_page_menu(req),
             UserEvent::RemoteSuggestions {
                 window,
                 text,
@@ -2248,6 +2275,14 @@ impl App {
                 None => automation::log(&format!("bad msg {body}")),
             },
             C::Dump => automation::log(&format!("dump {}", self.debug_state())),
+            C::RightClick(x, y) => {
+                if let Some(t) = self.windows[&wid].active_tab() {
+                    for kind in ["mousePressed", "mouseReleased"] {
+                        let p = json!({"type": kind, "x": x, "y": y, "button": "right", "clickCount": 1});
+                        crate::wv2::cdp(&t.webview, "Input.dispatchMouseEvent", &p.to_string());
+                    }
+                }
+            }
             C::MoveWindow(x, y) => {
                 let w = &self.windows[&wid];
                 w.window.set_maximized(false);
@@ -3356,6 +3391,104 @@ impl App {
         }
     }
 
+    /// Right-click in a page: Ferrix's menu at the click.
+    fn open_page_menu(&mut self, req: crate::page_menu::Request) {
+        let Some(wid) = self.window_of_tab(req.tab) else {
+            crate::wv2::finish_page_menu(req.tab, None);
+            return;
+        };
+        let private = self.is_private(wid);
+        let engine = self.profile(private).settings.search_engine.name();
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        let Some(t) = w
+            .tab(req.tab)
+            .filter(|t| Some(t.id) == w.active_tab().map(|a| a.id))
+        else {
+            crate::wv2::finish_page_menu(req.tab, None);
+            return;
+        };
+        let entries = crate::page_menu::build(&req, engine, t.can_back, t.can_forward, private);
+        let seps = entries
+            .iter()
+            .filter(|e| **e == crate::page_menu::Entry::Separator)
+            .count();
+        let height = PAGE_MENU_PAD + 32.0 * (entries.len() - seps) as f64 + 9.0 * seps as f64;
+        let sf = w.window.scale_factor();
+        let content = w.content_rect();
+        let origin = content.position.to_logical::<f64>(sf);
+        let x = origin.x + f64::from(req.x) / sf;
+        let y = origin.y + f64::from(req.y) / sf;
+        let state = json!({
+            "items": entries.iter().map(|e| e.json()).collect::<Vec<_>>(),
+            "dark": self.is_dark(wid),
+            "private": private,
+        });
+        let html =
+            crate::internal_pages::compose(PAGE_MENU_HTML).replace("__STATE__", &state.to_string());
+        self.close_menu(wid);
+        self.open_popup(wid, html, x, y, PAGE_MENU_W, height, false);
+        match self.windows.get_mut(&wid) {
+            Some(w) if w.popup.is_some() => w.page_menu = Some(req),
+            _ => crate::wv2::finish_page_menu(req.tab, None),
+        }
+    }
+
+    /// A choice in the page menu.
+    fn page_menu_action(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        wid: WindowId,
+        req: crate::page_menu::Request,
+        action: &str,
+    ) {
+        if let Some(id) = action.strip_prefix("native:").and_then(|i| i.parse().ok()) {
+            crate::wv2::finish_page_menu(req.tab, Some(id));
+            return;
+        }
+        crate::wv2::finish_page_menu(req.tab, None);
+        let next = self.windows.get(&wid).map(|w| w.tabs.active_index() + 1);
+        let web = |u: &Option<String>| {
+            u.clone().filter(|u| {
+                u.starts_with("http://")
+                    || u.starts_with("https://")
+                    || u.starts_with("data:image/")
+            })
+        };
+        match action {
+            "openLinkTab" => {
+                if let Some(u) = web(&req.link) {
+                    self.create_tab(wid, &u, next, false);
+                }
+            }
+            "openLinkWindow" | "openLinkPrivate" => {
+                if let Some(u) = web(&req.link) {
+                    self.open_window(target, action == "openLinkPrivate", vec![u]);
+                }
+            }
+            "openImageTab" => {
+                if let Some(u) = web(&req.source) {
+                    self.create_tab(wid, &u, next, false);
+                }
+            }
+            "searchSelection" => {
+                if let Some(sel) = req.selection.as_deref() {
+                    let engine = self.profile(self.is_private(wid)).settings.search_engine;
+                    let url = engine.search_url(
+                        sel.split_whitespace()
+                            .collect::<Vec<_>>()
+                            .join(" ")
+                            .as_str(),
+                    );
+                    self.create_tab(wid, &url, next, true);
+                }
+            }
+            "back" | "forward" | "reload" | "viewSource" => self.shortcut(target, wid, action),
+            other => eprintln!("[page menu] unknown action {other}"),
+        }
+    }
+
     /// HTTPS-only mode: load the https address instead of the http one. An https page that
     /// sends us back to http (a redirect loop) gets the HTTPS-only warning.
     fn https_upgrade(&mut self, tab: TabId, from: String, to: String) {
@@ -4025,6 +4158,17 @@ impl App {
             "print" => {
                 if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
                     let _ = t.webview.print();
+                }
+            }
+            "viewSource" => {
+                let url = self
+                    .windows
+                    .get(&wid)
+                    .and_then(|w| w.active_tab())
+                    .map(|t| t.url.clone());
+                if let Some(src) = url.as_deref().and_then(url_util::view_source_url) {
+                    let at = self.windows.get(&wid).map(|w| w.tabs.active_index() + 1);
+                    self.create_tab(wid, &src, at, true);
                 }
             }
             other => eprintln!("[app] shortcut not implemented yet: {other}"),

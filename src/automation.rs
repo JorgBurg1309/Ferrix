@@ -6,6 +6,7 @@
 //! - `page <js>`            evaluate JS in the active tab; logs the result
 //! - `short <name>`         trigger a keyboard-shortcut command (e.g. `newTab`)
 //! - `msg <json>`           inject a browser-UI IPC message
+//! - `rclick <x> <y>`       right-click the active page at CSS px (real input via DevTools)
 //! - `dump`                 log the browser state as JSON
 //! - `movewindow <x> <y>`   move the focused window (logical screen px)
 //! - `shot <name>`          screenshot the window to `shots/<name>.png` (tools/shot.ps1)
@@ -32,6 +33,8 @@ pub enum Command {
     Shortcut(String),
     Msg(String),
     Dump,
+    /// Right-click the active page at (x, y) CSS px.
+    RightClick(f64, f64),
     /// Move the focused window to a logical screen position.
     MoveWindow(f64, f64),
     Log(String),
@@ -131,6 +134,12 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                 "short" => Command::Shortcut(arg),
                 "msg" => Command::Msg(arg),
                 "dump" => Command::Dump,
+                "rclick" => {
+                    let mut it = arg
+                        .split_whitespace()
+                        .map(|v| v.parse::<f64>().unwrap_or(0.0));
+                    Command::RightClick(it.next().unwrap_or(0.0), it.next().unwrap_or(0.0))
+                }
                 "movewindow" => {
                     let mut it = arg
                         .split_whitespace()

@@ -75,6 +75,8 @@ pub struct Tab {
     pub quiet_at: Option<std::time::Instant>,
     /// HTTPS-only mode: (https address being tried, the http address asked for).
     pub upgraded: Option<(String, String)>,
+    /// The tab shows a page's source (WebView2 reports the page's own address).
+    pub view_source: bool,
     /// Pinned tabs sit compactly at the start of the strip.
     pub pinned: bool,
     pub muted: bool,
@@ -89,6 +91,9 @@ pub struct Tab {
 impl Tab {
     pub fn display_url(&self) -> String {
         let d = url_util::real_to_display(&self.url);
+        if self.view_source && !d.starts_with("view-source:") {
+            return format!("view-source:{d}");
+        }
         // Like Chrome, the new tab page shows an empty address bar.
         if d == url_util::NEW_TAB_URL || d == "about:blank" {
             String::new()
@@ -155,6 +160,8 @@ pub struct BrowserWindow {
     /// The latest input in a new tab page's search box: (tab, text), to refresh its
     /// suggestions when the search engine answers.
     pub ntp_query: Option<(TabId, String)>,
+    /// The right-click the open page menu belongs to.
+    pub page_menu: Option<crate::page_menu::Request>,
 }
 
 impl BrowserWindow {
