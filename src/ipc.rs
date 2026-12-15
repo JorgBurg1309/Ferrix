@@ -49,6 +49,17 @@ pub enum Msg {
         x: f64,
         y: f64,
     },
+    /// The pointer rests on a tab: show its hover card at client (`x`, `y`);
+    /// `id` = null hides the card.
+    TabHover {
+        id: Option<u64>,
+        #[serde(default)]
+        x: f64,
+        #[serde(default)]
+        y: f64,
+    },
+    /// The pointer entered the tab strip (the user may switch tabs soon).
+    TabStripEnter,
     /// Click on a tab group's label: collapse or expand it.
     GroupToggle {
         id: u32,

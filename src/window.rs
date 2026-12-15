@@ -68,6 +68,8 @@ pub struct Tab {
     pub audible: bool,
     /// The tab group this tab is in.
     pub group: Option<crate::tab_groups::GroupId>,
+    /// Last captured picture of the page (`data:image/jpeg` URL), for the hover card.
+    pub thumb: Option<String>,
 }
 
 impl Tab {
@@ -124,6 +126,10 @@ pub struct BrowserWindow {
     pub mica: bool,
     /// Tab groups of this window (members are adjacent tabs).
     pub groups: Vec<crate::tab_groups::TabGroup>,
+    /// Hover card shown over a tab (created on first use, then shown/hidden).
+    pub hovercard: Option<WebView>,
+    /// The tab the hover card currently describes.
+    pub hovercard_tab: Option<TabId>,
 }
 
 impl BrowserWindow {
@@ -245,6 +251,10 @@ impl BrowserWindow {
     /// Number of pinned tabs (they are always the leading ones).
     pub fn pinned_count(&self) -> usize {
         self.tabs.iter().take_while(|t| t.pinned).count()
+    }
+
+    pub fn tab(&self, id: TabId) -> Option<&Tab> {
+        self.tabs.iter().find(|t| t.id == id)
     }
 
     pub fn tab_mut(&mut self, id: TabId) -> Option<&mut Tab> {

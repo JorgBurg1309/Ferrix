@@ -26,10 +26,11 @@ use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetSystemMenu, GetWindowLongW, GetWindowPlacement, GetWindowRect, HTCAPTION,
-    HTCLIENT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, IsZoomed, NCCALCSIZE_PARAMS, PostMessageW,
-    SM_CXPADDEDBORDER, SM_CYFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetWindowPos, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOWPLACEMENT,
-    WM_ACTIVATE, WM_CLOSE, WM_NCCALCSIZE, WM_NCHITTEST, WM_SIZE, WM_SYSCOMMAND, WS_CAPTION,
+    HTCLIENT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, HWND_TOP, IsZoomed, NCCALCSIZE_PARAMS,
+    PostMessageW, SM_CXPADDEDBORDER, SM_CYFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
+    WINDOWPLACEMENT, WM_ACTIVATE, WM_CLOSE, WM_NCCALCSIZE, WM_NCHITTEST, WM_SIZE, WM_SYSCOMMAND,
+    WS_CAPTION,
 };
 use windows::core::BOOL;
 
@@ -167,6 +168,21 @@ pub fn clip_child(child: HWND, w: i32, h: i32, hole: Option<RECT>) {
         let _ = SetWindowPos(
             child,
             Some(HWND_BOTTOM),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+}
+
+/// Put a child window above its siblings (without activating it).
+pub fn bring_to_top(child: HWND) {
+    unsafe {
+        let _ = SetWindowPos(
+            child,
+            Some(HWND_TOP),
             0,
             0,
             0,

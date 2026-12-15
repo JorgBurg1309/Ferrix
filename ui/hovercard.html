@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+/*@THEME@*/
+</style>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
+  html { background: var(--surface); }
+  body { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
+    box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; }
+  body.in { animation: fx-fade 120ms var(--ease); }
+  @keyframes fx-fade { from { opacity: 0; } to { opacity: 1; } }
+  #thumb { height: 158px; flex: none; background: var(--surface-2) left top / 190% auto no-repeat; border-bottom: 1px solid var(--border); }
+  #thumb[hidden] { display: none; }
+  #text { flex: 1; padding: 9px 12px 0; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+  #title { font-size: 13px; font-weight: 600; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #meta { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); min-width: 0; }
+  #meta .fx-icon { flex: none; }
+  #host { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
+  #meta .warn { color: var(--warning, #B7791F); }
+  .gdot { width: 8px; height: 8px; border-radius: 50%; background: var(--gc); flex: none; }
+</style></head>
+<body aria-hidden="true">
+<div id="thumb" hidden></div>
+<div id="text"><div id="title"></div><div id="meta"></div></div>
+<script>
+//@ICONS@
+</script>
+<script>
+  const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  window.show = (s) => {
+    document.documentElement.classList.toggle("dark", !!s.dark && !s.private);
+    document.documentElement.classList.toggle("private", !!s.private);
+    const thumb = document.getElementById("thumb");
+    thumb.hidden = !s.thumb;
+    thumb.style.backgroundImage = s.thumb ? 'url("' + s.thumb + '")' : "";
+    document.getElementById("title").textContent = s.title || "New Tab";
+    let meta = "";
+    if (s.url) {
+      meta += s.secure ? fxIcon("lock", 13) : (s.url.startsWith("http://") ? '<span class="warn">' + fxIcon("warn", 13) + "</span>" : "");
+    }
+    meta += '<span id="host">' + esc(s.host || (s.url ? s.url : "New tab page")) + "</span>";
+    if (s.group) meta += '<span class="gdot" style="--gc: var(--grp-' + esc(s.group.color) + ')"></span>' + (s.group.name ? "<span>" + esc(s.group.name) + "</span>" : "");
+    if (s.muted) meta += fxIcon("volumeOff", 13);
+    else if (s.audible) meta += fxIcon("volume", 13);
+    document.getElementById("meta").innerHTML = meta;
+    document.body.classList.remove("in"); void document.body.offsetWidth; document.body.classList.add("in");
+  };
+  if (window.__initial) show(window.__initial);
+</script>
+</body></html>

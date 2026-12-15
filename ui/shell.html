@@ -313,7 +313,7 @@
       const style = (vertical() || t.pinned ? "" : "width:" + w + "px;") + (g ? "--gc: var(--grp-" + esc(g.color) + ")" : "");
       return '<div class="tab' + (active ? " active" : "") + (t.pinned ? " pinned" : "") + (!vertical() && !t.pinned && w < 84 ? " narrow" : "") +
         (isNew ? " enter" : "") + (sound ? " has-sound" : "") + (g ? " grouped" : "") + (g && g.collapsed ? " collapsed" : "") +
-        '" data-id="' + t.id + '" role="tab" tabindex="' + (active ? 0 : -1) + '" aria-selected="' + active + '" aria-label="' + esc(label) + '" title="' + esc(t.title) + '"' +
+        '" data-id="' + t.id + '" role="tab" tabindex="' + (active ? 0 : -1) + '" aria-selected="' + active + '" aria-label="' + esc(label) + '"' +
         (style ? ' style="' + style + '"' : "") + '>' +
         '<span class="icon">' + faviconHtml(t) + '</span>' +
         '<span class="title">' + esc(t.title || "New Tab") + '</span>' +
@@ -521,6 +521,36 @@
     tab.classList.add("leaving");
     setTimeout(() => post({ cmd: "closeTab", id }), matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 130);
   }
+  // Hover card (full title, site, picture of the page): after resting on a tab for a
+  // moment, or right away when moving on from another tab's card.
+  const hover = { timer: 0, id: null, up: false, lastHide: 0 };
+  function showCard(tab) {
+    const r = tab.getBoundingClientRect();
+    const p = vertical() ? { x: r.right + 8, y: r.top } : { x: r.left, y: r.bottom + 8 };
+    hover.up = true;
+    post({ cmd: "tabHover", id: Number(tab.dataset.id), x: p.x, y: p.y });
+  }
+  function hideCard() {
+    clearTimeout(hover.timer);
+    hover.id = null;
+    if (hover.up) { hover.up = false; hover.lastHide = Date.now(); post({ cmd: "tabHover", id: null }); }
+  }
+  rb.hideCard = hideCard;
+  tabsEl.addEventListener("pointerover", (e) => {
+    const tab = e.target.closest(".tab");
+    if (drag || !tab || tab.classList.contains("leaving")) { if (!tab) hideCard(); return; }
+    if (tab.dataset.id === hover.id) return;
+    clearTimeout(hover.timer);
+    hover.id = tab.dataset.id;
+    const warm = hover.up || Date.now() - hover.lastHide < 400;
+    hover.timer = setTimeout(() => { if (hover.id === tab.dataset.id && tab.isConnected) showCard(tab); }, warm ? 0 : 550);
+  });
+  tabsEl.addEventListener("pointerleave", hideCard);
+  // Refresh the picture of the page on screen while it is still visible.
+  tabsEl.addEventListener("pointerenter", () => post({ cmd: "tabStripEnter" }));
+  window.addEventListener("pointerdown", hideCard, true);
+  window.addEventListener("wheel", hideCard, { passive: true });
+  window.addEventListener("blur", hideCard);
   // Group labels: click collapses/expands, right-click (or the context-menu key) edits.
   const groupMenuAt = (chip) => {
     const r = chip.getBoundingClientRect();

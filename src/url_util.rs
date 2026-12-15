@@ -291,6 +291,25 @@ pub fn internal_page_name(url: &str) -> Option<String> {
     }
 }
 
+/// Short site name for a display URL (host without `www.`; internal pages keep
+/// `ferrix://name`; other schemes show the URL as it is).
+pub fn host_for_display(display: &str) -> String {
+    if display.starts_with("ferrix://") {
+        return display.trim_end_matches('/').to_string();
+    }
+    match url::Url::parse(display) {
+        Ok(u) if matches!(u.scheme(), "http" | "https") => {
+            let h = u.host_str().unwrap_or("");
+            let h = h.strip_prefix("www.").unwrap_or(h);
+            match u.port() {
+                Some(p) => format!("{h}:{p}"),
+                None => h.to_string(),
+            }
+        }
+        _ => display.to_string(),
+    }
+}
+
 pub fn is_internal(url: &str) -> bool {
     internal_page_name(url).is_some()
 }
@@ -319,6 +338,21 @@ pub fn default_favicon(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_for_display_is_short() {
+        assert_eq!(
+            host_for_display("https://www.example.com/a?b"),
+            "example.com"
+        );
+        assert_eq!(
+            host_for_display("http://localhost:8765/page"),
+            "localhost:8765"
+        );
+        assert_eq!(host_for_display("ferrix://settings/"), "ferrix://settings");
+        assert_eq!(host_for_display("file:///C:/x.html"), "file:///C:/x.html");
+        assert_eq!(host_for_display(""), "");
+    }
 
     fn r(s: &str) -> String {
         resolve_input(s, SearchEngine::DuckDuckGo).unwrap()

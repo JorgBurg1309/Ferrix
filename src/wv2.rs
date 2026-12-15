@@ -85,6 +85,80 @@ pub fn attach_audio(
     Ok(())
 }
 
+/// Capture what a webview shows (its visible viewport) as a JPEG (`png = false`) or PNG.
+/// `done` runs on the UI thread with the image bytes, or `None` when the capture failed.
+pub fn capture_preview(webview: &WebView, png: bool, done: impl FnOnce(Option<Vec<u8>>) + 'static) {
+    use webview2_com::CapturePreviewCompletedHandler;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG,
+        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+    };
+    use windows::Win32::System::Com::STREAM_SEEK_SET;
+    use windows::Win32::UI::Shell::SHCreateMemStream;
+    let Some(stream) = (unsafe { SHCreateMemStream(None) }) else {
+        done(None);
+        return;
+    };
+    let format = if png {
+        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG
+    } else {
+        COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_JPEG
+    };
+    // `done` is called exactly once: by the handler, or here when the call itself fails.
+    let done = std::rc::Rc::new(std::cell::RefCell::new(Some(done)));
+    let in_handler = done.clone();
+    let reader = stream.clone();
+    let handler = CapturePreviewCompletedHandler::create(Box::new(move |hr| {
+        let bytes = hr.is_ok().then(|| read_stream(&reader)).flatten();
+        if let Some(f) = in_handler.borrow_mut().take() {
+            f(bytes);
+        }
+        Ok(())
+    }));
+    let started = unsafe { webview.webview().CapturePreview(format, &stream, &handler) };
+    if started.is_err()
+        && let Some(f) = done.borrow_mut().take()
+    {
+        f(None);
+    }
+
+    fn read_stream(s: &windows::Win32::System::Com::IStream) -> Option<Vec<u8>> {
+        let mut out = Vec::new();
+        let mut buf = vec![0u8; 64 * 1024];
+        unsafe {
+            s.Seek(0, STREAM_SEEK_SET, None).ok()?;
+            loop {
+                let mut n = 0u32;
+                let _ = s.Read(buf.as_mut_ptr().cast(), buf.len() as u32, Some(&mut n));
+                if n == 0 {
+                    break;
+                }
+                out.extend_from_slice(&buf[..n as usize]);
+            }
+        }
+        (!out.is_empty()).then_some(out)
+    }
+}
+
+/// Standard base64 (with padding), for `data:` URLs.
+pub fn base64(data: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for c in data.chunks(3) {
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= c.len() {
+                out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
 /// Replace the engine vendor's brand token (`Edg/<version>`) with ours.
 /// The `Chrome/` and `Safari/` tokens are kept: they describe the rendering engine and
 /// many sites need them to serve a working page.
@@ -110,6 +184,23 @@ pub fn branded_user_agent(default: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn base64_matches_the_rfc_vectors() {
+        let cases = [
+            ("", ""),
+            ("f", "Zg=="),
+            ("fo", "Zm8="),
+            ("foo", "Zm9v"),
+            ("foob", "Zm9vYg=="),
+            ("fooba", "Zm9vYmE="),
+            ("foobar", "Zm9vYmFy"),
+        ];
+        for (i, o) in cases {
+            assert_eq!(base64(i.as_bytes()), o);
+        }
+        assert_eq!(base64(&[0xff, 0xfe]), "//4=");
+    }
 
     #[test]
     fn brands_user_agent() {

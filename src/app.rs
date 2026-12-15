@@ -41,6 +41,11 @@ const GROUP_MENU_HTML: &str = include_str!("../ui/groupmenu.html");
 const GROUP_MENU_W: f64 = 270.0;
 const GROUP_MENU_H: f64 = 214.0;
 const MENU_H: f64 = 620.0;
+const HOVERCARD_HTML: &str = include_str!("../ui/hovercard.html");
+const HOVERCARD_W: f64 = 280.0;
+/// Height of the hover card's text part, and of the picture (16:9 of the width).
+const HOVERCARD_TEXT_H: f64 = 62.0;
+const HOVERCARD_THUMB_H: f64 = 158.0;
 const TAB_SEARCH_HTML: &str = include_str!("../ui/tabsearch.html");
 const TAB_SEARCH_W: f64 = 480.0;
 const TAB_SEARCH_H: f64 = 460.0;
@@ -80,6 +85,15 @@ pub enum UserEvent {
         tab: TabId,
         playing: bool,
         muted: bool,
+    },
+    /// Capture a tab's page for its hover card, if it is on screen.
+    CaptureThumb {
+        tab: TabId,
+    },
+    /// A picture of a tab's page was captured (`data:` URL), for its hover card.
+    Thumbnail {
+        tab: TabId,
+        data: String,
     },
     /// A navigation failed (connection or certificate error): show the error page.
     NavError {
@@ -461,6 +475,8 @@ impl App {
             vertical_tabs: self.profile(private).settings.vertical_tabs,
             mica,
             groups: Vec::new(),
+            hovercard: None,
+            hovercard_tab: None,
         };
         bw.layout();
         self.windows.insert(wid, bw);
@@ -724,6 +740,7 @@ impl App {
         height: f64,
         anchor_right: bool,
     ) {
+        self.hide_hovercard(wid);
         let Some(w) = self.windows.get(&wid) else {
             return;
         };
@@ -813,6 +830,7 @@ impl App {
 
     pub fn on_resized(&mut self, wid: WindowId) {
         self.close_menu(wid);
+        self.hide_hovercard(wid);
         if let Some(w) = self.windows.get(&wid) {
             w.layout();
         }
@@ -950,6 +968,7 @@ impl App {
             muted: false,
             audible: false,
             group: None,
+            thumb: None,
         };
         let idx = w.tabs.insert(index.unwrap_or(usize::MAX), tab);
         if activate || w.tabs.len() == 1 {
@@ -960,6 +979,7 @@ impl App {
 
     fn activate_index(&mut self, wid: WindowId, idx: usize) {
         self.close_menu(wid);
+        self.hide_hovercard(wid);
         let Some(w) = self.windows.get_mut(&wid) else {
             return;
         };
@@ -992,6 +1012,7 @@ impl App {
     }
 
     pub fn close_tab(&mut self, wid: WindowId, id: TabId) {
+        self.hide_hovercard(wid);
         let Some(w) = self.windows.get_mut(&wid) else {
             return;
         };
@@ -1879,6 +1900,14 @@ impl App {
                     self.push_state(wid);
                 }
             }
+            UserEvent::CaptureThumb { tab } => self.capture_if_visible(tab),
+            UserEvent::Thumbnail { tab, data } => {
+                if let Some(wid) = self.window_of_tab(tab)
+                    && let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab))
+                {
+                    t.thumb = Some(data);
+                }
+            }
             UserEvent::TabDropIndex {
                 from,
                 to,
@@ -1994,6 +2023,7 @@ impl App {
                     "title": w.window.title(),
                     "chromeHeight": w.chrome_height(),
                     "menuOpen": w.popup.is_some(),
+                    "hovercard": w.hovercard_tab,
                     "maximized": w.window.is_maximized(),
                     "verticalTabs": w.vertical_tabs,
                     "outer": [w.window.outer_size().width, w.window.outer_size().height],
@@ -2002,6 +2032,7 @@ impl App {
                     "tabs": w.tabs.iter().map(|t| json!({
                         "id": t.id, "url": t.url, "display": t.display_url(), "title": t.display_title(),
                         "favicon": t.favicon, "loading": t.loading, "zoom": t.zoom,
+                        "thumb": t.thumb.as_ref().map(String::len),
                         "canBack": t.can_back, "canForward": t.can_forward,
                         "pinned": t.pinned, "muted": t.muted, "audible": t.audible,
                     })).collect::<Vec<_>>(),
@@ -2015,6 +2046,14 @@ impl App {
         let Some(wid) = self.window_of_tab(tab) else {
             return;
         };
+        if !started {
+            // Take the hover-card picture once the page had a moment to paint.
+            let proxy = self.proxy.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(900));
+                let _ = proxy.send_event(UserEvent::CaptureThumb { tab });
+            });
+        }
         let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) else {
             return;
         };
@@ -2203,6 +2242,154 @@ impl App {
                 }
             }
             _ => eprintln!("[tabs] unknown action {verb}"),
+        }
+    }
+
+    /// Capture a tab's page (asynchronously) as its hover-card picture.
+    fn capture_thumb(&self, tab: TabId, webview: &WebView) {
+        if self
+            .windows
+            .values()
+            .any(|w| w.private && w.tab(tab).is_some())
+        {
+            // Private tabs keep no pictures of their pages.
+            return;
+        }
+        let proxy = self.proxy.clone();
+        crate::wv2::capture_preview(webview, false, move |bytes| {
+            if let Some(b) = bytes {
+                let data = format!("data:image/jpeg;base64,{}", crate::wv2::base64(&b));
+                let _ = proxy.send_event(UserEvent::Thumbnail { tab, data });
+            }
+        });
+    }
+
+    /// Capture a tab's picture when it is the active (visible) tab of its window.
+    fn capture_if_visible(&self, tab: TabId) {
+        if let Some(t) = self
+            .window_of_tab(tab)
+            .and_then(|wid| self.windows.get(&wid))
+            .and_then(|w| w.active_tab())
+            .filter(|t| t.id == tab && !t.loading)
+        {
+            self.capture_thumb(t.id, &t.webview);
+        }
+    }
+
+    fn hide_hovercard(&mut self, wid: WindowId) {
+        if let Some(w) = self.windows.get_mut(&wid)
+            && w.hovercard_tab.take().is_some()
+            && let Some(c) = &w.hovercard
+        {
+            let _ = c.set_visible(false);
+        }
+    }
+
+    /// Show the hover card for tab `id` with its top-left corner at client (`x`, `y`),
+    /// or hide it (`id` = None).
+    fn show_hovercard(&mut self, wid: WindowId, id: Option<TabId>, x: f64, y: f64) {
+        let Some(id) = id else {
+            self.hide_hovercard(wid);
+            return;
+        };
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        if w.popup.is_some() {
+            return;
+        }
+        let Some(t) = w.tab(id) else {
+            self.hide_hovercard(wid);
+            return;
+        };
+        let active = w.active_tab().map(|a| a.id) == Some(id);
+        let thumb = if active || t.loading {
+            None
+        } else {
+            t.thumb.clone()
+        };
+        let group = t
+            .group
+            .and_then(|g| w.groups.iter().find(|x| x.id == g))
+            .map(|g| json!({ "name": g.name, "color": g.color }));
+        let url = t.display_url();
+        let state = json!({
+            "title": t.display_title(),
+            "url": url,
+            "host": url_util::host_for_display(&url),
+            "secure": url.starts_with("https://") || url.starts_with("ferrix://"),
+            "audible": t.audible,
+            "muted": t.muted,
+            "group": group,
+            "thumb": thumb,
+            "dark": self.is_dark(wid),
+            "private": w.private,
+        });
+        let height = HOVERCARD_TEXT_H
+            + if thumb.is_some() {
+                HOVERCARD_THUMB_H
+            } else {
+                0.0
+            };
+        let size = w
+            .window
+            .inner_size()
+            .to_logical::<f64>(w.window.scale_factor());
+        let left = x.clamp(0.0, (size.width - HOVERCARD_W - 4.0).max(0.0));
+        let top = y.clamp(0.0, (size.height - height - 4.0).max(0.0));
+        let bounds = wry::Rect {
+            position: wry::dpi::LogicalPosition::new(left, top).into(),
+            size: wry::dpi::LogicalSize::new(HOVERCARD_W, height).into(),
+        };
+        let sf = w.window.scale_factor();
+        let script = js_call("show", &state);
+        if w.hovercard.is_none() {
+            let html = crate::internal_pages::compose(HOVERCARD_HTML);
+            let card = WebViewBuilder::new_with_web_context(Self::context(
+                &mut self.web_context,
+                &mut self.private_context,
+                self.windows[&wid].private,
+            ))
+            .with_html(html)
+            .with_bounds(bounds)
+            .with_visible(false)
+            .with_focused(false)
+            .with_navigation_handler(|url| !(url.starts_with("http") || url.starts_with("file")))
+            .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+            .with_default_context_menus(false)
+            .with_browser_accelerator_keys(false)
+            .with_hotkeys_zoom(false)
+            .with_incognito(self.windows[&wid].private)
+            .with_initialization_script(format!("window.__initial = {state};"))
+            .build_as_child(&self.windows[&wid].window);
+            match card {
+                Ok(c) => {
+                    if let Some(w) = self.windows.get_mut(&wid) {
+                        w.hovercard = Some(c);
+                    }
+                }
+                Err(e) => {
+                    eprintln!("[hovercard] failed: {e}");
+                    return;
+                }
+            }
+        }
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        w.hovercard_tab = Some(id);
+        if let Some(c) = &w.hovercard {
+            use wry::WebViewExtWindows;
+            let _ = c.set_bounds(bounds);
+            let _ = c.evaluate_script(&script);
+            crate::frame::round_corners(
+                c.hwnd(),
+                (HOVERCARD_W * sf).round() as i32,
+                (height * sf).round() as i32,
+                (10.0 * sf).round() as i32,
+            );
+            crate::frame::bring_to_top(c.hwnd());
+            let _ = c.set_visible(true);
         }
     }
 
@@ -2758,6 +2945,17 @@ impl App {
                 // The window may be gone (its last tab closed).
                 if self.windows.contains_key(&wid) {
                     self.tab_search_refresh(wid);
+                }
+            }
+            Msg::TabHover { id, x, y } => self.show_hovercard(wid, id, x, y),
+            Msg::TabStripEnter => {
+                if let Some(id) = self
+                    .windows
+                    .get(&wid)
+                    .and_then(|w| w.active_tab())
+                    .map(|t| t.id)
+                {
+                    self.capture_if_visible(id);
                 }
             }
             Msg::GroupToggle { id } => self.toggle_group(wid, id),
