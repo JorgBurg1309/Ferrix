@@ -53,6 +53,8 @@ const HOVERCARD_THUMB_H: f64 = 158.0;
 const SITE_INFO_HTML: &str = include_str!("../ui/siteinfo.html");
 const SITE_INFO_W: f64 = 320.0;
 const SITE_INFO_H: f64 = 118.0;
+/// The ad blocker row of the site info popup.
+const SITE_INFO_BLOCKER_H: f64 = 58.0;
 const OMNI_HTML: &str = include_str!("../ui/omnibox.html");
 /// Suggestion row height and the dropdown's vertical padding (ui/omnibox.html).
 const OMNI_ROW_H: f64 = 38.0;
@@ -180,6 +182,8 @@ pub struct App {
     tab_search_closed: Option<WindowId>,
     /// Hosts whose invalid certificate the user accepted (this session).
     decisions: crate::nav_errors::SharedDecisions,
+    /// The ad and tracker blocker (shared with the webviews' request hooks).
+    blocker: crate::blocker::SharedBlocker,
     /// Hosts that failed with a certificate error this session, with the error status.
     cert_bad: HashMap<(bool, String), i32>,
     /// Latest search suggestion request; older ones in flight give up.
@@ -300,7 +304,13 @@ impl App {
         if let Ok(mut d) = decisions.lock() {
             d.https_only = [profile.settings.https_only; 2];
         }
+        let blocker = crate::blocker::Blocker::new(
+            profile.settings.block_ads,
+            &profile.settings.adblock_allowed,
+        );
+        blocker.load_bundled();
         App {
+            blocker,
             proxy,
             windows: HashMap::new(),
             profile,
@@ -929,6 +939,7 @@ impl App {
         let p_nav = self.proxy.clone();
         let p_new = self.proxy.clone();
         let certs = self.decisions.clone();
+        let blk = self.blocker.clone();
         let mut builder = WebViewBuilder::new_with_web_context(Self::context(
             &mut self.web_context,
             &mut self.private_context,
@@ -965,6 +976,8 @@ impl App {
                 let _ = p_title.send_event(UserEvent::TitleChanged { tab, title });
             })
             .with_navigation_handler(move |url| {
+                // Requests from now on come from this page (for the blocker).
+                blk.set_page(tab, &url);
                 // A site whose invalid certificate the user stopped allowing: warn again.
                 if let Some(status) = host_of(&url)
                     .and_then(|h| certs.lock().ok().and_then(|d| d.blocked(private, &h)))
@@ -1016,6 +1029,9 @@ impl App {
         }
         if let Err(e) = crate::nav_errors::attach_cert(&webview, private, self.decisions.clone()) {
             eprintln!("[app] certificate hook failed: {e}");
+        }
+        if let Err(e) = crate::wv2::attach_blocker(&webview, tab, private, self.blocker.clone()) {
+            eprintln!("[app] blocker hook failed: {e}");
         }
         if let Err(e) = crate::wv2::attach_context_menu(&webview, tab, self.proxy.clone()) {
             eprintln!("[app] context menu hook failed: {e}");
@@ -1117,6 +1133,7 @@ impl App {
             return;
         };
         let was_active = idx == w.tabs.active_index();
+        self.blocker.forget_tab(id);
         let tab = w.tabs.remove(idx);
         if let Some(t) = tab {
             if t.has_document {
@@ -1661,19 +1678,84 @@ impl App {
         };
         let display = t.display_url();
         let security = self.security_of(w.private, t);
+        // The blocker row, for web pages while the blocker is on.
+        let site = url_util::site_key(&t.url).filter(|_| self.blocker.enabled(w.private));
         let state = json!({
             "security": security.id(),
             "host": url_util::host_for_display(&display),
             "dark": self.is_dark(wid),
             "private": w.private,
+            "blocker": site.as_ref().map(|s| json!({
+                "on": !self.blocker.site_allowed(w.private, s),
+                "blocked": self.blocker.blocked_count(t.id),
+            })),
         });
-        let height = match security {
+        let mut height = match security {
             crate::nav_errors::Security::CertBypassed => SITE_INFO_H + 44.0,
             _ => SITE_INFO_H,
         };
+        if site.is_some() {
+            height += SITE_INFO_BLOCKER_H;
+        }
         let html =
             crate::internal_pages::compose(SITE_INFO_HTML).replace("__STATE__", &state.to_string());
         self.open_popup(wid, html, x, y, SITE_INFO_W, height, false);
+    }
+
+    /// Turn the blocker on (`block`) or off for a site, remember it, and update open
+    /// settings pages.
+    fn set_site_blocking(&mut self, private: bool, site: &str, block: bool) {
+        if site.is_empty() {
+            return;
+        }
+        self.blocker.allow_site(private, site, !block);
+        if !private && self.private_profile.is_none() {
+            self.blocker.allow_site(true, site, !block);
+        }
+        let list = &mut self.profile_mut(private).settings.adblock_allowed;
+        list.retain(|s| s != site);
+        if !block {
+            list.push(site.to_string());
+            list.sort();
+        }
+        self.profile(private).save_settings();
+        self.push_state_all(private);
+        self.refresh_settings_pages(private);
+    }
+
+    /// Send the current settings to every open settings page of this profile.
+    fn refresh_settings_pages(&mut self, private: bool) {
+        let tabs: Vec<TabId> = self
+            .windows
+            .values()
+            .filter(|w| w.private == private)
+            .flat_map(|w| w.tabs.iter())
+            .filter(|t| url_util::internal_page_name(&t.url).as_deref() == Some("settings"))
+            .map(|t| t.id)
+            .collect();
+        let msg = self.settings_json(private);
+        for t in tabs {
+            self.send_to_tab(t, msg.clone());
+        }
+    }
+
+    /// Site info popup: the blocker toggle for the active tab's site (reloads the page).
+    fn toggle_site_blocking(&mut self, wid: WindowId) {
+        let private = self.is_private(wid);
+        let Some((tab, site)) = self
+            .windows
+            .get(&wid)
+            .and_then(|w| w.active_tab())
+            .and_then(|t| Some((t.id, url_util::site_key(&t.url)?)))
+        else {
+            return;
+        };
+        let block = self.blocker.site_allowed(private, &site);
+        self.set_site_blocking(private, &site, block);
+        // Bypass the cache: cached ad scripts would not pass the blocker.
+        if let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab)) {
+            crate::wv2::reload_ignoring_cache(&t.webview);
+        }
     }
 
     /// Stop accepting the invalid certificate of the active tab's site and show the
@@ -1867,6 +1949,8 @@ impl App {
             "restoreSession": s.restore_session,
             "searchSuggestions": s.search_suggestions,
             "httpsOnly": s.https_only,
+            "blockAds": s.block_ads,
+            "adblockAllowed": s.adblock_allowed,
             "verticalTabs": s.vertical_tabs,
             "downloadDir": self.download_dir.borrow().display().to_string(),
         })
@@ -1900,6 +1984,18 @@ impl App {
                         d.https_only[1] = as_bool;
                     }
                 }
+            }
+            "blockAds" => {
+                self.profile_mut(private).settings.block_ads = as_bool;
+                self.blocker.set_enabled(private, as_bool);
+                if !private && self.private_profile.is_none() {
+                    self.blocker.set_enabled(true, as_bool);
+                }
+            }
+            "adblockAllow" | "adblockBlock" => {
+                // Blocking off / on again for one site.
+                self.set_site_blocking(private, &as_str, key == "adblockBlock");
+                return; // saves itself
             }
             "verticalTabs" => {
                 self.set_vertical_tabs(as_bool);
@@ -2055,6 +2151,10 @@ impl App {
                     }
                     if action == "site:revokeCert" {
                         self.revoke_cert(window);
+                        return;
+                    }
+                    if action == "site:toggleBlocking" {
+                        self.toggle_site_blocking(window);
                         return;
                     }
                     // Tab context menu: "tab:<verb>:<id>"
@@ -2323,6 +2423,7 @@ impl App {
                     "active": w.tabs.active_index(),
                     "tabs": w.tabs.iter().map(|t| json!({
                         "id": t.id, "url": t.url, "display": t.display_url(), "title": t.display_title(),
+                        "blocked": self.blocker.blocked_count(t.id),
                         "favicon": t.favicon, "loading": t.loading, "zoom": t.zoom,
                         "thumb": t.thumb.as_ref().map(String::len),
                         "canBack": t.can_back, "canForward": t.can_forward,
@@ -2331,7 +2432,7 @@ impl App {
                 })
             })
             .collect();
-        json!({ "windows": windows })
+        json!({ "windows": windows, "blockerReady": self.blocker.ready() })
     }
 
     fn on_page_load(&mut self, tab: TabId, started: bool, url: String) {
@@ -3719,6 +3820,19 @@ impl App {
             }
             Msg::OmniHide => self.hide_omni(wid),
             Msg::SiteInfo { x, y } => self.open_site_info(wid, x, y),
+            Msg::HidingCss => {
+                let private = self.is_private(wid);
+                let Some(t) = from_tab.and_then(|id| self.windows.get(&wid)?.tab(id)) else {
+                    return;
+                };
+                if let Some(css) = self.blocker.hiding_css(private, &t.url) {
+                    let js = format!(
+                        "(()=>{{const s=document.createElement('style');s.dataset.ferrix='hide';s.textContent={};(document.head||document.documentElement).appendChild(s)}})()",
+                        json!(css)
+                    );
+                    let _ = t.webview.evaluate_script(&js);
+                }
+            }
             Msg::HttpProceed { url } => {
                 let Some(tab) = from_tab else {
                     return;
@@ -4068,7 +4182,12 @@ impl App {
                     w.chrome_js("rb.focusAddress()".into());
                 }
             }
-            "reload" | "hardReload" => self.handle_msg(target, wid, None, Msg::Reload),
+            "reload" => self.handle_msg(target, wid, None, Msg::Reload),
+            "hardReload" => {
+                if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
+                    crate::wv2::reload_ignoring_cache(&t.webview);
+                }
+            }
             "back" => self.handle_msg(target, wid, None, Msg::Back),
             "forward" => self.handle_msg(target, wid, None, Msg::Forward),
             "home" => self.handle_msg(target, wid, None, Msg::Home),

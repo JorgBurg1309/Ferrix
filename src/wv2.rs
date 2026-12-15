@@ -343,6 +343,11 @@ fn read_menu_request(
     }
 }
 
+/// Reload the page and everything on it from the network (Ctrl+Shift+R).
+pub fn reload_ignoring_cache(webview: &WebView) {
+    cdp(webview, "Page.reload", r#"{"ignoreCache":true}"#);
+}
+
 /// Run a DevTools protocol method on a webview (tests use it for real mouse input).
 pub fn cdp(webview: &WebView, method: &str, params: &str) {
     use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
@@ -356,4 +361,58 @@ pub fn cdp(webview: &WebView, method: &str, params: &str) {
             &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))),
         );
     }
+}
+
+/// Run every request of a tab's pages past the ad and tracker blocker; blocked requests
+/// get an empty 403 answer.
+pub fn attach_blocker(
+    webview: &WebView,
+    tab: TabId,
+    private: bool,
+    blocker: crate::blocker::SharedBlocker,
+) -> windows::core::Result<()> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use webview2_com::WebResourceRequestedEventHandler;
+    let core = webview.webview();
+    let all = windows::core::HSTRING::from("*");
+    unsafe {
+        // Also requests of iframes and workers where the runtime can tell us about them.
+        match core.cast::<ICoreWebView2_22>() {
+            Ok(w22) => w22.AddWebResourceRequestedFilterWithRequestSourceKinds(
+                &all,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+                COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+            )?,
+            Err(_) => {
+                core.AddWebResourceRequestedFilter(&all, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?
+            }
+        }
+        let env = core.cast::<ICoreWebView2_2>()?.Environment()?;
+        let mut token = 0i64;
+        core.add_WebResourceRequested(
+            &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else {
+                    return Ok(());
+                };
+                let mut ctx = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
+                args.ResourceContext(&mut ctx)?;
+                let request = args.Request()?;
+                let mut uri = PWSTR::null();
+                request.Uri(&mut uri)?;
+                let uri = take_pwstr(uri);
+                if blocker.should_block(private, tab, &uri, crate::blocker::request_type(ctx.0)) {
+                    let response = env.CreateWebResourceResponse(
+                        None,
+                        403,
+                        &windows::core::HSTRING::from("Blocked by Ferrix"),
+                        &windows::core::HSTRING::new(),
+                    )?;
+                    args.SetResponse(&response)?;
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
+    }
+    Ok(())
 }

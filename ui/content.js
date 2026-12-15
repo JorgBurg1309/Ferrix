@@ -4,6 +4,8 @@
   // The HTTPS-only page's "continue to the site" (http) button.
   window.__rbHttp = (url) => send({ cmd: "httpProceed", url });
   if (window.top === window) {
+    // Element hiding of the ad blocker (the app answers with a <style> for this site).
+    send({ cmd: "hidingCss" });
     const pickFavicon = () => {
       let best = null;
       for (const l of document.querySelectorAll("link[rel]")) {

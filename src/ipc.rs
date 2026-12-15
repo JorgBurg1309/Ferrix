@@ -90,6 +90,8 @@ pub enum Msg {
     CertProceed {
         url: String,
     },
+    /// A page starts: asks for the CSS that hides its ads (answered for the tab's own URL).
+    HidingCss,
     /// From the HTTPS-only page: open `url` over plain http after all.
     HttpProceed {
         url: String,
@@ -296,6 +298,7 @@ impl Msg {
                 // Only honoured while the tab shows the warning for exactly this URL.
                 | Msg::CertProceed { .. }
                 | Msg::HttpProceed { .. }
+                | Msg::HidingCss
         )
     }
 

@@ -24,11 +24,28 @@
     color: var(--text); font: inherit; font-size: 12px; cursor: default; }
   .btn:hover { background: var(--hover); }
   .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  #blocker { display: none; align-items: center; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+  #blocker.on { display: flex; }
+  #blocker .ic { flex: none; width: 18px; height: 18px; display: flex; align-items: center; justify-content: center; color: var(--secondary); }
+  #blocker.off .ic { color: var(--text-muted); }
+  #blocker .txt { flex: 1; min-width: 0; }
+  #btitle { font-weight: 600; }
+  #bcount { color: var(--text-muted); font-size: 12px; }
+  .switch { position: relative; width: 34px; height: 20px; flex: none; border-radius: 10px; border: none; padding: 0;
+    background: var(--border-strong); transition: background-color 120ms; }
+  .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%;
+    background: #fff; transition: transform 120ms var(--ease); }
+  .switch[aria-checked="true"] { background: var(--accent); }
+  .switch[aria-checked="true"]::after { transform: translateX(14px); }
+  .switch:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { .switch, .switch::after { transition: none; } }
 </style></head>
 <body role="dialog" aria-labelledby="host">
 <div id="host"></div>
 <div id="state"><span class="ic"></span><div><div id="title"></div><div id="text"></div></div></div>
 <div id="actions"><button class="btn" id="revoke">Stop allowing this site</button></div>
+<div id="blocker"><span class="ic"></span><div class="txt"><div id="btitle">Block ads and trackers</div><div id="bcount"></div></div>
+  <button class="switch" id="bswitch" role="switch" aria-labelledby="btitle"></button></div>
 <script>
 //@ICONS@
 </script>
@@ -59,6 +76,18 @@
     revoke.focus();
   }
   revoke.onclick = () => post({ cmd: "menuAction", action: "site:revokeCert" });
+  if (S.blocker) {
+    const b = document.getElementById("blocker");
+    b.classList.add("on");
+    b.classList.toggle("off", !S.blocker.on);
+    b.querySelector(".ic").innerHTML = fxIcon("shield", 16);
+    const n = S.blocker.blocked;
+    document.getElementById("bcount").textContent = !S.blocker.on ? "Off for this site"
+      : n === 0 ? "Nothing blocked on this page" : n === 1 ? "1 request blocked on this page" : n + " requests blocked on this page";
+    const sw = document.getElementById("bswitch");
+    sw.setAttribute("aria-checked", String(!!S.blocker.on));
+    sw.onclick = () => post({ cmd: "menuAction", action: "site:toggleBlocking" });
+  }
   window.addEventListener("keydown", (e) => { if (e.key === "Escape") post({ cmd: "menuClose" }); });
   window.addEventListener("blur", () => post({ cmd: "menuClose" }));
 </script>

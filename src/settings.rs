@@ -52,6 +52,10 @@ pub struct Settings {
     pub download_dir: Option<String>,
     /// Sites (see `url_util::site_key`) the user removed from the new tab page.
     pub newtab_hidden: Vec<String>,
+    /// Built-in ad and tracker blocker on.
+    pub block_ads: bool,
+    /// Sites where the blocker is off.
+    pub adblock_allowed: Vec<String>,
 }
 
 impl Default for Settings {
@@ -67,6 +71,8 @@ impl Default for Settings {
             vertical_tabs: false,
             download_dir: None,
             newtab_hidden: Vec::new(),
+            block_ads: true,
+            adblock_allowed: Vec::new(),
         }
     }
 }
