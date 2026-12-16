@@ -1,5 +1,5 @@
 //! Startup timing: milestones since the process started, printed once each to stderr
-//! ("[perf] window 85 ms"). tools/bench_startup.ps1 reads them.
+//! ("[perf] window 85 ms"). tools/bench.py measures startup from outside (time until a page has loaded).
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
