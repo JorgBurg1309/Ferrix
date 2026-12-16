@@ -96,6 +96,25 @@ impl Bookmarks {
         id
     }
 
+    /// Add bookmarks read from a file at the end, skipping addresses already bookmarked.
+    /// Returns how many were added.
+    pub fn import(&mut self, items: &[crate::bookmark_html::Imported], now: i64) -> usize {
+        let mut added = 0;
+        for b in items {
+            if self.is_bookmarked(&b.url) {
+                continue;
+            }
+            let id = self.add(&b.title, &b.url, b.icon.as_deref(), now);
+            if let Some(added_ms) = b.added_ms
+                && let Some(item) = self.items.iter_mut().find(|i| i.id == id)
+            {
+                item.created = added_ms;
+            }
+            added += 1;
+        }
+        added
+    }
+
     pub fn remove(&mut self, id: u64) -> bool {
         let before = self.items.len();
         self.items.retain(|b| b.id != id);
@@ -263,5 +282,33 @@ mod tests {
         .unwrap();
         let mut r = Bookmarks::load(&st);
         assert_eq!(r.add("y", "https://y/", None, 1), 8);
+    }
+
+    #[test]
+    fn import_skips_known_addresses() {
+        use crate::bookmark_html::Imported;
+        let mut b = Bookmarks::default();
+        b.add("Old", "https://a.test/", None, 1);
+        let file = vec![
+            Imported {
+                title: "A again".into(),
+                url: "https://a.test/".into(),
+                added_ms: None,
+                icon: None,
+            },
+            Imported {
+                title: "B".into(),
+                url: "https://b.test/".into(),
+                added_ms: Some(5_000),
+                icon: Some("data:image/png;base64,QQ==".into()),
+            },
+        ];
+        assert_eq!(b.import(&file, 99), 1);
+        assert_eq!(b.len(), 2);
+        let new = b.find_by_url("https://b.test/").unwrap();
+        assert_eq!((new.title.as_str(), new.created), ("B", 5_000));
+        assert_eq!(new.favicon.as_deref(), Some("data:image/png;base64,QQ=="));
+        assert_eq!(b.find_by_url("https://a.test/").unwrap().title, "Old");
+        assert_eq!(b.import(&file, 99), 0);
     }
 }

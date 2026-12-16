@@ -12,6 +12,8 @@
   .edit input { flex: 1; min-width: 0; }
   form.add { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
   form.add input { flex: 1; min-width: 0; }
+  .toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
+  .toolbar .status { margin-right: auto; color: var(--text-muted); font-size: 13px; }
 </style></head>
 <body>
 <header class="top">
@@ -22,6 +24,12 @@
   </div>
 </header>
 <main>
+  <div class="toolbar">
+    <span class="status" id="status" role="status" aria-live="polite"></span>
+    <button class="btn" id="import" title="Add bookmarks from an HTML file exported by another browser">Import</button>
+    <button class="btn" id="export" title="Save all bookmarks as an HTML file in your download folder">Export</button>
+    <input type="file" id="import-file" accept=".html,.htm,text/html" hidden>
+  </div>
   <div class="card">
     <h2>Bookmarks bar</h2>
     <div id="list"></div>
@@ -106,6 +114,34 @@
     if (!u.value.trim()) return;
     rb.send({ cmd: "bookmarks.add", title: t.value, url: u.value });
     t.value = ""; u.value = "";
+  });
+  // Import / export (the standard HTML bookmark file other browsers use).
+  const status = document.getElementById("status");
+  const fileInput = document.getElementById("import-file");
+  document.getElementById("import").onclick = () => fileInput.click();
+  window.importBookmarkHtml = (html) => rb.send({ cmd: "bookmarks.import", html });
+  fileInput.onchange = () => {
+    const f = fileInput.files[0];
+    if (!f) return;
+    f.text().then(window.importBookmarkHtml, () => { status.textContent = "Could not read " + f.name; });
+    fileInput.value = "";
+  };
+  rb.on("bookmarksImported", (m) => {
+    const skipped = m.found - m.added;
+    status.textContent = !m.found ? "No bookmarks found in that file"
+      : !m.added ? "Nothing new: you already have " + (m.found === 1 ? "this bookmark" : "these bookmarks")
+      : "Imported " + m.added + (m.added === 1 ? " bookmark" : " bookmarks") +
+        (skipped ? " (" + skipped + " already saved)" : "");
+  });
+  document.getElementById("export").onclick = () => rb.send({ cmd: "bookmarks.export" });
+  rb.on("bookmarksExport", (m) => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([m.html], { type: "text/html" }));
+    a.download = "Ferrix bookmarks.html";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    status.textContent = "Exported to your download folder";
   });
   load();
 </script>

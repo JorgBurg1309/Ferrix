@@ -4589,6 +4589,31 @@ impl App {
                 }
                 self.bookmarks_changed(private);
             }
+            Msg::BookmarksImport { html } => {
+                let private = self.is_private(wid);
+                let found = crate::bookmark_html::parse(&html);
+                let added = self
+                    .profile_mut(private)
+                    .bookmarks
+                    .import(&found, crate::storage::now_ms());
+                self.bookmarks_changed(private);
+                if let Some(tab) = from_tab {
+                    self.send_to_tab(
+                        tab,
+                        json!({"type": "bookmarksImported", "found": found.len(), "added": added}),
+                    );
+                }
+            }
+            Msg::BookmarksExport => {
+                let private = self.is_private(wid);
+                let html = crate::bookmark_html::export(
+                    self.profile(private).bookmarks.items(),
+                    crate::storage::now_ms(),
+                );
+                if let Some(tab) = from_tab {
+                    self.send_to_tab(tab, json!({"type": "bookmarksExport", "html": html}));
+                }
+            }
             Msg::BookmarksUpdate { id, title, url } => {
                 let private = self.is_private(wid);
                 if let Some(url) = self.resolve(wid, &url) {

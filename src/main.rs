@@ -4,6 +4,7 @@
 mod app;
 mod automation;
 mod blocker;
+mod bookmark_html;
 mod bookmarks;
 mod closed_tabs;
 mod download_hook;

@@ -244,6 +244,12 @@ pub enum Msg {
     },
     #[serde(rename = "bookmarks.list")]
     BookmarksList,
+    #[serde(rename = "bookmarks.import")]
+    BookmarksImport {
+        html: String,
+    },
+    #[serde(rename = "bookmarks.export")]
+    BookmarksExport,
     #[serde(rename = "bookmarks.add")]
     BookmarksAdd {
         title: String,
@@ -363,6 +369,8 @@ impl Msg {
                 | Msg::HistoryReopen { .. }
                 | Msg::BookmarksList
                 | Msg::BookmarksAdd { .. }
+                | Msg::BookmarksImport { .. }
+                | Msg::BookmarksExport
                 | Msg::BookmarksUpdate { .. }
                 | Msg::BookmarksDelete { .. }
                 | Msg::BookmarksMove { .. }
