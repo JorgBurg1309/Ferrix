@@ -72,7 +72,12 @@ plus `surfman::declare_surfman!()` at the crate root (selects the discrete GPU o
 . tools/servo_env.sh
 cargo build --features servo-engine            # debug
 cargo build --release --features servo-engine  # release (installer)
+cargo build --profile dev-servo --features servo-engine   # development: Ferrix unoptimized, deps at -O2
 ```
+
+A plain debug build of Servo is very slow at run time (pages take seconds to lay out); the
+`dev-servo` profile (Cargo.toml) keeps Ferrix's own code fast to rebuild and optimizes the
+dependencies, giving `target/dev-servo/ferrix.exe`.
 
 Times on a Ryzen 7 9800X3D: a clean release build of the Servo library took about 4.5 minutes; the
 ANGLE backend adds about 3 minutes once. Servo makes `ferrix.exe` roughly 110 MB larger.
@@ -81,7 +86,10 @@ ANGLE backend adds about 3 minutes once. Servo makes `ferrix.exe` roughly 110 MB
 
 A stand-alone probe (Servo's `winit_minimal` example + ANGLE + a pixel readback) was used before the
 integration: it loaded Wikipedia and saved a correct rendering. Inside Ferrix, open a tab in Servo
-(tab context menu) or set the default engine in Settings, see ferrix://engines.
+(tab context menu) or set the default engine in Settings, see ferrix://engines. Automated checks:
+`tests/scripts/s2.txt`, `s27.txt` and `s3.txt` (run with `RB_EXE=target/dev-servo/ferrix.exe
+sh tools/autotest.sh <script> <new-profile-name> 150` and `python tools/testserver.py 8765`), and
+the site comparison `python tools/compat.py run servo` (ENGINE_COMPAT.md).
 
 ## Troubleshooting (from the Servo book)
 

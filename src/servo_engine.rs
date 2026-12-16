@@ -136,6 +136,8 @@ struct View {
     high_surrogate: Cell<Option<u16>>,
     /// The last key down was handled as a browser shortcut: drop its WM_CHAR.
     swallow_char: Cell<bool>,
+    /// Automation: paste the next painted frame into this screenshot file at (x, y).
+    capture: RefCell<Option<(String, i64, i64)>>,
 }
 
 /// Page state shared between a tab and its delegate.
@@ -256,6 +258,7 @@ impl ServoTab {
                     tracking: Cell::new(false),
                     high_surrogate: Cell::new(None),
                     swallow_char: Cell::new(false),
+                    capture: RefCell::new(None),
                 }),
             )
         });
@@ -444,21 +447,36 @@ impl ServoTab {
             (child.left - root.left) as i64,
             (child.top - root.top) as i64,
         );
-        self.webview.take_screenshot(None, move |r| {
-            let Ok(page) = r else {
-                crate::automation::log("overlay: no picture of the page");
-                return;
-            };
-            match image::open(&png) {
-                Ok(shot) => {
-                    let mut shot = shot.to_rgba8();
-                    image::imageops::overlay(&mut shot, &page, dx, dy);
-                    let ok = shot.save(&png).is_ok();
-                    crate::automation::log(&format!("overlay {png}: page at {dx},{dy} saved={ok}"));
-                }
-                Err(e) => crate::automation::log(&format!("overlay {png}: {e}")),
+        // Read the next painted frame from the GL surface (WM_PAINT). Servo's own take_screenshot
+        // waits until the page is idle, which busy pages (Wikipedia, news sites) never are.
+        if let Some(v) = view(self.hwnd) {
+            *v.capture.borrow_mut() = Some((png, dx, dy));
+            unsafe {
+                let _ = InvalidateRect(Some(self.hwnd), None, false);
             }
-        });
+        }
+    }
+}
+
+/// Paste the frame just painted (before `present`) into the screenshot `png` at (dx, dy).
+fn overlay_frame(ctx: &WindowRenderingContext, png: &str, dx: i64, dy: i64) {
+    let size = ctx.size();
+    let rect = servo::DeviceIntRect::from_size(servo::DeviceIntSize::new(
+        size.width as i32,
+        size.height as i32,
+    ));
+    let Some(page) = ctx.read_to_image(rect) else {
+        crate::automation::log("overlay: no picture of the page");
+        return;
+    };
+    match image::open(png) {
+        Ok(shot) => {
+            let mut shot = shot.to_rgba8();
+            image::imageops::overlay(&mut shot, &page, dx, dy);
+            let ok = shot.save(png).is_ok();
+            crate::automation::log(&format!("overlay {png}: page at {dx},{dy} saved={ok}"));
+        }
+        Err(e) => crate::automation::log(&format!("overlay {png}: {e}")),
     }
 }
 
@@ -813,6 +831,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             }
             let _ = v.ctx.make_current();
             v.webview.paint();
+            if let Some((png, dx, dy)) = v.capture.borrow_mut().take() {
+                overlay_frame(&v.ctx, &png, dx, dy);
+            }
             v.ctx.present();
             unsafe {
                 let _ = EndPaint(hwnd, &ps);

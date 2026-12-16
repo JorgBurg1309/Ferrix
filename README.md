@@ -6,6 +6,12 @@ windows are created with [`tao`](https://crates.io/crates/tao). The browser UI (
 toolbar, bookmarks bar, find bar, menus) is a small HTML/CSS/JS layer in its own webview; all
 logic and storage live in Rust. See `DECISIONS.md` for why and `DESIGN.md` for the look.
 
+**Two engines.** Besides WebView2, Ferrix can draw pages with [Servo](https://servo.org/) 0.6 (the
+web engine written in Rust), as an experimental option: right-click a tab and choose *Reopen in
+Servo*, or pick the engine for new tabs in Settings → Engine. A teal **Servo** label in the address
+bar shows which tabs use it; `ferrix://engines` lists what works where, and `ENGINE_COMPAT.md` how
+30 popular sites look in both engines. Ferrix's own pages and private windows always use WebView2.
+
 ![Ferrix with three tabs and the app menu](screenshots/menu-light.png)
 
 | | |
@@ -130,6 +136,8 @@ To build the installer yourself, install [Inno Setup 6](https://jrsoftware.org/i
   and current Windows 10. Otherwise get it from
   the WebView2 Evergreen Runtime installer (the Ferrix installer checks for it).
 - Rust 1.85+ (edition 2024) with the MSVC toolchain (`rustup default stable-msvc`) to build.
+- Only for the Servo engine (`--features servo-engine`): Rust 1.88+, Visual Studio 2022 C++ build
+  tools and LLVM/clang 19+; step by step in [`docs/SERVO_SETUP.md`](docs/SERVO_SETUP.md).
 
 ## Build and run
 
@@ -138,6 +146,17 @@ cargo run                       # debug build
 cargo build --release           # optimized build
 target/release/ferrix.exe       # run the release build
 ```
+
+With the Servo engine (Git Bash; see `docs/SERVO_SETUP.md` for the one-time setup):
+
+```sh
+. tools/servo_env.sh                                       # LLVM for Servo's C/C++ parts
+cargo build --release --features servo-engine              # release build with both engines
+cargo build --profile dev-servo --features servo-engine    # faster dev build (dependencies optimized)
+```
+
+The first Servo build downloads a prebuilt SpiderMonkey and takes several minutes. Without the
+feature, Ferrix is WebView2 only and the Servo menu items and settings are hidden.
 
 Command-line options:
 
@@ -203,6 +222,7 @@ itself, so they show as a blank area in these captures).
 | `src/app.rs` | Windows, tabs, IPC dispatch, shortcuts, downloads, menus, private mode |
 | `src/window.rs`, `frame.rs` | Per-window state and layout; custom title bar and Mica |
 | `src/wv2.rs` | Direct WebView2 calls that wry does not expose |
+| `src/engine.rs`, `servo_engine.rs`, `win_keys.rs` | The `Engine` trait per tab (WebView2 and Servo), Servo tabs and their keyboard input |
 | `src/tabs.rs`, `tab_groups.rs`, `tab_search.rs`, `closed_tabs.rs` | Tab models |
 | `src/url_util.rs`, `omnibox.rs` | Address-bar input → URL or search, suggestions, `ferrix://` URLs |
 | `src/history.rs`, `bookmarks.rs`, `downloads.rs`, `settings.rs`, `session.rs` | Data models |
@@ -218,4 +238,5 @@ itself, so they show as a blank area in these captures).
 
 ## License
 
-See `THIRD-PARTY-LICENSES` for the licenses of the crates and the WebView2 runtime that Ferrix uses.
+See `THIRD-PARTY-LICENSES` for the licenses of the crates, the WebView2 runtime and the Servo
+engine (MPL-2.0) that Ferrix uses. Regenerate it with `python tools/gen_licenses.py --servo`.
