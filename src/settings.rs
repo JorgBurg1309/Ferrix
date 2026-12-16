@@ -68,6 +68,8 @@ pub struct Settings {
     pub autofill: bool,
     /// Reader view text size, theme and font.
     pub reader: crate::reader::ReaderPrefs,
+    /// Underline misspelled words in text fields.
+    pub spell_check: bool,
 }
 
 impl Default for Settings {
@@ -90,6 +92,7 @@ impl Default for Settings {
             save_passwords: true,
             autofill: true,
             reader: Default::default(),
+            spell_check: true,
             clear_on_exit: false,
         }
     }

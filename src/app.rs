@@ -1052,6 +1052,7 @@ impl App {
         let p_new = self.proxy.clone();
         let certs = self.decisions.clone();
         let blk = self.blocker.clone();
+        let spell_check = self.profile(private).settings.spell_check;
         let mut builder = WebViewBuilder::new_with_web_context(Self::context(
             &mut self.web_context,
             &mut self.private_context,
@@ -1069,6 +1070,7 @@ impl App {
             .with_initialization_script(crate::privacy_signals::init_script(
                 self.blocker.privacy_signals(private),
             ))
+            .with_initialization_script(crate::spellcheck::script(spell_check))
             .with_custom_protocol(url_util::INTERNAL_SCHEME.into(), |_id, req| {
                 internal_pages::handle(req)
             })
@@ -2348,6 +2350,7 @@ impl App {
             "privacySignals": s.privacy_signals,
             "savePasswords": s.save_passwords,
             "autofill": s.autofill,
+            "spellCheck": s.spell_check,
             "permissions": self.profile(private).permissions.json(),
             "verticalTabs": s.vertical_tabs,
             "downloadDir": self.download_dir.borrow().display().to_string(),
@@ -2402,6 +2405,17 @@ impl App {
                 for w in self.windows.values().filter(|w| w.private == private) {
                     for t in w.tabs.iter() {
                         crate::wv2::set_autofill(&t.webview, pw, af);
+                    }
+                }
+            }
+            "spellCheck" => {
+                self.profile_mut(private).settings.spell_check = as_bool;
+                // New pages get it from their init script; open pages right away.
+                let js = crate::spellcheck::script(as_bool);
+                for w in self.windows.values().filter(|w| w.private == private) {
+                    for t in w.tabs.iter() {
+                        crate::wv2::add_document_script(&t.webview, &js);
+                        let _ = t.webview.evaluate_script(&js);
                     }
                 }
             }

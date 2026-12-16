@@ -27,6 +27,7 @@ mod screenshot;
 mod session;
 mod settings;
 mod site_data;
+mod spellcheck;
 mod storage;
 mod tab_groups;
 mod tab_search;

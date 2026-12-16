@@ -39,7 +39,7 @@
 <body>
 <header class="top"><h1>Settings</h1><span class="saved" id="saved">Saved</span></header>
 <nav class="side"><a href="#startup">On startup</a><a href="#search">Search engine</a><a href="#appearance">Appearance</a>
-  <a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#passwords">Passwords and autofill</a><a href="#permissions">Site permissions</a><a href="#sitedata">Cookies and site data</a><a href="#privacy">Clear data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
+  <a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#languages">Spelling</a><a href="#passwords">Passwords and autofill</a><a href="#permissions">Site permissions</a><a href="#sitedata">Cookies and site data</a><a href="#privacy">Clear data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
 <main>
   <div class="card private-only"><div class="note">This is a private window: changes made here apply only to this private session and are not saved.</div></div>
 
@@ -118,6 +118,14 @@
     </div>
   </div>
 
+  <div class="card" id="languages">
+    <h2>Spelling</h2>
+    <div class="set">
+      <div class="label">Check spelling as you type<div class="muted">Underlines misspelled words in text fields and suggests corrections when you right-click. Uses the spell checker and languages set up in Windows.</div></div>
+      <input type="checkbox" class="toggle" id="spell">
+    </div>
+  </div>
+
   <div class="card" id="passwords">
     <h2>Passwords and autofill</h2>
     <div class="set">
@@ -189,6 +197,7 @@
     $("dnt").checked = !!m.privacySignals;
     $("savepw").checked = m.savePasswords !== false;
     $("autofill").checked = m.autofill !== false;
+    $("spell").checked = m.spellCheck !== false;
     const perms = m.permissions || [];
     $("perm-empty").hidden = perms.length > 0;
     $("perm-list").innerHTML = perms.map((s) => '<div class="perm-site" data-origin="' + rb.esc(s.origin) + '"><div class="head"><b>' +
@@ -237,6 +246,7 @@
   $("sd-all").onclick = () => rb.send({ cmd: "settings.clearData", history: false, downloads: false, cookies: true });
   $("clearexit").onchange = () => set("clearOnExit", $("clearexit").checked);
   $("dnt").onchange = () => set("privacySignals", $("dnt").checked);
+  $("spell").onchange = () => set("spellCheck", $("spell").checked);
   $("savepw").onchange = () => set("savePasswords", $("savepw").checked);
   $("autofill").onchange = () => set("autofill", $("autofill").checked);
 
