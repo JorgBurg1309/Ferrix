@@ -55,6 +55,9 @@
   --icon: 16px; --icon-lg: 18px;
   /* Refresh - address bar 36, hero search 52, list rows 48, tabs 150-200 wide. */
   --h-omni: 36px; --h-hero: 52px; --h-list-row: 48px; --tab-w: 200px; --tab-w-min: 150px;
+  /* Every tab (normal, pinned, grouped, active) is --h-tab high; a group's track adds a 2px ring
+     around its tabs. The sidebar (vertical tabs) sets its own row height in ui/shell.html. */
+  --h-tab: 28px; --h-tab-track: calc(var(--h-tab) + 4px); --h-tab-side: 34px;
   /* Radii. */
   --r-pill: 999px; --r-sm: 6px; --r-btn: 8px; --r-menu: 10px; --r-card: 12px; --r-panel: 14px; --r-tile: 16px; --r-line: 2px;
   /* Motion: one easing for things that appear/move, one for things that leave; four durations. */

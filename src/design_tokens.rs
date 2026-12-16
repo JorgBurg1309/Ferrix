@@ -336,4 +336,35 @@ mod tests {
             }
         }
     }
+
+    /// Every tab is one height, the `--h-tab` token: a rule whose selector ends at a tab
+    /// (`.tab`, `.tab.pinned`, `.gtrack .tab`, `:root.vertical .tab.active`…) may set
+    /// `height` only to `var(--h-tab)`. Separate values let grouped and ungrouped tabs drift.
+    #[test]
+    fn every_tab_uses_the_tab_height_token() {
+        let css = include_str!("../ui/shell.html");
+        let mut checked = 0;
+        for rule in css.split('}') {
+            let Some((sel, body)) = rule.split_once('{') else {
+                continue;
+            };
+            let sel = sel.lines().last().unwrap_or("").trim();
+            for one in sel.split(',') {
+                // The last compound selector names the element the rule styles.
+                let last = one.split_whitespace().last().unwrap_or("");
+                let base = last.split(':').next().unwrap_or("");
+                let is_tab = base == ".tab" || base.starts_with(".tab.");
+                for decl in body.split(';') {
+                    let Some((k, v)) = decl.split_once(':') else {
+                        continue;
+                    };
+                    if is_tab && k.trim() == "height" {
+                        checked += 1;
+                        assert_eq!(v.trim(), "var(--h-tab)", "tab height in `{one}`");
+                    }
+                }
+            }
+        }
+        assert!(checked >= 1, "no tab height rule found");
+    }
 }
