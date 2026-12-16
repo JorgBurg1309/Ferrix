@@ -74,8 +74,6 @@ const OMNI_HTML: &str = include_str!("../ui/omnibox.html");
 /// Suggestion row height and the dropdown's vertical padding (ui/omnibox.html).
 const OMNI_ROW_H: f64 = 38.0;
 const OMNI_PAD: f64 = 6.0;
-/// Corner radius of the address bar suggestions panel (--r-panel).
-const OMNI_RADIUS: f64 = 14.0;
 const TAB_SEARCH_HTML: &str = include_str!("../ui/tabsearch.html");
 const TAB_SEARCH_W: f64 = 480.0;
 const TAB_SEARCH_H: f64 = 460.0;
@@ -1054,13 +1052,6 @@ impl App {
         let left = x0.clamp(0.0, (size.width - width).max(0.0));
         let top = y.min((size.height - height).max(0.0)).max(0.0);
         let theme = self.wry_theme();
-        let menu_bg = if private {
-            (21, 41, 46, 255)
-        } else if self.is_dark(wid) {
-            (31, 35, 38, 255)
-        } else {
-            (255, 255, 255, 255)
-        };
         let proxy = self.proxy.clone();
         let popup = Self::builder(
             &mut self.web_context,
@@ -1071,10 +1062,7 @@ impl App {
         // Same for every webview: they share one engine environment (ferrix://extensions).
         .with_browser_extensions_enabled(true)
         .with_html(html)
-        .with_bounds(wry::Rect {
-            position: wry::dpi::LogicalPosition::new(left, top).into(),
-            size: wry::dpi::LogicalSize::new(width, height).into(),
-        })
+        .with_bounds(crate::window::pop_rect(left, top, width, height))
         .with_ipc_handler(move |req| {
             let _ = proxy.send_event(UserEvent::PopupIpc {
                 window: wid,
@@ -1088,19 +1076,13 @@ impl App {
         .with_hotkeys_zoom(false)
         .with_incognito(private)
         .with_theme(theme)
-        .with_background_color(menu_bg)
+        // Transparent around the panel: the panel draws its own corners and shadow.
+        .with_transparent(true)
+        .with_background_color((0, 0, 0, 0))
         .with_focused(true)
         .build_as_child(&self.windows[&wid].window);
         match popup {
             Ok(p) => {
-                use wry::WebViewExtWindows;
-                let sf = self.windows[&wid].window.scale_factor();
-                crate::frame::round_corners(
-                    p.hwnd(),
-                    (width * sf).round() as i32,
-                    (height * sf).round() as i32,
-                    (10.0 * sf).round() as i32,
-                );
                 let _ = p.focus();
                 if let Some(w) = self.windows.get_mut(&wid) {
                     w.popup = Some(p);
@@ -1127,9 +1109,15 @@ impl App {
         let Ok(b) = p.bounds() else {
             return;
         };
+        // `h` is the panel's height; the webview adds the shadow margins around it.
+        use crate::window::{POP_MB, POP_MT};
         let pos = b.position.to_logical::<f64>(sf);
         let cur = b.size.to_logical::<f64>(sf);
-        let height = h.ceil().clamp(40.0, (size.height - pos.y - 8.0).max(120.0));
+        let panel_top = pos.y + POP_MT;
+        let panel = h
+            .ceil()
+            .clamp(40.0, (size.height - panel_top - 8.0).max(120.0));
+        let height = panel + POP_MT + POP_MB;
         if (height - cur.height).abs() < 1.0 {
             return;
         }
@@ -1137,13 +1125,6 @@ impl App {
             position: b.position,
             size: wry::dpi::LogicalSize::new(cur.width, height).into(),
         });
-        use wry::WebViewExtWindows;
-        crate::frame::round_corners(
-            p.hwnd(),
-            (cur.width * sf).round() as i32,
-            (height * sf).round() as i32,
-            (10.0 * sf).round() as i32,
-        );
     }
 
     /// Give the keyboard back to the active page (after a popup that belongs to it).
@@ -3396,6 +3377,7 @@ impl App {
                     | Msg::TabSearchPick { .. }
                     | Msg::TabSearchClose { .. }
                     | Msg::OmniPick { .. }
+                    | Msg::OmniHide
                     | Msg::DownloadsOpen { .. }
                     | Msg::DownloadsShow { .. }
                     | Msg::DownloadsCancel { .. }
@@ -4148,11 +4130,7 @@ impl App {
             .to_logical::<f64>(w.window.scale_factor());
         let left = x.clamp(0.0, (size.width - HOVERCARD_W - 4.0).max(0.0));
         let top = y.clamp(0.0, (size.height - height - 4.0).max(0.0));
-        let bounds = wry::Rect {
-            position: wry::dpi::LogicalPosition::new(left, top).into(),
-            size: wry::dpi::LogicalSize::new(HOVERCARD_W, height).into(),
-        };
-        let sf = w.window.scale_factor();
+        let bounds = crate::window::pop_rect(left, top, HOVERCARD_W, height);
         let script = js_call("show", &state);
         if w.hovercard.is_none() {
             let html = crate::internal_pages::compose(HOVERCARD_HTML)
@@ -4178,12 +4156,6 @@ impl App {
             use wry::WebViewExtWindows;
             let _ = c.set_bounds(bounds);
             let _ = c.evaluate_script(&script);
-            crate::frame::round_corners(
-                c.hwnd(),
-                (HOVERCARD_W * sf).round() as i32,
-                (height * sf).round() as i32,
-                (10.0 * sf).round() as i32,
-            );
             crate::frame::bring_to_top(c.hwnd());
             let _ = c.set_visible(true);
         }
@@ -4216,7 +4188,10 @@ impl App {
         .with_default_context_menus(false)
         .with_browser_accelerator_keys(false)
         .with_hotkeys_zoom(false)
-        .with_incognito(private);
+        .with_incognito(private)
+        // Transparent around the panel: the panel draws its own corners and shadow.
+        .with_transparent(true)
+        .with_background_color((0, 0, 0, 0));
         if ipc {
             let proxy = self.proxy.clone();
             b = b.with_ipc_handler(move |req| {
@@ -4385,16 +4360,12 @@ impl App {
             return;
         }
         let height = sugg.rows.len() as f64 * OMNI_ROW_H + 2.0 * OMNI_PAD + 2.0;
-        let bounds = wry::Rect {
-            position: wry::dpi::LogicalPosition::new(x, y).into(),
-            size: wry::dpi::LogicalSize::new(width, height).into(),
-        };
+        let bounds = crate::window::pop_rect(x, y, width, height);
         let state = json!({
             "rows": rows, "text": text.trim(),
             "dark": dark, "private": private,
             "engineName": engine_name,
         });
-        let sf = w.window.scale_factor();
         if w.omni.is_none() {
             let html = crate::internal_pages::compose(OMNI_HTML).replace("__STATE__", "null");
             match self.build_overlay(wid, html, bounds, true) {
@@ -4418,12 +4389,6 @@ impl App {
             use wry::WebViewExtWindows;
             let _ = o.set_bounds(bounds);
             let _ = o.evaluate_script(&js_call("show", &state));
-            crate::frame::round_corners(
-                o.hwnd(),
-                (width * sf).round() as i32,
-                (height * sf).round() as i32,
-                (OMNI_RADIUS * sf).round() as i32,
-            );
             crate::frame::bring_to_top(o.hwnd());
             let _ = o.set_visible(true);
         }

@@ -367,4 +367,46 @@ mod tests {
         }
         assert!(checked >= 1, "no tab height rule found");
     }
+
+    /// The popup webviews' shadow margins are the same in Rust (bounds) and CSS (padding).
+    #[test]
+    fn popup_margins_match_the_css() {
+        use crate::window::{POP_MB, POP_MT, POP_MX};
+        let css = include_str!("../ui/theme.css");
+        let line = format!("--pop-mt: {POP_MT}px; --pop-mx: {POP_MX}px; --pop-mb: {POP_MB}px;");
+        assert!(css.contains(&line), "theme.css should have `{line}`");
+    }
+
+    /// Shadows with blur (elevation) come only from the `--shadow-*` tokens in theme.css; other
+    /// files may only draw blur-free rings and lines (`inset 0 0 0 1px var(--border)`).
+    #[test]
+    fn blurred_shadows_come_from_tokens() {
+        for &(name, src) in UI_FILES {
+            for (i, line) in src.lines().enumerate() {
+                let Some(at) = line.find("box-shadow:") else {
+                    continue;
+                };
+                let value = line[at + "box-shadow:".len()..]
+                    .split([';', '}', '"'])
+                    .next()
+                    .unwrap_or("");
+                for layer in value.split(", ") {
+                    let layer = layer.trim().trim_end_matches("!important").trim();
+                    if layer.is_empty() || layer == "none" || layer.starts_with("var(--") {
+                        continue;
+                    }
+                    let lengths: Vec<&str> = layer
+                        .split_whitespace()
+                        .filter(|w| *w != "inset" && !w.starts_with("var("))
+                        .collect();
+                    let blur = lengths.get(2).copied().unwrap_or("0");
+                    assert!(
+                        blur == "0" || blur == "0px",
+                        "{name}:{}: blurred shadow `{layer}` must be a --shadow-* token",
+                        i + 1
+                    );
+                }
+            }
+        }
+    }
 }

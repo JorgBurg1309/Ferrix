@@ -19,8 +19,8 @@ use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    BLACK_BRUSH, CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, FillRect,
-    GetStockObject, HBRUSH, HDC, RGN_DIFF, ScreenToClient, SetWindowRgn,
+    BLACK_BRUSH, CombineRgn, CreateRectRgn, DeleteObject, FillRect, GetStockObject, HBRUSH, HDC,
+    RGN_DIFF, ScreenToClient, SetWindowRgn,
 };
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
@@ -266,15 +266,6 @@ pub fn bring_to_top(child: HWND) {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
         );
-    }
-}
-
-/// Round the corners of a child window (popup menus) with a window region.
-/// `w`, `h`, `radius` in physical px.
-pub fn round_corners(child: HWND, w: i32, h: i32, radius: i32) {
-    unsafe {
-        let rgn = CreateRoundRectRgn(0, 0, w + 1, h + 1, radius * 2, radius * 2);
-        SetWindowRgn(child, Some(rgn), true);
     }
 }
 

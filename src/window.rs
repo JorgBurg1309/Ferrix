@@ -422,6 +422,21 @@ pub fn in_tab_drop_zone(
     }
 }
 
+/// Transparent margin around every popup panel (menus, address suggestions, hover card…), where
+/// the panel's CSS shadow is drawn: top, sides, bottom in logical px. The same values are
+/// `--pop-mt`, `--pop-mx`, `--pop-mb` in ui/theme.css (a test keeps them equal).
+pub const POP_MT: f64 = 4.0;
+pub const POP_MX: f64 = 16.0;
+pub const POP_MB: f64 = 28.0;
+
+/// Bounds of the (transparent) webview of a popup whose panel is at `x`, `y`, `w` × `h`.
+pub fn pop_rect(x: f64, y: f64, w: f64, h: f64) -> wry::Rect {
+    wry::Rect {
+        position: wry::dpi::LogicalPosition::new(x - POP_MX, y - POP_MT).into(),
+        size: wry::dpi::LogicalSize::new(w + 2.0 * POP_MX, h + POP_MT + POP_MB).into(),
+    }
+}
+
 /// Make a JS call expression `fn(<json>)`.
 pub fn js_call(func: &str, arg: &serde_json::Value) -> String {
     format!("{func}({arg})")

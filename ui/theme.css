@@ -31,6 +31,7 @@
   --shadow-hero: 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 20px rgba(60, 40, 20, 0.08);
   --shadow-seg: 0 1px 2px rgba(0, 0, 0, 0.08);
   --shadow-panel: 0 0 0 1px #DDD6CE, 0 16px 40px rgba(60, 40, 20, 0.18);
+  --shadow-pop: 0 1px 3px rgba(60, 40, 20, 0.10), 0 8px 20px rgba(60, 40, 20, 0.16);
   /* Letter favicons (sites without an icon) - eight soft tints that sit next to copper and teal. */
   --lf-0-bg: #F7E4D8; --lf-0-fg: #9C421B; --lf-1-bg: #DCEFEF; --lf-1-fg: #0D4F57;
   --lf-2-bg: #EDE6DA; --lf-2-fg: #6B4A2E; --lf-3-bg: #E4E1DC; --lf-3-fg: #3B3530;
@@ -58,6 +59,12 @@
   /* Every tab (normal, pinned, grouped, active) is --h-tab high; a group's track adds a 2px ring
      around its tabs. The sidebar (vertical tabs) sets its own row height in ui/shell.html. */
   --h-tab: 28px; --h-tab-track: calc(var(--h-tab) + 4px); --h-tab-side: 34px;
+  /* Transparent margin of popup webviews around their panel, for --shadow-pop - top, sides, bottom,
+     the same numbers as POP_MT, POP_MX, POP_MB in src/window.rs. */
+  --pop-mt: 4px; --pop-mx: 16px; --pop-mb: 28px;
+  /* Fill of that margin - 1/255 black, never fully transparent. A child webview shows the window
+     backdrop, not the page below, where its pixels have zero alpha. */
+  --pop-backdrop: rgba(0, 0, 0, 0.004);
   /* Radii. */
   --r-pill: 999px; --r-sm: 6px; --r-btn: 8px; --r-menu: 10px; --r-card: 12px; --r-panel: 14px; --r-tile: 16px; --r-line: 2px;
   /* Motion: one easing for things that appear/move, one for things that leave; four durations. */
@@ -93,6 +100,7 @@
   --secondary-strong: #5CC1C1; --seg-on: #30363B; --knob: #ECE7E1; --tile-bg: rgba(236, 231, 225, 0.05);
   --shadow-tab: 0 0 0 1px #363D42; --shadow-hero: 0 0 0 1px #363D42, 0 6px 20px rgba(0, 0, 0, 0.3);
   --shadow-seg: 0 0 0 1px #4A5258; --shadow-panel: 0 0 0 1px #363D42, 0 16px 40px rgba(0, 0, 0, 0.55);
+  --shadow-pop: 0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.5);
   --lf-0-bg: #3A2A21; --lf-0-fg: #E8915F; --lf-1-bg: #1D3436; --lf-1-fg: #5CC1C1;
   --lf-2-bg: #3A3024; --lf-2-fg: #E3C08F; --lf-3-bg: #30363B; --lf-3-fg: #ECE7E1;
   --lf-4-bg: #24304A; --lf-4-fg: #8AB0F2; --lf-5-bg: #2E2A44; --lf-5-fg: #BCA4F2;
@@ -117,6 +125,7 @@
   --secondary-strong: #E8915F; --seg-on: #233D44; --knob: #E6EFEF; --tile-bg: rgba(230, 239, 239, 0.05);
   --shadow-tab: 0 0 0 1px #2A464D; --shadow-hero: 0 0 0 1px #2A464D, 0 6px 20px rgba(0, 0, 0, 0.35);
   --shadow-seg: 0 0 0 1px #3B5A62; --shadow-panel: 0 0 0 1px #2A464D, 0 16px 40px rgba(0, 0, 0, 0.6);
+  --shadow-pop: 0 1px 3px rgba(0, 0, 0, 0.4), 0 8px 20px rgba(0, 0, 0, 0.55);
   --lf-0-bg: #3A2A21; --lf-0-fg: #E8915F; --lf-1-bg: #173C40; --lf-1-fg: #7AD3D2;
   --lf-2-bg: #3A3024; --lf-2-fg: #E3C08F; --lf-3-bg: #233D44; --lf-3-fg: #E6EFEF;
   --lf-4-bg: #24304A; --lf-4-fg: #8AB0F2; --lf-5-bg: #2E2A44; --lf-5-fg: #BCA4F2;
@@ -142,6 +151,7 @@
     --secondary-strong: #5CC1C1; --seg-on: #30363B; --knob: #ECE7E1; --tile-bg: rgba(236, 231, 225, 0.05);
     --shadow-tab: 0 0 0 1px #363D42; --shadow-hero: 0 0 0 1px #363D42, 0 6px 20px rgba(0, 0, 0, 0.3);
     --shadow-seg: 0 0 0 1px #4A5258; --shadow-panel: 0 0 0 1px #363D42, 0 16px 40px rgba(0, 0, 0, 0.55);
+    --shadow-pop: 0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.5);
     --lf-0-bg: #3A2A21; --lf-0-fg: #E8915F; --lf-1-bg: #1D3436; --lf-1-fg: #5CC1C1;
     --lf-2-bg: #3A3024; --lf-2-fg: #E3C08F; --lf-3-bg: #30363B; --lf-3-fg: #ECE7E1;
     --lf-4-bg: #24304A; --lf-4-fg: #8AB0F2; --lf-5-bg: #2E2A44; --lf-5-fg: #BCA4F2;
@@ -259,10 +269,15 @@ code { font-family: var(--font-mono); font-size: var(--fs-xs); background: var(-
 .toast.show { opacity: 1; transform: none; }
 
 /* ---------- Popovers and menus (popup windows: <body class="popover">) ---------- */
-html:has(> body.popover) { background: var(--surface); }
+/* A popup's webview is transparent and larger than its panel by the --pop-m* margins: the panel
+   (body) draws its own anti-aliased corners and --shadow-pop into them, at the device pixel ratio.
+   (A window region used to clip the panel: 1-bit corners and no room for a shadow.) The margin
+   is filled with --pop-backdrop: pixels with zero alpha would show the window backdrop instead
+   of the page and toolbar below. */
+html:has(> body.popover) { background: var(--pop-backdrop); padding: var(--pop-mt) var(--pop-mx) var(--pop-mb); box-sizing: border-box; }
 html:has(> body.popover), body.popover { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
-body.popover { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
-  padding: 6px; font-size: var(--fs-sm); animation: fx-pop var(--dur-base) var(--ease); }
+body.popover { box-sizing: border-box; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
+  box-shadow: var(--shadow-pop); padding: 6px; font-size: var(--fs-sm); animation: fx-pop var(--dur-base) var(--ease); }
 body.popover.panel { padding: var(--sp-3) var(--sp-4); }
 /* Popups that stay open and re-show (address bar dropdown, hover card) replay the entry with .in. */
 body.popover.manual { animation: none; padding: 0; }

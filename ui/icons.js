@@ -130,3 +130,11 @@ function fxFitPopup() {
   b.style.height = h;
   window.ipc.postMessage(JSON.stringify({ cmd: "popupHeight", h: need }));
 }
+
+// Popups: the transparent margin around the panel (where its shadow is drawn) belongs to the popup
+// webview, so a press there counts as a press outside the panel: the popup closes.
+document.addEventListener("pointerdown", (e) => {
+  const b = document.body;
+  if (e.target !== document.documentElement || !b || !b.classList.contains("popover") || !window.ipc) return;
+  window.ipc.postMessage(JSON.stringify({ cmd: b.classList.contains("manual") ? "omniHide" : "menuClose" }));
+}, true);
