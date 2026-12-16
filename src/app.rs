@@ -4040,9 +4040,15 @@ impl App {
                     self.open_window(target, action == "openLinkPrivate", vec![u]);
                 }
             }
-            "openImageTab" => {
+            "openImageTab" | "openMediaTab" => {
                 if let Some(u) = web(&req.source) {
                     self.create_tab(wid, &u, next, false);
+                }
+            }
+            "pictureInPicture" => {
+                if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
+                    let js = crate::pip::toggle_script(Some((req.x, req.y)));
+                    let _ = t.webview.evaluate_script(&js);
                 }
             }
             "searchSelection" => {
@@ -4814,6 +4820,11 @@ impl App {
                     && !crate::wv2::show_save_as(&t.webview, t.id)
                 {
                     eprintln!("[app] save as needs a newer WebView2 runtime");
+                }
+            }
+            "pictureInPicture" => {
+                if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
+                    let _ = t.webview.evaluate_script(&crate::pip::toggle_script(None));
                 }
             }
             "viewSource" => {

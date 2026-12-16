@@ -24,6 +24,8 @@ pub struct NativeItem {
     pub id: i32,
     pub enabled: bool,
     pub separator: bool,
+    /// Check box items (loop, show controls): whether it is ticked.
+    pub checked: bool,
 }
 
 /// A right-click in a page.
@@ -141,6 +143,61 @@ fn native_row(req: &Request, name: &str, label: &str, icon: &'static str) -> Ent
     }
 }
 
+/// A native on/off command (loop, show controls) with a tick when it is on.
+fn native_toggle(req: &Request, name: &str, label: &str) -> Option<Entry> {
+    native(req, name).map(|n| {
+        Entry::item(
+            format!("native:{}", n.id),
+            label,
+            if n.checked { "check" } else { "" },
+        )
+        .enabled(n.enabled)
+    })
+}
+
+/// The video / audio part of the menu.
+fn media_menu(req: &Request, out: &mut Vec<Entry>) {
+    let video = req.target == Target::Video;
+    let kind = if video { "video" } else { "audio" };
+    if video {
+        // The runtime spells the command name wrong; accept both spellings.
+        let pip = native(req, "pictureInPicture").or_else(|| native(req, "pictureInPciture"));
+        out.push(match pip {
+            Some(n) => Entry::item(format!("native:{}", n.id), "Picture in picture", "pip")
+                .enabled(n.enabled),
+            None => Entry::item("pictureInPicture", "Picture in picture", "pip"),
+        });
+    }
+    out.extend(native_toggle(req, "loop", "Loop"));
+    out.extend(native_toggle(req, "showAllControls", "Show controls"));
+    sep(out);
+    if req
+        .source
+        .as_deref()
+        .is_some_and(|s| s.starts_with("http://") || s.starts_with("https://"))
+    {
+        out.push(Entry::item(
+            "openMediaTab",
+            format!("Open {kind} in new tab"),
+            "external",
+        ));
+    }
+    out.push(native_row(
+        req,
+        "saveMediaAs",
+        &format!("Save {kind} as…"),
+        "download",
+    ));
+    if native(req, "copyLink").is_some() {
+        out.push(native_row(
+            req,
+            "copyLink",
+            &format!("Copy {kind} address"),
+            "link",
+        ));
+    }
+}
+
 /// Keyboard hint for the engine's text editing commands.
 fn edit_key(name: &str) -> &'static str {
     match name {
@@ -219,6 +276,10 @@ pub fn build(
             "link",
         ));
     }
+    if matches!(req.target, Target::Video | Target::Audio) {
+        sep(&mut out);
+        media_menu(req, &mut out);
+    }
     if req.target == Target::Image && req.source.is_some() {
         sep(&mut out);
         out.push(Entry::item(
@@ -279,6 +340,7 @@ mod tests {
             id,
             enabled: true,
             separator: false,
+            checked: false,
         }
     }
 
@@ -289,6 +351,7 @@ mod tests {
             id: 0,
             enabled: true,
             separator: true,
+            checked: false,
         }
     }
 
@@ -400,6 +463,73 @@ mod tests {
             panic!()
         };
         assert_eq!(label, "Search Bing for “rust browsers”");
+    }
+
+    #[test]
+    fn video_menu() {
+        let mut r = req(Target::Video);
+        r.source = Some("https://a.test/v.mp4".into());
+        r.native = vec![
+            n("loop", 30),
+            n("showAllControls", 31),
+            n("saveMediaAs", 32),
+            n("copyLink", 33),
+            n("pictureInPciture", 34),
+            n("inspectElement", 6),
+        ];
+        r.native[0].checked = true;
+        let m = build(&r, "DuckDuckGo", true, true, false);
+        assert_eq!(
+            actions(&m),
+            vec![
+                "native:34",
+                "native:30",
+                "native:31",
+                "-",
+                "openMediaTab",
+                "native:32",
+                "native:33",
+                "-",
+                "native:6"
+            ]
+        );
+        let Entry::Item { icon, label, .. } = &m[1] else {
+            panic!()
+        };
+        assert_eq!((*icon, label.as_str()), ("check", "Loop"));
+        let Entry::Item { label, .. } = &m[5] else {
+            panic!()
+        };
+        assert_eq!(label, "Save video as…");
+    }
+
+    #[test]
+    fn video_menu_without_native_pip_uses_script() {
+        // A stream (no address) in an engine without the native command.
+        let r = req(Target::Video);
+        let m = build(&r, "DuckDuckGo", true, true, false);
+        assert_eq!(
+            actions(&m),
+            vec![
+                "pictureInPicture",
+                "-",
+                "(missing:saveMediaAs)",
+                "-",
+                "native:6"
+            ]
+        );
+    }
+
+    #[test]
+    fn audio_menu_has_no_pip() {
+        let mut r = req(Target::Audio);
+        r.native = vec![n("saveMediaAs", 32), n("inspectElement", 6)];
+        let m = build(&r, "DuckDuckGo", true, true, false);
+        assert_eq!(actions(&m), vec!["native:32", "-", "native:6"]);
+        let Entry::Item { label, .. } = &m[0] else {
+            panic!()
+        };
+        assert_eq!(label, "Save audio as…");
     }
 
     #[test]

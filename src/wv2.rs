@@ -343,6 +343,8 @@ fn read_menu_request(
                 id,
                 enabled: flag(&|b| item.IsEnabled(b)),
                 separator: k == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR,
+                checked: k == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_CHECK_BOX
+                    && flag(&|b| item.IsChecked(b)),
             });
         }
         Ok(Request {

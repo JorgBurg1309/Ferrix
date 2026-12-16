@@ -17,6 +17,7 @@ mod net;
 mod omnibox;
 mod page_menu;
 mod permissions;
+mod pip;
 mod popups;
 mod privacy_signals;
 mod profile;
