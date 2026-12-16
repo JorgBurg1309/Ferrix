@@ -9,6 +9,8 @@
 //! - `rclick <x> <y>`       right-click the active page at CSS px (real input via DevTools)
 //! - `click <x> <y>`        left-click the active page at CSS px (a real user gesture)
 //! - `type <text>`         type text into the focused field of the active page (real input)
+//! - `key <hex vk>`         (Servo builds) press a key in the active Servo tab, e.g. `key 0D` = Enter
+//! - `wheel <x> <y> <n>`    (Servo builds) turn the wheel n notches (negative = down) in a Servo tab
 //! - `dump`                 log the browser state as JSON
 //! - `movewindow <x> <y>`   move the focused window (logical screen px)
 //! - `shot <name>`          screenshot the window to `shots/<name>.png` (tools/shot.ps1)
@@ -45,6 +47,15 @@ pub enum Command {
     /// Paste the active Servo page into the screenshot just taken (Servo builds).
     #[cfg(feature = "servo-engine")]
     OverlayServo(String),
+    /// Press and release a key (virtual-key code) in the active Servo tab.
+    #[cfg(feature = "servo-engine")]
+    Key(u16),
+    /// Turn the mouse wheel at CSS px (x, y) in the active Servo tab (notches; negative = down).
+    #[cfg(feature = "servo-engine")]
+    Wheel(f64, f64, i32),
+    /// Act as if the active Servo tab's engine had stopped (tests the fallback page).
+    #[cfg(feature = "servo-engine")]
+    ServoCrash,
     Quit,
 }
 
@@ -146,6 +157,24 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                 "short" => Command::Shortcut(arg),
                 "msg" => Command::Msg(arg),
                 "dump" => Command::Dump,
+                #[cfg(feature = "servo-engine")]
+                "key" => Command::Key(
+                    u16::from_str_radix(arg.trim().trim_start_matches("0x"), 16).unwrap_or(0),
+                ),
+                #[cfg(feature = "servo-engine")]
+                "servocrash" => Command::ServoCrash,
+                #[cfg(feature = "servo-engine")]
+                "wheel" => {
+                    let v: Vec<f64> = arg
+                        .split_whitespace()
+                        .filter_map(|v| v.parse().ok())
+                        .collect();
+                    Command::Wheel(
+                        v.first().copied().unwrap_or(0.0),
+                        v.get(1).copied().unwrap_or(0.0),
+                        v.get(2).copied().unwrap_or(-1.0) as i32,
+                    )
+                }
                 "rclick" | "click" => {
                     let mut it = arg
                         .split_whitespace()

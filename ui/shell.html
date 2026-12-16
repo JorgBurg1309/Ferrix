@@ -36,6 +36,12 @@
   #omnibox.focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
   #sec { display: flex; align-items: center; gap: 4px; color: var(--text-muted); flex: none; border-radius: var(--r-pill); }
   #sec.secure { color: var(--secondary); }
+  /* Which engine draws the page (phase 3): a small teal pill, only for Servo tabs. */
+  #engine-badge { flex: none; height: 20px; padding: 0 8px; margin-right: 4px; border: 1px solid var(--secondary); border-radius: var(--r-pill);
+    background: transparent; color: var(--secondary); font: 600 11px/18px var(--font); letter-spacing: 0.02em; cursor: default; }
+  #engine-badge:hover { background: var(--hover); }
+  #engine-badge:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  #engine-badge[hidden] { display: none; }
   #sec.insecure { color: var(--warning); }
   #sec.danger { color: var(--danger); }
   #sec:not([data-security="none"]) { cursor: default; padding: 3px 4px; margin-left: -4px; transition: background-color 120ms ease-out; }
@@ -226,6 +232,7 @@
   </div>
   <div id="omnibox">
     <span id="sec" role="button" aria-live="polite"></span>
+    <button id="engine-badge" hidden title="Drawn by Servo, the experimental engine. About engines" aria-label="Drawn by Servo, the experimental engine. About engines">Servo</button>
     <input id="address" spellcheck="false" autocomplete="off" aria-label="Address and search bar" placeholder="Search or type a web address">
     <button class="ibtn" id="popup-ind" title="Pop-ups blocked" aria-label="Pop-ups blocked"><i data-icon="popupBlocked"></i></button>
     <button class="ibtn" id="reader-btn" title="Reader view (F9)" aria-label="Reader view" aria-pressed="false"><i data-icon="reader"></i></button>
@@ -392,6 +399,7 @@
     post({ cmd: "siteInfo", x: Math.max(4, r.left - 8), y: $("omnibox").getBoundingClientRect().bottom + 6 });
   }
   $("sec").addEventListener("click", openSiteInfo);
+  $("engine-badge").addEventListener("click", () => post({ cmd: "openUrl", url: "ferrix://engines", newTab: true }));
   $("reader-btn").addEventListener("click", () => post({ cmd: "shortcut", name: "toggleReader" }));
   $("popup-ind").addEventListener("click", () => {
     const r = $("popup-ind").getBoundingClientRect();
@@ -455,6 +463,7 @@
       $("zoom-ind").textContent = z + "%";
       $("zoom-ind").classList.toggle("show", z !== 100);
       $("reader-btn").classList.toggle("show", !!s.readerable);
+      $("engine-badge").hidden = s.pageEngine !== "servo";
       $("reader-btn").classList.toggle("on", !!s.reader);
       $("reader-btn").setAttribute("aria-pressed", !!s.reader);
       $("reader-btn").title = s.reader ? "Close reader view (F9)" : "Reader view (F9)";

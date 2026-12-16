@@ -133,6 +133,10 @@ pub enum Msg {
         font: String,
     },
     /// From the HTTPS-only page: open `url` over plain http after all.
+    /// The engine error page: open its address in Servo again.
+    RetryInServo {
+        url: String,
+    },
     HttpProceed {
         url: String,
     },
@@ -315,6 +319,9 @@ pub enum Msg {
     DownloadsClear,
     #[serde(rename = "settings.get")]
     SettingsGet,
+    /// ferrix://engines asks for both engines' versions and features.
+    #[serde(rename = "engines.get")]
+    EnginesGet,
     #[serde(rename = "settings.set")]
     SettingsSet {
         key: String,
@@ -383,6 +390,7 @@ impl Msg {
                 // Only honoured while the tab shows the warning for exactly this URL.
                 | Msg::CertProceed { .. }
                 | Msg::HttpProceed { .. }
+                | Msg::RetryInServo { .. }
                 | Msg::HidingCss
                 | Msg::Readerable { .. }
                 | Msg::FormDirty { .. }
@@ -430,6 +438,7 @@ impl Msg {
                 | Msg::DownloadsPause { .. }
                 | Msg::DownloadsResume { .. }
                 | Msg::SettingsGet
+                | Msg::EnginesGet
                 | Msg::SettingsSet { .. }
                 | Msg::SettingsClearData { .. }
         )

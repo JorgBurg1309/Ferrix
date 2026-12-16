@@ -27,7 +27,6 @@ impl EngineKind {
     }
 
     /// Parse a setting / message value; unknown values are WebView2.
-    #[allow(dead_code)] // TODO(S3.9): used by the default-engine setting; remove this allow then.
     pub fn parse(s: &str) -> EngineKind {
         if s.eq_ignore_ascii_case("servo") {
             EngineKind::Servo
@@ -83,6 +82,25 @@ impl Caps {
         suspend: true,
         private_mode: true,
     };
+
+    /// Servo tabs (phase 3; see ferrix://engines for the reasons).
+    pub const SERVO: Caps = Caps {
+        devtools: false,
+        print: false,
+        save_as: false,
+        view_source: false,
+        pip: false,
+        mute: false,
+        extensions: false,
+        reader: false,
+        ad_blocker: true,
+        downloads: false,
+        permissions: false,
+        passwords: false,
+        suspend: false,
+        // Servo keeps cookies and storage in memory only (no profile folder is given to it).
+        private_mode: false, // private windows always use WebView2 (see engine_allowed)
+    };
 }
 
 /// Whether an engine can show this page. Ferrix's own pages (ferrix://, real form
@@ -99,6 +117,13 @@ pub fn engine_can_open(kind: EngineKind, url: &str) -> bool {
                     || url == "about:blank")
         }
     }
+}
+
+/// Whether a tab may use this engine for `url`. Private windows always use WebView2: all Servo
+/// tabs share one in-memory cookie jar, so a private Servo tab would share sign-ins with normal
+/// Servo tabs.
+pub fn engine_allowed(kind: EngineKind, url: &str, private: bool) -> bool {
+    kind.available() && !(private && kind == EngineKind::Servo) && engine_can_open(kind, url)
 }
 
 /// Whether a browser action (shortcut / menu action name) works with these engine features.
@@ -258,6 +283,31 @@ impl Engine for WebView {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn private_windows_use_webview2() {
+        let url = "https://example.com/";
+        assert!(super::engine_allowed(
+            super::EngineKind::WebView2,
+            url,
+            true
+        ));
+        assert!(!super::engine_allowed(super::EngineKind::Servo, url, true));
+        assert!(super::engine_allowed(
+            super::EngineKind::WebView2,
+            "ferrix://settings",
+            false
+        ));
+        assert!(!super::engine_allowed(
+            super::EngineKind::Servo,
+            "ferrix://settings",
+            false
+        ));
+        assert_eq!(
+            super::engine_allowed(super::EngineKind::Servo, url, false),
+            super::EngineKind::Servo.available()
+        );
+    }
+
     use super::*;
 
     #[test]

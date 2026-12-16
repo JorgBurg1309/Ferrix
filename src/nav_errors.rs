@@ -25,6 +25,8 @@ pub enum ErrorKind {
     Connection,
     /// HTTPS-only mode: the site has no working https version.
     HttpsOnly,
+    /// The experimental engine (Servo) stopped while showing the page.
+    Engine,
     /// Something else went wrong.
     Other,
 }
@@ -42,6 +44,8 @@ pub fn needs_recheck(status: i32) -> bool {
 /// Ferrix's own status for "HTTPS-only mode could not upgrade this page" (WebView2's
 /// statuses are small numbers).
 pub const HTTPS_ONLY_STATUS: i32 = 1001;
+/// Our status for "the experimental engine (Servo) stopped while showing this page".
+pub const ENGINE_FAILED_STATUS: i32 = 1002;
 
 /// Map `COREWEBVIEW2_WEB_ERROR_STATUS` to a kind. `None` for statuses that are not
 /// errors worth a page (navigation cancelled, e.g. by a new navigation or a download).
@@ -51,6 +55,7 @@ pub fn classify(status: i32) -> Option<ErrorKind> {
         13 => ErrorKind::NotFound,
         6 | 7 | 9..=12 => ErrorKind::Connection,
         HTTPS_ONLY_STATUS => ErrorKind::HttpsOnly,
+        ENGINE_FAILED_STATUS => ErrorKind::Engine,
         14 => return None, // OPERATION_CANCELED
         0 => return None,  // UNKNOWN: also reported for aborted loads
         _ => ErrorKind::Other,
@@ -76,6 +81,7 @@ pub fn describe(status: i32, host: &str) -> (String, String, &'static str) {
         15 => "REDIRECT_FAILED",
         17 | 18 => "AUTH_REQUIRED",
         HTTPS_ONLY_STATUS => "HTTPS_ONLY_UNAVAILABLE",
+        ENGINE_FAILED_STATUS => "SERVO_STOPPED",
         _ => "UNEXPECTED_ERROR",
     };
     let (title, text) = match status {
@@ -95,6 +101,12 @@ pub fn describe(status: i32, host: &str) -> (String, String, &'static str) {
             "Your connection is not private".to_string(),
             format!(
                 "The certificate of {host} is not trusted. Attackers might be trying to steal your information (for example passwords or credit cards)."
+            ),
+        ),
+        ENGINE_FAILED_STATUS => (
+            "Servo couldn't show this page".to_string(),
+            format!(
+                "The experimental Servo engine stopped while showing {host}. WebView2, the standard engine, can show it."
             ),
         ),
         HTTPS_ONLY_STATUS => (
@@ -152,6 +164,7 @@ pub fn render(url: &str, status: i32, theme: &str, search: impl Fn(&str) -> Stri
         Some(ErrorKind::Certificate) => "cert",
         Some(ErrorKind::NotFound) => "notfound",
         Some(ErrorKind::HttpsOnly) => "https",
+        Some(ErrorKind::Engine) => "engine",
         _ => "net",
     };
     crate::internal_pages::compose(TEMPLATE)
@@ -454,6 +467,17 @@ mod tests {
         assert_eq!(classify(14), None);
         assert_eq!(classify(0), None);
         assert_eq!(classify(16), Some(ErrorKind::Other));
+        assert_eq!(classify(ENGINE_FAILED_STATUS), Some(ErrorKind::Engine));
+    }
+
+    #[test]
+    fn engine_error_page_offers_both_engines() {
+        let html = render("https://a.example/", ENGINE_FAILED_STATUS, "light", |q| {
+            q.to_string()
+        });
+        assert!(html.contains("SERVO_STOPPED"));
+        assert!(html.contains("Servo couldn"));
+        assert!(html.contains("engine"));
     }
 
     #[test]

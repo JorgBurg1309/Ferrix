@@ -21,6 +21,8 @@
   /* Per kind: cert = certificate warning, https = HTTPS-only fallback, others = network. */
   body:not([data-kind="cert"]) .only-cert { display: none; }
   body:not([data-kind="https"]) .only-https { display: none; }
+  body:not([data-kind="engine"]) .only-engine { display: none; }
+  [data-kind="engine"] .not-engine { display: none; }
   body:not([data-kind="cert"]):not([data-kind="https"]) .only-warn { display: none; }
   [data-kind="cert"] .not-warn, [data-kind="https"] .not-warn { display: none; }
 </style></head>
@@ -31,9 +33,11 @@
   <p>{{TEXT}}</p>
   <p class="url">{{URL}}</p>
   <div class="actions">
-    <button class="btn primary not-warn" id="retry" autofocus>Try again</button>
+    <button class="btn primary not-warn not-engine" id="retry" autofocus>Try again</button>
+    <button class="btn primary only-engine" id="open-wv2">Open in WebView2</button>
+    <button class="btn only-engine" id="retry-servo">Try again in Servo</button>
     <button class="btn primary only-warn" id="back">Go back to safety</button>
-    <button class="btn not-warn" id="search">Search the web for {{HOST}}</button>
+    <button class="btn not-warn not-engine" id="search">Search the web for {{HOST}}</button>
     <button class="btn only-https" id="http">Continue to the site</button>
   </div>
   <details>
@@ -49,6 +53,10 @@
   fxIcons();
   const url = {{URL_JSON}};
   document.getElementById("retry").onclick = () => { location.href = url; };
+  // Engine error: this page is already shown by WebView2, so loading the address here opens it in WebView2.
+  document.getElementById("open-wv2").onclick = () => { location.href = url; };
+  document.getElementById("retry-servo").onclick = () => { window.__rbServo && window.__rbServo(url); };
+  if (document.body.dataset.kind === "engine") document.getElementById("open-wv2").focus();
   document.getElementById("back").onclick = () => { history.length > 2 ? history.go(-2) : (location.href = "about:blank"); };
   document.getElementById("search").onclick = () => { location.href = {{SEARCH_JSON}}; };
   document.getElementById("http").onclick = () => { window.__rbHttp && window.__rbHttp(url); };

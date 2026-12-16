@@ -74,6 +74,8 @@ pub struct Settings {
     pub extension_folders: std::collections::BTreeMap<String, String>,
     /// Memory saver: suspend background tabs after this many minutes unseen (0 = off).
     pub memory_saver_minutes: u32,
+    /// The engine new tabs with web pages use (Servo only in builds that have it).
+    pub default_engine: crate::engine::EngineKind,
 }
 
 impl Default for Settings {
@@ -99,6 +101,7 @@ impl Default for Settings {
             spell_check: true,
             extension_folders: Default::default(),
             memory_saver_minutes: crate::memory_saver::DEFAULT_MINUTES,
+            default_engine: Default::default(),
             clear_on_exit: false,
         }
     }

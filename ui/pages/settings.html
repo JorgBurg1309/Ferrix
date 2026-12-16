@@ -39,7 +39,7 @@
 <body>
 <header class="top"><h1>Settings</h1><span class="saved" id="saved">Saved</span></header>
 <nav class="side"><a href="#default">Default browser</a><a href="#startup">On startup</a><a href="#search">Search engine</a><a href="#appearance">Appearance</a>
-  <a href="#performance">Performance</a><a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#languages">Spelling</a><a href="#passwords">Passwords and autofill</a><a href="#permissions">Site permissions</a><a href="#sitedata">Cookies and site data</a><a href="#privacy">Clear data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
+  <a href="#performance">Performance</a><a href="#rendering" id="engine-link" hidden>Engine</a><a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#languages">Spelling</a><a href="#passwords">Passwords and autofill</a><a href="#permissions">Site permissions</a><a href="#sitedata">Cookies and site data</a><a href="#privacy">Clear data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
 <main>
   <div class="card private-only"><div class="note">This is a private window: changes made here apply only to this private session and are not saved.</div></div>
 
@@ -99,6 +99,14 @@
     <div class="set">
       <div class="label">Memory saver<div class="muted">Puts tabs you haven't looked at for a while to sleep, so they use almost no memory or power. They wake up when you go back to them. Tabs playing sound or with text you typed into a form stay awake.</div></div>
       <select id="memsaver"><option value="0">Off</option><option value="5">After 5 minutes</option><option value="15">After 15 minutes</option><option value="30">After 30 minutes</option><option value="60">After 1 hour</option><option value="120">After 2 hours</option></select>
+    </div>
+  </div>
+
+  <div class="card" id="rendering" hidden>
+    <h2>Engine</h2>
+    <div class="set">
+      <div class="label">Engine for new tabs<div class="muted">WebView2 shows every site. Servo is a new engine written in Rust: fast to start, but many sites don't work in it yet. You can switch a single tab from its right-click menu. <a href="ferrix://engines">About the engines</a></div></div>
+      <select id="default-engine"><option value="webview2">WebView2</option><option value="servo">Servo (experimental)</option></select>
     </div>
   </div>
 
@@ -215,6 +223,9 @@
     $("autofill").checked = m.autofill !== false;
     $("spell").checked = m.spellCheck !== false;
     $("memsaver").value = String(m.memorySaver);
+    $("rendering").hidden = !m.servoAvailable;
+    $("engine-link").hidden = !m.servoAvailable;
+    $("default-engine").value = m.defaultEngine || "webview2";
     $("default-label").firstChild.textContent = m.defaultBrowser ? "Ferrix is your default browser" : "Ferrix is not your default browser";
     $("default-note").textContent = m.defaultBrowser ? "Links from other apps open here"
       : "Make Ferrix open links from other apps. Windows asks you to confirm in Settings.";
@@ -272,6 +283,7 @@
   window.addEventListener("focus", () => rb.send({ cmd: "settings.get" }));
   $("spell").onchange = () => set("spellCheck", $("spell").checked);
   $("memsaver").onchange = () => set("memorySaver", Number($("memsaver").value));
+  $("default-engine").onchange = () => set("defaultEngine", $("default-engine").value);
   $("savepw").onchange = () => set("savePasswords", $("savepw").checked);
   $("autofill").onchange = () => set("autofill", $("autofill").checked);
 

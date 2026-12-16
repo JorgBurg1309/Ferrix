@@ -1179,3 +1179,16 @@ pub fn environment(
             .ok()
     }
 }
+
+/// Version of the installed WebView2 runtime (for ferrix://engines).
+pub fn runtime_version() -> Option<String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::GetAvailableCoreWebView2BrowserVersionString;
+    let mut v = windows::core::PWSTR::null();
+    unsafe {
+        GetAvailableCoreWebView2BrowserVersionString(windows::core::PCWSTR::null(), &mut v).ok()?;
+    }
+    if v.is_null() {
+        return None;
+    }
+    Some(webview2_com::take_pwstr(v))
+}

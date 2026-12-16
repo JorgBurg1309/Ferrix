@@ -3,6 +3,8 @@
   window.__rbProceed = (url) => send({ cmd: "certProceed", url });
   // The HTTPS-only page's "continue to the site" (http) button.
   window.__rbHttp = (url) => send({ cmd: "httpProceed", url });
+  // The engine error page's "Try again in Servo" button.
+  window.__rbServo = (url) => send({ cmd: "retryInServo", url });
   if (window.top === window) {
     // Element hiding of the ad blocker (the app answers with a <style> for this site).
     send({ cmd: "hidingCss" });

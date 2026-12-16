@@ -1346,15 +1346,21 @@ impl App {
         index: Option<usize>,
         activate: bool,
     ) -> Option<TabId> {
-        let kind = self.engine_for(url);
+        let kind = self.engine_for(url, self.is_private(wid));
         self.create_tab_with(wid, url, index, activate, kind, None)
     }
 
     /// The engine for a new tab: internal pages always use WebView2 (they talk to the browser
-    /// over WebView2's message channel); everything else the default engine.
-    fn engine_for(&self, url: &str) -> crate::engine::EngineKind {
-        let _ = url;
-        crate::engine::EngineKind::WebView2
+    /// over WebView2's message channel), and so do private windows; everything else the default
+    /// engine.
+    fn engine_for(&self, url: &str, private: bool) -> crate::engine::EngineKind {
+        use crate::engine::{EngineKind, engine_allowed};
+        let default = self.profile.settings.default_engine;
+        if engine_allowed(default, url, private) {
+            default
+        } else {
+            EngineKind::WebView2
+        }
     }
 
     /// Build a tab's engine (and its page).
@@ -2006,8 +2012,7 @@ impl App {
         };
         let url = t.error_url.clone().unwrap_or_else(|| t.url.clone());
         if t.engine.kind() == kind
-            || !kind.available()
-            || !crate::engine::engine_can_open(kind, &url)
+            || !crate::engine::engine_allowed(kind, &url, self.is_private(wid))
         {
             return;
         }
@@ -2020,6 +2025,7 @@ impl App {
                 t.engine = engine;
                 t.loading = true;
                 t.error_url = None;
+                t.error_status = 0;
                 t.cert_error = false;
                 t.readerable = false;
                 t.reader = false;
@@ -2069,10 +2075,38 @@ impl App {
         );
     }
 
-    /// The engine of a tab stopped working: say so in the tab (phase 3, S3.11).
+    /// The engine of a tab stopped working (phase 3, S3.11): the tab switches to WebView2 and
+    /// shows a friendly page that offers to open the address there (or to try Servo again).
     #[cfg(feature = "servo-engine")]
     fn on_engine_crashed(&mut self, tab: TabId, reason: &str) {
         eprintln!("[engine] tab {tab} crashed: {reason}");
+        let Some(wid) = self.window_of_tab(tab) else {
+            return;
+        };
+        let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab)) else {
+            return;
+        };
+        let url = t.error_url.clone().unwrap_or_else(|| t.url.clone());
+        let active = self.windows[&wid].active_tab().map(|t| t.id) == Some(tab);
+        let blank = "about:blank";
+        let Some(engine) = self.build_engine(
+            wid,
+            tab,
+            blank,
+            active,
+            crate::engine::EngineKind::WebView2,
+            None,
+        ) else {
+            return;
+        };
+        if let Some(w) = self.windows.get_mut(&wid) {
+            if let Some(t) = w.tab_mut(tab) {
+                t.engine = engine;
+            }
+            w.layout();
+            w.sync_visibility();
+        }
+        self.show_error_page(tab, &url, crate::nav_errors::ENGINE_FAILED_STATUS);
     }
 
     fn memory_tick(&mut self) {
@@ -2765,6 +2799,8 @@ impl App {
             "popupsBlocked": active.map_or(0, |t| t.blocked_popups.len()),
             "readerable": active.is_some_and(|t| (t.readerable || t.reader) && crate::reader::available_for(&t.url)),
             "reader": active.is_some_and(|t| t.reader),
+            // Address bar badge: which engine draws the page (shown for Servo).
+            "pageEngine": active.map(|t| t.engine.kind()),
             "bookmarked": active.is_some_and(|t| profile.bookmarks.is_bookmarked(&t.url)),
             "bookmarks": profile.bookmarks.items().iter().map(|b| json!({
                 "id": b.id, "title": b.title, "url": url_util::real_to_display(&b.url), "favicon": b.favicon,
@@ -2921,6 +2957,8 @@ impl App {
             "autofill": s.autofill,
             "spellCheck": s.spell_check,
             "memorySaver": crate::memory_saver::normalize(s.memory_saver_minutes),
+            "defaultEngine": s.default_engine,
+            "servoAvailable": crate::engine::EngineKind::Servo.available(),
             "defaultBrowser": crate::win_register::is_default(),
             "registeredWithWindows": crate::win_register::is_registered(),
             "permissions": self.profile(private).permissions.json(),
@@ -2989,6 +3027,19 @@ impl App {
                     eprintln!("[default] registering with Windows failed");
                 }
                 crate::win_register::open_default_apps();
+            }
+            "defaultEngine" => {
+                let kind = crate::engine::EngineKind::parse(value.as_str().unwrap_or(""));
+                // Like the memory saver, one setting for both kinds of window.
+                let kind = if kind.available() {
+                    kind
+                } else {
+                    crate::engine::EngineKind::WebView2
+                };
+                self.profile.settings.default_engine = kind;
+                if let Some(p) = self.private_profile.as_mut() {
+                    p.settings.default_engine = kind;
+                }
             }
             "memorySaver" => {
                 let m = crate::memory_saver::normalize(value.as_u64().unwrap_or(0) as u32);
@@ -3152,10 +3203,19 @@ impl App {
     }
 
     fn navigate_tab(&mut self, wid: WindowId, tab: TabId, url: &str) {
-        let Some(w) = self.windows.get_mut(&wid) else {
+        let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab)) else {
             return;
         };
-        let Some(t) = w.tab_mut(tab) else {
+        let want = self.engine_for_tab_navigation(t, url, self.is_private(wid));
+        if want != t.engine.kind() {
+            if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) {
+                t.url = url.to_string();
+                t.error_url = None;
+            }
+            self.switch_engine(wid, tab, want);
+            return;
+        }
+        let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) else {
             return;
         };
         t.url = url.to_string();
@@ -3165,6 +3225,25 @@ impl App {
         t.engine.load_url(url);
         t.engine.focus();
         self.after_change(wid);
+    }
+
+    /// The engine a tab should use to open `url` from the address bar: pages Servo cannot show
+    /// (Ferrix's own pages) go to WebView2; a tab on one of Ferrix's own pages opens web pages in
+    /// the default engine; otherwise the tab keeps its engine (the user may have chosen it).
+    fn engine_for_tab_navigation(
+        &self,
+        t: &Tab,
+        url: &str,
+        private: bool,
+    ) -> crate::engine::EngineKind {
+        let current = t.engine.kind();
+        if !crate::engine::engine_allowed(current, url, private) {
+            return crate::engine::EngineKind::WebView2;
+        }
+        if url_util::is_internal(&t.url) {
+            return self.engine_for(url, private);
+        }
+        current
     }
 
     fn navigate_active(&mut self, wid: WindowId, url: &str, new_tab: bool) {
@@ -3590,6 +3669,11 @@ impl App {
             C::Click(right, x, y) => {
                 if let Some(t) = self.windows[&wid].active_tab() {
                     let button = if right { "right" } else { "left" };
+                    #[cfg(feature = "servo-engine")]
+                    if let Some(s) = t.engine.servo() {
+                        // Real window messages through the tab's input handling.
+                        s.post_click(right, x, y);
+                    }
                     for kind in ["mousePressed", "mouseReleased"] {
                         let p = json!({"type": kind, "x": x, "y": y, "button": button, "clickCount": 1});
                         if let Some(wv) = t.engine.wv2() {
@@ -3600,6 +3684,10 @@ impl App {
             }
             C::Type(text) => {
                 if let Some(t) = self.windows[&wid].active_tab() {
+                    #[cfg(feature = "servo-engine")]
+                    if let Some(s) = t.engine.servo() {
+                        s.post_text(&text);
+                    }
                     let p = json!({"text": text});
                     if let Some(wv) = t.engine.wv2() {
                         crate::wv2::cdp(wv, "Input.insertText", &p.to_string());
@@ -3613,6 +3701,30 @@ impl App {
                     .set_outer_position(tao::dpi::LogicalPosition::new(x, y));
             }
             C::Log(t) => automation::log(&format!("---- {t}")),
+            #[cfg(feature = "servo-engine")]
+            C::Key(vk) => {
+                if let Some(s) = self.windows[&wid]
+                    .active_tab()
+                    .and_then(|t| t.engine.servo())
+                {
+                    s.post_key(vk);
+                }
+            }
+            #[cfg(feature = "servo-engine")]
+            C::Wheel(x, y, notches) => {
+                if let Some(s) = self.windows[&wid]
+                    .active_tab()
+                    .and_then(|t| t.engine.servo())
+                {
+                    s.post_wheel(x, y, notches);
+                }
+            }
+            #[cfg(feature = "servo-engine")]
+            C::ServoCrash => {
+                if let Some(id) = self.windows[&wid].active_tab().map(|t| t.id) {
+                    self.on_engine_crashed(id, "simulated by automation");
+                }
+            }
             #[cfg(feature = "servo-engine")]
             C::OverlayServo(png) => {
                 if let Some(s) = self.windows[&wid]
@@ -4679,7 +4791,7 @@ impl App {
                 EngineKind::Servo => EngineKind::WebView2,
             };
             let page = t.error_url.as_deref().unwrap_or(&t.url);
-            (other.available() && crate::engine::engine_can_open(other, page)).then_some(other)
+            crate::engine::engine_allowed(other, page, w.private).then_some(other)
         };
         let state = json!({
             "id": id,
@@ -5129,6 +5241,21 @@ impl App {
                     t.engine.eval(&js);
                 }
             }
+            Msg::RetryInServo { url } => {
+                // Only from the engine error page of this address.
+                if let Some(tab) = from_tab
+                    && self
+                        .windows
+                        .get(&wid)
+                        .and_then(|w| w.tab(tab))
+                        .is_some_and(|t| {
+                            t.error_status == crate::nav_errors::ENGINE_FAILED_STATUS
+                                && t.error_url.as_deref() == Some(url.as_str())
+                        })
+                {
+                    self.switch_engine(wid, tab, crate::engine::EngineKind::Servo);
+                }
+            }
             Msg::HttpProceed { url } => {
                 let Some(tab) = from_tab else {
                     return;
@@ -5531,6 +5658,24 @@ impl App {
                         std::thread::sleep(std::time::Duration::from_millis(400));
                         let _ = proxy.send_event(UserEvent::SiteDataRelist { window: wid, tab });
                     });
+                }
+            }
+            Msg::EnginesGet => {
+                if let Some(tab) = from_tab {
+                    use crate::engine::{Caps, EngineKind};
+                    #[cfg(feature = "servo-engine")]
+                    let servo_version = crate::servo_engine::VERSION;
+                    #[cfg(not(feature = "servo-engine"))]
+                    let servo_version = "";
+                    let msg = json!({
+                        "type": "engines",
+                        "webview2Version": crate::wv2::runtime_version(),
+                        "servoAvailable": EngineKind::Servo.available(),
+                        "servoVersion": servo_version,
+                        "webview2": Caps::WEBVIEW2,
+                        "servo": Caps::SERVO,
+                    });
+                    self.send_to_tab(tab, msg);
                 }
             }
             Msg::SettingsGet => {

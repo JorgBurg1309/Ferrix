@@ -51,25 +51,6 @@ surfman::declare_surfman!();
 /// The Servo version compiled in (Cargo.toml pins it).
 pub const VERSION: &str = "0.6.0";
 
-/// What Servo tabs can do (see FEATURES.md, phase 3).
-pub const CAPS: Caps = Caps {
-    devtools: false,
-    print: false,
-    save_as: false,
-    view_source: false,
-    pip: false,
-    mute: false,
-    extensions: false,
-    reader: false,
-    ad_blocker: true,
-    downloads: false,
-    permissions: false,
-    passwords: false,
-    suspend: false,
-    // Servo keeps cookies and storage in memory only (no profile folder is given to it).
-    private_mode: true,
-};
-
 thread_local! {
     static SERVO: RefCell<Option<Servo>> = const { RefCell::new(None) };
     /// Child window -> its page, for the window procedure.
@@ -186,6 +167,7 @@ pub enum Start<'a> {
 }
 
 impl ServoTab {
+    #[allow(clippy::too_many_arguments)]
     pub fn create(
         parent: isize,
         tab: TabId,
@@ -316,7 +298,7 @@ impl Engine for ServoTab {
         EngineKind::Servo
     }
     fn caps(&self) -> Caps {
-        CAPS
+        Caps::SERVO
     }
     fn servo(&self) -> Option<&ServoTab> {
         Some(self)
@@ -480,6 +462,71 @@ impl ServoTab {
     }
 }
 
+/// Test input (automation): the same window messages a user's mouse and keyboard produce.
+impl ServoTab {
+    fn post(&self, msg: u32, w: usize, l: isize) {
+        unsafe {
+            let _ = PostMessageW(Some(self.hwnd), msg, WPARAM(w), LPARAM(l));
+        }
+    }
+
+    fn device(&self, x: f64, y: f64) -> isize {
+        let s = self.scale.get();
+        let (px, py) = (
+            (x * s) as i32 as isize & 0xFFFF,
+            (y * s) as i32 as isize & 0xFFFF,
+        );
+        px | (py << 16)
+    }
+
+    /// Click at CSS px (x, y).
+    pub fn post_click(&self, right: bool, x: f64, y: f64) {
+        let l = self.device(x, y);
+        let (down, up) = if right {
+            (WM_RBUTTONDOWN, WM_RBUTTONUP)
+        } else {
+            (WM_LBUTTONDOWN, WM_LBUTTONUP)
+        };
+        self.post(WM_MOUSEMOVE, 0, l);
+        self.post(down, 1, l);
+        self.post(up, 0, l);
+    }
+
+    /// Type text (one WM_CHAR per UTF-16 unit, as the keyboard sends it).
+    pub fn post_text(&self, text: &str) {
+        for u in text.encode_utf16() {
+            self.post(WM_CHAR, u as usize, 1);
+        }
+    }
+
+    /// Press and release a key (virtual-key code).
+    pub fn post_key(&self, vk: u16) {
+        let scan = unsafe {
+            MapVirtualKeyW(
+                vk as u32,
+                windows::Win32::UI::Input::KeyboardAndMouse::MAPVK_VK_TO_VSC,
+            )
+        } as isize;
+        self.post(WM_KEYDOWN, vk as usize, 1 | (scan << 16));
+        self.post(WM_KEYUP, vk as usize, 1 | (scan << 16) | (0b11 << 30));
+    }
+
+    /// Turn the wheel `notches` (negative = towards the user = scroll down) at CSS px (x, y).
+    pub fn post_wheel(&self, x: f64, y: f64, notches: i32) {
+        let s = self.scale.get();
+        let mut pt = POINT {
+            x: (x * s) as i32,
+            y: (y * s) as i32,
+        };
+        unsafe {
+            let _ = windows::Win32::Graphics::Gdi::ClientToScreen(self.hwnd, &mut pt);
+        }
+        let delta = ((notches * 120) as i16 as u16 as usize) << 16;
+        let l = (pt.x as isize & 0xFFFF) | ((pt.y as isize & 0xFFFF) << 16);
+        self.post(WM_MOUSEWHEEL, delta, l);
+    }
+}
+
 fn encode(img: &servo::RgbaImage, format: image::ImageFormat) -> Option<Vec<u8>> {
     let mut out = std::io::Cursor::new(Vec::new());
     img.write_to(&mut out, format).ok()?;
@@ -563,7 +610,9 @@ impl WebViewDelegate for Delegate {
             servo::PixelFormat::RGBA8 => Some(img.data().to_vec()),
             servo::PixelFormat::BGRA8 => Some(
                 img.data()
-                    .chunks_exact(4)
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
                     .flat_map(|p| [p[2], p[1], p[0], p[3]])
                     .collect(),
             ),
