@@ -28,9 +28,10 @@ pub const NEW_TAB_URL: &str = "ferrix://newtab";
 #[serde(rename_all = "lowercase")]
 pub enum SearchEngine {
     #[default]
-    // Settings files from older versions may name an engine that is no longer offered.
-    #[serde(alias = "google")]
     DuckDuckGo,
+    // "Google" may appear in the UI only as the name of this option (PROMPT.md naming rule
+    // exception); no logo or colours, the settings list shows the name only.
+    Google,
     Ecosia,
     Bing,
     Brave,
@@ -38,8 +39,9 @@ pub enum SearchEngine {
 }
 
 impl SearchEngine {
-    pub const ALL: [SearchEngine; 5] = [
+    pub const ALL: [SearchEngine; 6] = [
         SearchEngine::DuckDuckGo,
+        SearchEngine::Google,
         SearchEngine::Ecosia,
         SearchEngine::Bing,
         SearchEngine::Brave,
@@ -49,6 +51,7 @@ impl SearchEngine {
     pub fn name(self) -> &'static str {
         match self {
             SearchEngine::DuckDuckGo => "DuckDuckGo",
+            SearchEngine::Google => "Google",
             SearchEngine::Ecosia => "Ecosia",
             SearchEngine::Bing => "Bing",
             SearchEngine::Brave => "Brave Search",
@@ -59,6 +62,7 @@ impl SearchEngine {
     pub fn id(self) -> &'static str {
         match self {
             SearchEngine::DuckDuckGo => "duckduckgo",
+            SearchEngine::Google => "google",
             SearchEngine::Ecosia => "ecosia",
             SearchEngine::Bing => "bing",
             SearchEngine::Brave => "brave",
@@ -73,6 +77,7 @@ impl SearchEngine {
     fn base(self) -> &'static str {
         match self {
             SearchEngine::DuckDuckGo => "https://duckduckgo.com/?q=",
+            SearchEngine::Google => "https://www.google.com/search?q=",
             SearchEngine::Ecosia => "https://www.ecosia.org/search?q=",
             SearchEngine::Bing => "https://www.bing.com/search?q=",
             SearchEngine::Brave => "https://search.brave.com/search?q=",
@@ -86,6 +91,10 @@ impl SearchEngine {
         let q = encode_query(query);
         match self {
             SearchEngine::DuckDuckGo => format!("https://duckduckgo.com/ac/?q={q}&type=list"),
+            // client=firefox answers in the OpenSearch format; oe/ie ask for UTF-8 both ways.
+            SearchEngine::Google => format!(
+                "https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&q={q}"
+            ),
             SearchEngine::Ecosia => format!("https://ac.ecosia.org/autocomplete?q={q}&type=list"),
             SearchEngine::Bing => format!("https://www.bing.com/osjson.aspx?query={q}"),
             SearchEngine::Brave => format!("https://search.brave.com/api/suggest?q={q}"),
@@ -614,6 +623,39 @@ mod tests {
             assert!(e.search_url("x").starts_with("https://"));
         }
         assert_eq!(SearchEngine::from_id("nope"), None);
+    }
+
+    #[test]
+    fn google_urls() {
+        let g = SearchEngine::Google;
+        assert_eq!(
+            g.search_url("rust borrow checker"),
+            "https://www.google.com/search?q=rust+borrow+checker"
+        );
+        assert_eq!(
+            g.search_url("a&b=c/d?é #1"),
+            "https://www.google.com/search?q=a%26b%3Dc%2Fd%3F%C3%A9+%231"
+        );
+        assert_eq!(
+            resolve_input("hello world", g).unwrap(),
+            "https://www.google.com/search?q=hello+world"
+        );
+        assert_eq!(
+            resolve_input("?example.com", g).unwrap(),
+            "https://www.google.com/search?q=example.com"
+        );
+        // Addresses are still opened, not searched.
+        assert_eq!(
+            resolve_input("example.com", g).unwrap(),
+            "https://example.com/"
+        );
+        assert_eq!(
+            g.suggest_url("te st"),
+            "https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&q=te+st"
+        );
+        assert_eq!(SearchEngine::from_id("google"), Some(g));
+        assert_eq!(g.name(), "Google");
+        assert_eq!(SearchEngine::default(), SearchEngine::DuckDuckGo);
     }
 
     #[test]

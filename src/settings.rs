@@ -169,8 +169,8 @@ mod tests {
     }
 
     #[test]
-    fn retired_engine_falls_back_to_default() {
-        let t = TempDir::new("settings-retired");
+    fn google_engine_loads() {
+        let t = TempDir::new("settings-google");
         std::fs::create_dir_all(&t.0).unwrap();
         std::fs::write(
             t.0.join(SETTINGS_FILE),
@@ -178,7 +178,7 @@ mod tests {
         )
         .unwrap();
         let s = Settings::load(&Storage::on_disk(&t.0));
-        assert_eq!(s.search_engine, SearchEngine::DuckDuckGo);
+        assert_eq!(s.search_engine, SearchEngine::Google);
         assert_eq!(s.theme, Theme::Dark);
     }
 
