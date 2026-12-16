@@ -21,11 +21,13 @@
     align-items: center; column-gap: 12px; padding: 0 0 0 12px; }
   .cmd-left, .cmd-right { display: flex; align-items: center; gap: 2px; min-width: 0; height: 100%; }
   .cmd-right { justify-content: flex-end; }
-  #mark { width: 22px; height: 22px; margin: 0 10px 0 0; flex: none; }
+  /* Logos: sizes in multiples of 4 CSS px (whole device px at 100/125/150/200 %), nothing behind them,
+     no filter, opacity or scaling; rb.snapLogos puts them on whole device px. */
+  #mark { width: 24px; height: 24px; margin: 0 10px 0 0; flex: none; }
   /* Home button: off unless turned on in Settings > Appearance. */
   #home { display: none; }
   :root.show-home #home { display: inline-flex; }
-  #mark svg { width: 22px; height: 22px; display: block; }
+  #mark svg { width: 24px; height: 24px; display: block; }
   #caption-space { width: var(--cap-w); height: 100%; flex: none; }
   .drag-fill { flex: 1; align-self: stretch; min-width: 8px; }
 
@@ -41,9 +43,9 @@
   #sec.internal { height: 26px; gap: 6px; padding: 0 10px; margin-left: 0; background: var(--accent-soft); color: var(--accent-hover);
     font-size: var(--fs-xs); font-weight: var(--fw-semibold); }
   #sec.internal .label { padding: 0; }
-  #sec.internal .logo, #sec.internal .logo svg { width: 14px; height: 14px; display: block; }
+  #sec.internal .logo, #sec.internal .logo svg { width: 16px; height: 16px; display: block; }
   :root.dark #sec.internal, :root.private #sec.internal { color: var(--accent); }
-  #sec.internal:hover { background: var(--accent-soft); filter: brightness(0.97); }
+  #sec.internal:hover { background: color-mix(in srgb, var(--accent-soft), var(--accent) 8%); }
   #sec.secure { color: var(--secondary); }
   /* Which engine draws the page (phase 3): a small teal pill, only for Servo tabs. */
   #engine-badge { flex: none; height: 20px; padding: 0 8px; margin-right: 4px; border: 1px solid var(--secondary); border-radius: var(--r-pill);
@@ -145,7 +147,7 @@
   .tab .close { width: 22px; height: 22px; flex: none; border: none; background: transparent; border-radius: var(--r-pill); padding: 0;
     display: flex; align-items: center; justify-content: center; color: var(--text-muted); opacity: 0; transition: opacity var(--dur-fast), background-color var(--dur-fast); }
   /* Memory saver: a sleeping tab's icon fades (the title keeps full contrast). */
-  .tab.sleeping .icon { opacity: 0.55; filter: grayscale(0.6); }
+  .tab.sleeping .icon:not(:has(.logo)) { opacity: 0.55; filter: grayscale(0.6); }
   .tab:hover .close, .tab.active .close, .tab .close:focus-visible { opacity: 1; }
   .tab .close:hover { background: var(--press); color: var(--text); }
   /* Active tab: the raised pill itself; in the sidebar also a short copper bar on its left. */
@@ -184,8 +186,9 @@
   .gchip .chev, .gchip .vonly, .gchip .dot { display: none; }
   .tab.enter { animation: fx-tab-in var(--dur-slow) var(--ease); }
   .tab.leaving { animation: fx-tab-out var(--dur-base) ease-in forwards; pointer-events: none; }
-  @keyframes fx-tab-in { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: none; } }
-  @keyframes fx-tab-out { to { opacity: 0; transform: scale(0.85); } }
+  /* Fade only: a scale would resample the favicons and the logo. */
+  @keyframes fx-tab-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes fx-tab-out { to { opacity: 0; } }
   .tab.dragging { z-index: 5; transition: none; box-shadow: var(--shadow-lg); }
   /* A tab dragged over a group: the group lights up; letting go adds the tab to it. */
   .gtrack.drop-target { background: color-mix(in srgb, var(--gc) 22%, transparent); box-shadow: inset 0 0 0 2px var(--gc); }
@@ -343,9 +346,23 @@
   const post = (msg) => window.ipc.postMessage(JSON.stringify(msg));
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   // The Ferrix hexagon, filled (internal page chip in the address bar).
-  // Copies of the small logo (the mark's SVG), each with its own clip-path id.
-  let logoN = 0;
-  const logoCopy = () => { const id = "ferrix-orb-s" + ++logoN; return $("mark").innerHTML.replace(/ferrix-orb-s/g, id); };
+  // A copy of the small logo (the mark's SVG; plain shapes, no ids).
+  const logoCopy = () => $("mark").innerHTML;
+  // Put the logos and tab favicons on whole device pixels: a box at a fractional device position
+  // (tab widths, centring) gets every edge resampled, which shows as a light fringe around the
+  // circle. Shifts each by under one device pixel with relative positioning (no transform).
+  function snapLogos() {
+    const dpr = devicePixelRatio || 1;
+    const els = document.querySelectorAll("#mark svg, .logo svg, .tab .icon img");
+    for (const el of els) { el.style.position = "relative"; el.style.left = el.style.top = "0px"; }
+    for (const el of els) {
+      const r = el.getBoundingClientRect();
+      el.style.left = (Math.round(r.left * dpr) / dpr - r.left) + "px";
+      el.style.top = (Math.round(r.top * dpr) / dpr - r.top) + "px";
+    }
+  }
+  let snapQueued = 0;
+  const snapSoon = () => { if (!snapQueued) snapQueued = requestAnimationFrame(() => { snapQueued = 0; snapLogos(); }); };
 
   let state = null;
   let editing = false;          // user has typed into the address bar since focusing it
@@ -422,6 +439,7 @@
     }
     tabsEl.style.setProperty("--tab-w", w + "px");
     for (const el of tabs) el.classList.toggle("narrow", !vertical() && w < 84);
+    snapSoon();
   }
 
   function tabHtml(t, g) {
@@ -473,6 +491,7 @@
     $("omnibox").classList.toggle("internal", security === "internal");
     sec.innerHTML = (security === "internal" ? '<span class="logo">' + logoCopy() + "</span>" : fxIcon(icon, 16)) + (label ? '<span class="label">' + label + "</span>" : "");
     sec.title = tip ? tip + " (view site information)" : "";
+    snapSoon();
     sec.setAttribute("aria-label", tip ? tip + ". View site information" : "Search");
     sec.tabIndex = security === "none" ? -1 : 0;
     sec.dataset.security = security;
@@ -939,6 +958,7 @@
     const chip = z.group == null ? null : tabsEl.querySelector('.gchip[data-gid="' + z.group + '"]');
     if (chip) chip.closest(".gtrack").classList.add("drop-target");
   };
+  rb.snapLogos = snapLogos;
   rb.dragZone = (token, z) => { if (drag && drag.moved && drag.token === token && drag.where === "strip") showZone(z); };
   rb.dragState = () => (drag ? (drag.moved ? "dragging" : "pressed") : "idle") +
     ($("dropmark").classList.contains("on") ? "+marker" : "") + (tabsEl.querySelector(".drop-target") ? "+highlight" : "");
@@ -1051,7 +1071,13 @@
     }
     if (to >= 0) { all[to].focus(); e.preventDefault(); }
   });
-  window.addEventListener("resize", () => { if (state) layoutTabs(); });
+  window.addEventListener("resize", () => { if (state) layoutTabs(); snapSoon(); });
+  // Positions settle after the tab animations and when the display scale changes.
+  document.addEventListener("animationend", snapSoon, true);
+  document.addEventListener("transitionend", snapSoon, true);
+  const watchDpr = () => matchMedia("(resolution: " + devicePixelRatio + "dppx)").addEventListener("change", () => { snapSoon(); watchDpr(); }, { once: true });
+  watchDpr();
+  document.fonts && document.fonts.ready.then(snapSoon);
   window.addEventListener("contextmenu", (e) => { if (e.target !== addr && e.target !== fi) e.preventDefault(); });
 
   post({ cmd: "ready" });

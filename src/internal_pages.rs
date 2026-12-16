@@ -137,14 +137,13 @@ mod tests {
             let s = inline_svg(svg);
             assert!(s.starts_with("<svg") && s.ends_with("</svg>"), "{s}");
             assert!(!s.contains("metadata") && !s.contains("c2pa") && !s.contains("<title"));
-            assert!(
-                s.contains("clip-path") && s.len() < 1200,
-                "{} bytes",
-                s.len()
-            );
+            // Plain non-overlapping shapes: no clip paths (a clipped edge showed a light fringe),
+            // and no ids, so the shell can inline copies of it side by side.
+            assert!(!s.contains("clipPath") && !s.contains("clip-path") && !s.contains(" id="));
+            assert!(s.len() < 32 * 1024, "{} bytes", s.len());
         }
         let shell = compose("<div><!--@LOGO_SMALL@--></div>");
-        assert!(shell.contains("ferrix-orb-s") && !shell.contains("@LOGO"));
+        assert!(shell.contains("<svg") && !shell.contains("@LOGO"));
     }
 
     #[test]

@@ -58,9 +58,24 @@ window.rbReceive = (msg) => {
     link.href = "/_rb/logo-small.svg";
     document.head.appendChild(link);
   }
-  const ready = () => fxIcons();
+  // The Ferrix logo on whole device pixels (a fractional position resamples its edges into a
+  // light fringe): shift it by under a device pixel with relative positioning, never a transform.
+  const snapLogos = () => {
+    const dpr = devicePixelRatio || 1;
+    const els = document.querySelectorAll('img[src^="/_rb/logo"]');
+    for (const el of els) { el.style.position = "relative"; el.style.left = el.style.top = "0px"; }
+    for (const el of els) {
+      const r = el.getBoundingClientRect();
+      el.style.left = (Math.round(r.left * dpr) / dpr - r.left) + "px";
+      el.style.top = (Math.round(r.top * dpr) / dpr - r.top) + "px";
+    }
+  };
+  const ready = () => { fxIcons(); snapLogos(); };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready);
   else ready();
+  addEventListener("load", snapLogos);
+  addEventListener("resize", snapLogos);
+  document.fonts && document.fonts.ready.then(snapLogos);
 })();
 
 // Settings-style rows (.set): name each control after the row's title and describe it with the
