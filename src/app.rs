@@ -542,6 +542,7 @@ impl App {
             .map_err(|e| eprintln!("[app] window creation failed: {e}"))
             .ok()?;
         let wid = window.id();
+        crate::perf::mark(crate::perf::Mark::Window);
         let dark = private || self.dark_for(private, &window);
         let mica = crate::frame::install(HWND(window.hwnd() as _), dark);
         if let Some([x, y, w, h]) = bounds {
@@ -1091,6 +1092,8 @@ impl App {
         self.hide_omni(wid);
         if let Some(w) = self.windows.get(&wid) {
             w.layout();
+            // Minimized or restored: hide or show the page.
+            w.sync_visibility();
         }
         // Caption-button bounds and the maximized state change with the size.
         self.push_state(wid);
@@ -3277,6 +3280,7 @@ impl App {
             return;
         };
         if !started {
+            crate::perf::mark(crate::perf::Mark::FirstPage);
             // Take the hover-card picture once the page had a moment to paint.
             let proxy = self.proxy.clone();
             std::thread::spawn(move || {
@@ -4506,6 +4510,7 @@ impl App {
     ) {
         match msg {
             Msg::Ready => {
+                crate::perf::mark(crate::perf::Mark::Toolbar);
                 if let Some(w) = self.windows.get_mut(&wid) {
                     w.chrome_ready = true;
                     for js in std::mem::take(&mut w.pending_chrome_js) {

@@ -304,11 +304,13 @@ impl BrowserWindow {
         self.tabs.find_mut(|t| t.id == id)
     }
 
-    /// Show only the active tab's webview.
+    /// Show only the active tab's webview; none while the window is minimized (hidden pages are
+    /// throttled by the engine, so a minimized window costs almost no CPU).
     pub fn sync_visibility(&self) {
         let active = self.tabs.active().map(|t| t.id);
+        let minimized = self.window.is_minimized();
         for t in self.tabs.iter() {
-            let _ = t.webview.set_visible(Some(t.id) == active);
+            let _ = t.webview.set_visible(Some(t.id) == active && !minimized);
         }
     }
 

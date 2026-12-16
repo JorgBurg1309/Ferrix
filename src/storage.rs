@@ -6,6 +6,65 @@ use serde::{Serialize, de::DeserializeOwned};
 use std::fs;
 use std::io;
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::mpsc::{Sender, channel};
+
+/// Files are written by one background thread, in order, so the UI never waits for the disk.
+enum Job {
+    Write { path: PathBuf, bytes: Vec<u8> },
+    Flush(Sender<()>),
+}
+
+static WRITER: Mutex<Option<Sender<Job>>> = Mutex::new(None);
+
+fn writer() -> Option<Sender<Job>> {
+    let mut w = WRITER.lock().ok()?;
+    if w.is_none() {
+        let (tx, rx) = channel::<Job>();
+        let spawned = std::thread::Builder::new()
+            .name("ferrix-storage".into())
+            .spawn(move || {
+                for job in rx {
+                    match job {
+                        Job::Write { path, bytes } => {
+                            if let Err(e) = write_atomic(&path, &bytes) {
+                                eprintln!("[storage] could not save {}: {e}", path.display());
+                            }
+                        }
+                        Job::Flush(done) => {
+                            let _ = done.send(());
+                        }
+                    }
+                }
+            });
+        if spawned.is_ok() {
+            *w = Some(tx);
+        }
+    }
+    w.clone()
+}
+
+/// Write a file atomically: a temp file next to it, then rename over it.
+fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    fs::write(&tmp, bytes)?;
+    fs::rename(&tmp, path)
+}
+
+/// Wait (up to 5 s) until every save asked for so far is on disk. Call before exiting.
+pub fn flush_writes() {
+    let tx = WRITER.lock().ok().and_then(|w| w.clone());
+    if let Some(tx) = tx {
+        let (done, wait) = channel();
+        if tx.send(Job::Flush(done)).is_ok() {
+            let _ = wait.recv_timeout(std::time::Duration::from_secs(5));
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct Storage {
@@ -40,6 +99,8 @@ impl Storage {
         let Some(dir) = &self.dir else {
             return T::default();
         };
+        // Read what was saved last, not an older file.
+        flush_writes();
         let path = dir.join(name);
         match fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
@@ -55,18 +116,20 @@ impl Storage {
         }
     }
 
-    /// Atomically save `value` as `name` (write temp file, then rename).
-    /// A no-op for memory-only storage.
+    /// Save `value` as `name`: serialized now, written atomically (temp file, then rename) by
+    /// the background writer. A no-op for memory-only storage.
     pub fn save<T: Serialize>(&self, name: &str, value: &T) -> io::Result<()> {
         let Some(dir) = &self.dir else {
             return Ok(());
         };
-        fs::create_dir_all(dir)?;
         let path = dir.join(name);
-        let tmp = dir.join(format!("{name}.tmp"));
         let bytes = serde_json::to_vec_pretty(value).map_err(io::Error::other)?;
-        fs::write(&tmp, bytes)?;
-        fs::rename(&tmp, &path)
+        match writer() {
+            Some(w) => w
+                .send(Job::Write { path, bytes })
+                .map_err(|_| io::Error::other("storage writer stopped")),
+            None => write_atomic(&path, &bytes),
+        }
     }
 
     #[cfg(test)]
@@ -75,6 +138,7 @@ impl Storage {
         let Some(dir) = &self.dir else {
             return Ok(());
         };
+        flush_writes();
         match fs::remove_file(dir.join(name)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),

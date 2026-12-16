@@ -18,6 +18,7 @@ mod nav_errors;
 mod net;
 mod omnibox;
 mod page_menu;
+mod perf;
 mod permissions;
 mod pip;
 mod popups;
@@ -47,6 +48,7 @@ use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 
 fn main() {
+    perf::start();
     // Installer hooks: register with Windows as a browser, or remove that, then exit.
     if let Some(flag) = std::env::args()
         .nth(1)
@@ -120,11 +122,13 @@ fn main() {
             Event::LoopDestroyed => {
                 app.flush();
                 app.cleanup_private_data(true);
+                storage::flush_writes();
             }
             _ => {}
         }
         if app.windows.is_empty() {
             app.flush();
+            storage::flush_writes();
             *control_flow = ControlFlow::Exit;
             return;
         }
