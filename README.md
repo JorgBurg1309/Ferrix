@@ -128,7 +128,9 @@ Ferrix as a browser Windows can make the default, and can be removed from Settin
 Uninstalling asks before deleting your browsing data.
 
 To build the installer yourself, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run
-`tools/build_installer.sh` (Git Bash); it builds the release exe and writes `dist/Ferrix-Setup-<version>.exe`.
+`tools/build_installer.sh` (Git Bash); it builds the release exe with both engines and writes
+`dist/Ferrix-Setup-<version>.exe` (about 34 MB). It needs the Servo setup from `docs/SERVO_SETUP.md`;
+`FERRIX_NO_SERVO=1 tools/build_installer.sh` builds a WebView2-only installer (about 5 MB) without it.
 
 ## Requirements
 

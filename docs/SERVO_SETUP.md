@@ -80,7 +80,8 @@ A plain debug build of Servo is very slow at run time (pages take seconds to lay
 dependencies, giving `target/dev-servo/ferrix.exe`.
 
 Times on a Ryzen 7 9800X3D: a clean release build of the Servo library took about 4.5 minutes; the
-ANGLE backend adds about 3 minutes once. Servo makes `ferrix.exe` roughly 110 MB larger.
+ANGLE backend adds about 3 minutes once; the release build of Ferrix with Servo took 5.8 minutes. Servo makes
+the release `ferrix.exe` about 115 MB larger (10.2 MB without Servo, 125.7 MB with it).
 
 ## 7. Check that it works
 
