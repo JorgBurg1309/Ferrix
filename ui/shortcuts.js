@@ -44,7 +44,7 @@
     "F11": "fullscreen", "F9": "toggleReader",
     "Ctrl+H": "history", "Ctrl+J": "downloads", "Ctrl+D": "bookmark", "Ctrl+Shift+B": "toggleBookmarksBar",
     "Ctrl+Shift+O": "bookmarks", "Ctrl+N": "newWindow", "Ctrl+Shift+N": "newPrivateWindow",
-    "F12": "devtools", "Ctrl+Shift+I": "devtools", "Ctrl+P": "print", "Ctrl+S": "savePage", "Ctrl+U": "viewSource", "Ctrl+Shift+Delete": "clearData",
+    "F12": "devtools", "Ctrl+Shift+I": "devtools", "Ctrl+P": "print", "Ctrl+S": "savePage", "Ctrl+Shift+S": "screenshotVisible", "Ctrl+U": "viewSource", "Ctrl+Shift+Delete": "clearData",
     "Ctrl+,": "settings", "Ctrl+/": "shortcuts", "Ctrl+Shift+W": "closeWindow",
     "Alt+F": "menu",
   };

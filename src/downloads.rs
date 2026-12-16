@@ -126,6 +126,13 @@ impl Downloads {
         id
     }
 
+    /// Register a file Ferrix wrote itself (a screenshot) as a finished download.
+    pub fn add_completed(&mut self, url: &str, path: &Path, size: u64, now: i64) -> u64 {
+        let id = self.start(url, path, Some(size), now);
+        self.finish(id, DownloadState::Completed, None, None, now);
+        id
+    }
+
     pub fn progress(&mut self, id: u64, received: u64, total: Option<u64>) -> bool {
         match self.get_mut(id) {
             Some(d) if d.state.is_active() => {
@@ -276,6 +283,17 @@ mod tests {
     use super::*;
     use crate::storage::test_util::TempDir;
     use std::collections::HashSet;
+
+    #[test]
+    fn completed_entries() {
+        let mut d = Downloads::default();
+        let id = d.add_completed("https://x/", Path::new("C:/dl/Screenshot.png"), 42, 7);
+        let item = d.get(id).unwrap();
+        assert_eq!(item.state, DownloadState::Completed);
+        assert_eq!((item.received_bytes, item.total_bytes), (42, Some(42)));
+        assert_eq!(item.filename, "Screenshot.png");
+        assert_eq!(d.active_count(), 0);
+    }
 
     #[test]
     fn lifecycle() {

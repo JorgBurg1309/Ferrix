@@ -65,6 +65,13 @@
   #private-badge { display: none; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: var(--r-pill);
     background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; margin-right: 4px; }
   :root.private #private-badge { display: flex; }
+  /* Short confirmation next to the downloads button ("Screenshot saved"). */
+  #notice { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; margin-right: 4px;
+    border-radius: var(--r-pill); background: var(--secondary-soft); color: var(--secondary); font-size: 12px;
+    font-weight: 600; white-space: nowrap; opacity: 0; transform: translateY(-4px); pointer-events: none;
+    transition: opacity 200ms var(--ease), transform 200ms var(--ease); }
+  #notice:empty { display: none; }
+  #notice.show { opacity: 1; transform: none; }
   #dl-btn { display: none; }
   #dl-btn.show { display: inline-flex; }
   #dl-btn .badge { position: absolute; right: 1px; bottom: 1px; min-width: 15px; height: 15px; border-radius: var(--r-pill);
@@ -219,6 +226,7 @@
     <div class="drag-fill drag"></div>
     <div id="private-badge"><i data-icon="private" data-size="16"></i>Private</div>
     <button class="ibtn" id="ts-btn" aria-label="Search tabs" aria-haspopup="dialog" title="Search tabs (Ctrl+Shift+A)"><i data-icon="tabSearch"></i></button>
+    <div id="notice" role="status" aria-live="polite"></div>
     <button class="ibtn" id="dl-btn" aria-label="Downloads" title="Downloads (Ctrl+J)"><i data-icon="download"></i><span class="badge" id="dl-badge"></span></button>
     <button class="ibtn" id="menu" aria-label="Menu" aria-haspopup="menu" title="Menu (Alt+F)"><i data-icon="menu"></i></button>
     <div id="winbtns">
@@ -478,6 +486,18 @@
     },
   };
   // Where a permission prompt goes: under the site icon, like the site info popup.
+  // A short status message in the toolbar (e.g. "Screenshot saved"), gone after a few seconds.
+  let noticeTimer = 0;
+  rb.notice = (text) => {
+    const n = $("notice");
+    clearTimeout(noticeTimer);
+    n.textContent = text;
+    requestAnimationFrame(() => n.classList.add("show"));
+    noticeTimer = setTimeout(() => {
+      n.classList.remove("show");
+      noticeTimer = setTimeout(() => { n.textContent = ""; }, 250);
+    }, 3500);
+  };
   rb.permAnchor = () => {
     const r = $("sec").getBoundingClientRect();
     post({ cmd: "permissionAnchor", x: Math.max(4, r.left - 8), y: $("omnibox").getBoundingClientRect().bottom + 6 });

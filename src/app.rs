@@ -135,6 +135,11 @@ pub enum UserEvent {
     },
     /// Right-click in a page: show the page menu.
     PageMenu(crate::page_menu::Request),
+    /// A page screenshot is ready (None: it failed).
+    Screenshot {
+        tab: TabId,
+        png: Option<Vec<u8>>,
+    },
     /// HTTPS-only mode stopped a navigation to http address `from`: load `to` instead.
     HttpsUpgrade {
         tab: TabId,
@@ -1504,6 +1509,49 @@ impl App {
         }
     }
 
+    /// Write a page screenshot into the download folder and list it under downloads.
+    fn save_screenshot(&mut self, tab: TabId, png: Option<Vec<u8>>) {
+        let Some(wid) = self.window_of_tab(tab) else {
+            return;
+        };
+        let private = self.is_private(wid);
+        let url = self
+            .windows
+            .get(&wid)
+            .and_then(|w| w.tab(tab))
+            .map(|t| t.url.clone())
+            .unwrap_or_default();
+        let saved = png.and_then(|png| {
+            let dir = downloads::normalize_dir(&self.download_dir.borrow());
+            std::fs::create_dir_all(&dir).ok()?;
+            let name = crate::screenshot::file_name_now();
+            let path = downloads::unique_path(&dir, &name, |p| p.exists());
+            std::fs::write(&path, &png).ok()?;
+            Some((path, png.len() as u64))
+        });
+        let text = match saved {
+            Some((path, size)) => {
+                eprintln!("[screenshot] saved {}", path.display());
+                let p = self.profile_mut(private);
+                let id = p
+                    .downloads
+                    .add_completed(&url, &path, size, crate::storage::now_ms());
+                p.downloads_dirty = true;
+                p.downloads_seen = true;
+                self.push_state_all(private);
+                self.refresh_downloads(private, Some(id));
+                "Screenshot saved to downloads"
+            }
+            None => {
+                eprintln!("[screenshot] failed");
+                "Could not take a screenshot"
+            }
+        };
+        if let Some(w) = self.windows.get_mut(&wid) {
+            w.chrome_js(js_call("rb.notice", &json!(text)));
+        }
+    }
+
     fn on_download(&mut self, ev: DownloadEvent) {
         let now = crate::storage::now_ms();
         match ev {
@@ -2705,6 +2753,7 @@ impl App {
             }
             UserEvent::HttpsUpgrade { tab, from, to } => self.https_upgrade(tab, from, to),
             UserEvent::PageMenu(req) => self.open_page_menu(req),
+            UserEvent::Screenshot { tab, png } => self.save_screenshot(tab, png),
             UserEvent::PermissionNext { window } => self.show_permission_prompt(window),
             UserEvent::ClearedOnExit { window } => {
                 let _ = std::fs::remove_file(&self.clear_marker);
@@ -4825,6 +4874,17 @@ impl App {
             "pictureInPicture" => {
                 if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
                     let _ = t.webview.evaluate_script(&crate::pip::toggle_script(None));
+                }
+            }
+            "screenshot" | "screenshotVisible" | "screenshotFull" => {
+                let area = crate::screenshot::Area::from_action(name);
+                if let (Some(area), Some(t)) =
+                    (area, self.windows.get(&wid).and_then(|w| w.active_tab()))
+                {
+                    let (tab, proxy) = (t.id, self.proxy.clone());
+                    crate::wv2::capture_page(&t.webview, area, move |png| {
+                        let _ = proxy.send_event(UserEvent::Screenshot { tab, png });
+                    });
                 }
             }
             "viewSource" => {

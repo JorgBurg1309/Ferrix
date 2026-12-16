@@ -366,6 +366,61 @@ pub fn reload_ignoring_cache(webview: &WebView) {
     cdp(webview, "Page.reload", r#"{"ignoreCache":true}"#);
 }
 
+/// Run a DevTools protocol method and get its JSON answer (None when it failed).
+fn cdp_call(
+    core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2,
+    method: &str,
+    params: &str,
+    done: impl FnOnce(Option<String>) + 'static,
+) {
+    use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
+    let method = windows::core::HSTRING::from(method);
+    let params = windows::core::HSTRING::from(params);
+    // `done` is called exactly once: by the handler, or here when the call itself fails.
+    let done = std::rc::Rc::new(std::cell::RefCell::new(Some(done)));
+    let in_handler = done.clone();
+    let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |hr, json| {
+        if let Some(f) = in_handler.borrow_mut().take() {
+            f(hr.is_ok().then_some(json));
+        }
+        Ok(())
+    }));
+    let started = unsafe { core.CallDevToolsProtocolMethod(&method, &params, &handler) };
+    if started.is_err()
+        && let Some(f) = done.borrow_mut().take()
+    {
+        f(None);
+    }
+}
+
+/// Capture the page as PNG: the visible part, or the whole page.
+pub fn capture_page(
+    webview: &WebView,
+    area: crate::screenshot::Area,
+    done: impl FnOnce(Option<Vec<u8>>) + 'static,
+) {
+    use crate::screenshot::{Area, decode_capture, full_params, visible_params};
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
+    fn shoot(core: &ICoreWebView2, params: String, done: Box<dyn FnOnce(Option<Vec<u8>>)>) {
+        cdp_call(core, "Page.captureScreenshot", &params, move |answer| {
+            done(answer.as_deref().and_then(decode_capture))
+        });
+    }
+    let core = webview.webview();
+    match area {
+        Area::Visible => shoot(&core, visible_params(), Box::new(done)),
+        Area::Full => {
+            let c = core.clone();
+            cdp_call(&core, "Page.getLayoutMetrics", "{}", move |m| {
+                match m.as_deref().and_then(full_params) {
+                    Some(params) => shoot(&c, params, Box::new(done)),
+                    None => done(None),
+                }
+            });
+        }
+    }
+}
+
 /// Run a DevTools protocol method on a webview (tests use it for real mouse input).
 pub fn cdp(webview: &WebView, method: &str, params: &str) {
     use webview2_com::CallDevToolsProtocolMethodCompletedHandler;

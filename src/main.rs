@@ -23,6 +23,7 @@ mod privacy_signals;
 mod profile;
 mod reader;
 mod save_page;
+mod screenshot;
 mod session;
 mod settings;
 mod site_data;
