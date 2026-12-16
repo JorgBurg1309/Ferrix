@@ -4,7 +4,7 @@ Ferrix is a desktop web browser for Windows, written in Rust. Pages are rendered
 system **WebView2** runtime through [`wry`](https://crates.io/crates/wry), and
 windows are created with [`tao`](https://crates.io/crates/tao). The browser UI (tab strip,
 toolbar, bookmarks bar, find bar, menus) is a small HTML/CSS/JS layer in its own webview; all
-logic and storage live in Rust. See `DECISIONS.md` for why and `DESIGN.md` for the look.
+logic and storage live in Rust. See `DECISIONS.md` for why and `DESIGN.md` for the look (all design tokens live in `ui/theme.css`; `DESIGN_AUDIT.md` is the phase 4 audit).
 
 **Two engines.** Besides WebView2, Ferrix can draw pages with [Servo](https://servo.org/) 0.6 (the
 web engine written in Rust), as an experimental option: right-click a tab and choose *Reopen in
@@ -36,7 +36,7 @@ bar shows which tabs use it; `ferrix://engines` lists what works where, and `ENG
 - Reader view (F9) with font size, serif/sans and light/sepia/dark choices.
 - Built-in PDF viewer, print (Ctrl+P), save page as (Ctrl+S).
 - Screenshots of the visible part (Ctrl+Shift+S) or the full page, saved to Downloads.
-- Picture in picture for videos (right-click a video or use the menu).
+- Picture in picture for videos (right-click a video, or Menu > More tools).
 - Right-click menus for pages, links, images, selected text, video and audio.
 - Developer tools (F12) and view source (Ctrl+U).
 
@@ -118,7 +118,7 @@ The full list is at `ferrix://shortcuts` (Ctrl+/).
 
 With the keyboard in the tab strip: Left/Right (Up/Down for side tabs) move between tabs,
 Home/End jump to the first/last, Enter selects, Delete closes, Shift+F10 opens the tab menu.
-In menus: Up/Down, Enter, Esc.
+In menus: Up/Down, Enter, Esc; Right opens a sub-page ("Appearance", "More tools"), Left goes back.
 
 ## Install
 
