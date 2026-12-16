@@ -17,6 +17,11 @@
 //! - `screen <name>`        capture the window from the screen (tools/screen.ps1; shows
 //!   Mica and the caption buttons, needs an unlocked desktop)
 //! - `tool <name>`          run `tools/<name>.ps1` (e.g. `hittest`) and log its output
+//! - `mouse to <ms> <js>`   move the real cursor (SendInput) in a straight line over <ms> to
+//!   the point the JS returns as `[x, y]` in client CSS px of the focused window's UI (may lie
+//!   outside the window); the script goes on at once, so `wait` after it
+//! - `mouse down` / `mouse up`  press / release the real left button where the cursor is
+//! - `mouse key <hex vk>`   press a real key (e.g. `mouse key 1B` = Escape)
 //! - `log <text>`           write a marker line to the log
 //! - `quit`                 close all windows and exit
 //!
@@ -44,6 +49,8 @@ pub enum Command {
     /// Move the focused window to a logical screen position.
     MoveWindow(f64, f64),
     Log(String),
+    /// Move the real cursor over `.0` ms to the client point the JS `.1` returns.
+    MouseTo(u64, String),
     /// Paste the active Servo page into the screenshot just taken (Servo builds).
     #[cfg(feature = "servo-engine")]
     OverlayServo(String),
@@ -153,6 +160,26 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                         let _ = proxy.send_event(UserEvent::Automation(Command::OverlayServo(out)));
                         std::thread::sleep(std::time::Duration::from_millis(1500));
                     }
+                    continue;
+                }
+                "mouse" => {
+                    let (op, rest) = arg.split_once(' ').unwrap_or((arg.as_str(), ""));
+                    match op {
+                        "down" | "up" => crate::real_input::left(op == "down"),
+                        "key" => crate::real_input::key(
+                            u16::from_str_radix(rest.trim().trim_start_matches("0x"), 16)
+                                .unwrap_or(0),
+                        ),
+                        "to" => {
+                            let (ms, js) = rest.split_once(' ').unwrap_or(("300", rest));
+                            let _ = proxy.send_event(UserEvent::Automation(Command::MouseTo(
+                                ms.parse().unwrap_or(300),
+                                js.to_string(),
+                            )));
+                        }
+                        _ => {}
+                    }
+                    log(&format!("mouse {arg}"));
                     continue;
                 }
                 "chrome" => Command::Chrome(arg),

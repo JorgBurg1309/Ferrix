@@ -26,8 +26,37 @@ pub enum Msg {
     CloseTab {
         id: u64,
     },
+    /// `hold`: a press on the tab that may become a drag; keyboard focus stays in the tab
+    /// strip (Escape cancels the drag) until `tabDragEnd`.
     ActivateTab {
         id: u64,
+        #[serde(default)]
+        hold: bool,
+    },
+    /// A tab is being dragged in the strip: the strip's fresh layout and the pointer. The answer
+    /// is `rb.dragZone(token, zone)` (insertion marker and the group to highlight).
+    TabDragOver {
+        id: u64,
+        token: u64,
+        layout: crate::tab_drop::Layout,
+    },
+    /// A press on a tab ended. `moved`: it was a drag. `at`: where the button was let go:
+    /// "strip" (dropped there, decided from `layout`), "away" (elsewhere in the window: no
+    /// change), "outside" (outside the window, at `screen_x`/`screen_y`: into the window under
+    /// the pointer, or a new window when `far`), "cancel" (Escape, lost capture, focus lost).
+    TabDragEnd {
+        id: u64,
+        #[serde(default)]
+        moved: bool,
+        at: String,
+        #[serde(default)]
+        layout: Option<crate::tab_drop::Layout>,
+        #[serde(default)]
+        screen_x: f64,
+        #[serde(default)]
+        screen_y: f64,
+        #[serde(default)]
+        far: bool,
     },
     MoveTab {
         id: u64,
@@ -515,6 +544,30 @@ mod tests {
                 group: None
             }
         );
+        let (m, _) = Msg::parse(
+            r#"{"cmd":"tabDragEnd","id":3,"moved":true,"at":"strip","layout":{"vertical":false,"x":10,"y":5,"tabs":[{"id":3,"r":[0,0,100,28]}],"groups":[{"id":2,"chip":[104,0,160,28],"track":[101,0,300,32]}]}}"#,
+        )
+        .unwrap();
+        let Msg::TabDragEnd {
+            id: 3,
+            moved: true,
+            at,
+            layout: Some(l),
+            far: false,
+            ..
+        } = m
+        else {
+            panic!("{m:?}");
+        };
+        assert_eq!(at, "strip");
+        assert_eq!(
+            (l.tabs[0].id, l.tabs[0].r.0[2], l.groups[0].track.0[2]),
+            (3, 100.0, 300.0)
+        );
+        let (m, _) = Msg::parse(r#"{"cmd":"activateTab","id":4,"hold":true}"#).unwrap();
+        assert_eq!(m, Msg::ActivateTab { id: 4, hold: true });
+        let (m, _) = Msg::parse(r#"{"cmd":"activateTab","id":4}"#).unwrap();
+        assert_eq!(m, Msg::ActivateTab { id: 4, hold: false });
         let (m, _) = Msg::parse(r#"{"cmd":"setTabEngine","engine":"servo"}"#).unwrap();
         assert_eq!(
             m,

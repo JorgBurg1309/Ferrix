@@ -365,6 +365,32 @@ impl BrowserWindow {
         self.tabs.iter().map(|t| t.group).collect()
     }
 
+    /// Where a tab dragged with the pointer in `layout` lands in this window's strip
+    /// (`tab_drop::drop_zone`); `pinned` for a pinned tab (from this window or another).
+    pub fn drop_zone(
+        &self,
+        id: TabId,
+        pinned: bool,
+        layout: &crate::tab_drop::Layout,
+    ) -> Option<crate::tab_drop::Drop> {
+        let slots: Vec<_> = self
+            .tabs
+            .iter()
+            .map(|t| crate::tab_drop::Slot {
+                id: t.id,
+                group: t.group,
+                pinned: t.pinned,
+            })
+            .collect();
+        let shut: Vec<_> = self
+            .groups
+            .iter()
+            .filter(|g| g.collapsed)
+            .map(|g| g.id)
+            .collect();
+        crate::tab_drop::drop_zone(&slots, &shut, id, pinned, layout)
+    }
+
     pub fn group_mut(
         &mut self,
         id: crate::tab_groups::GroupId,

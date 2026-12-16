@@ -30,6 +30,7 @@ mod popups;
 mod privacy_signals;
 mod profile;
 mod reader;
+mod real_input;
 mod save_page;
 mod screenshot;
 #[cfg(feature = "servo-engine")]
@@ -40,6 +41,7 @@ mod single_instance;
 mod site_data;
 mod spellcheck;
 mod storage;
+mod tab_drop;
 mod tab_groups;
 mod tab_search;
 mod tabs;

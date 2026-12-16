@@ -107,13 +107,13 @@ pub enum UserEvent {
         url: String,
         body: String,
     },
-    /// Where a tab dragged from window `from` goes in window `to`'s tab strip.
-    TabDropIndex {
+    /// Window `to`'s tab strip layout, with the pointer where a tab from window `from` was let
+    /// go (`None`: it could not be measured; the tab goes to the end).
+    TabDropLayout {
         from: WindowId,
         to: WindowId,
         tab: TabId,
-        index: usize,
-        group: Option<GroupId>,
+        layout: Option<crate::tab_drop::Layout>,
     },
     /// Memory saver: time to look for background tabs to suspend.
     MemoryTick,
@@ -757,22 +757,22 @@ impl App {
         y: f64,
     ) {
         if let Some((dst, cx, cy)) = self.tab_drop_target(wid, x, y) {
-            // Ask the target's tab strip where the tab goes; the answer comes back as
-            // `UserEvent::TabDropIndex`.
+            // Ask the target's tab strip for its layout with the pointer there; the drop is
+            // decided from it (`tab_drop`) when it comes back as `UserEvent::TabDropLayout`.
             let proxy = self.proxy.clone();
-            let js = format!("rb.dropIndex({cx},{cy})");
+            let js = format!("JSON.stringify(rb.dragLayout({cx},{cy}))");
             let _ = self.windows[&dst]
                 .chrome
                 .evaluate_script_with_callback(&js, move |r| {
-                    // "index,group" (group empty when the drop is outside every group).
-                    let r = r.trim().trim_matches('"');
-                    let (i, g) = r.split_once(',').unwrap_or((r, ""));
-                    let _ = proxy.send_event(UserEvent::TabDropIndex {
+                    // The result is the JSON text of a JSON string.
+                    let layout = serde_json::from_str::<String>(&r)
+                        .ok()
+                        .and_then(|s| serde_json::from_str(&s).ok());
+                    let _ = proxy.send_event(UserEvent::TabDropLayout {
                         from: wid,
                         to: dst,
                         tab: id,
-                        index: i.parse::<usize>().unwrap_or(usize::MAX),
-                        group: g.parse().ok(),
+                        layout,
                     });
                 });
         } else {
@@ -1470,6 +1470,26 @@ impl App {
     }
 
     fn activate_index(&mut self, wid: WindowId, idx: usize) {
+        self.activate_index_focus(wid, idx, true);
+    }
+
+    /// Give the active tab the keyboard focus: the address bar on an empty page, else the page.
+    fn focus_active(&mut self, wid: WindowId) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        let focus_address = w.active_tab().is_some_and(|t| t.display_url().is_empty());
+        if focus_address {
+            let _ = w.chrome.focus();
+            w.chrome_js("rb.focusAddress()".into());
+        } else if let Some(t) = w.active_tab() {
+            t.engine.focus();
+        }
+    }
+
+    /// `focus`: false while the tab is held in the tab strip (a press that may become a drag);
+    /// the strip keeps the keyboard focus until the press ends.
+    fn activate_index_focus(&mut self, wid: WindowId, idx: usize, focus: bool) {
         self.close_menu(wid);
         self.hide_hovercard(wid);
         self.hide_omni(wid);
@@ -1492,12 +1512,8 @@ impl App {
             g.collapsed = false;
         }
         w.sync_visibility();
-        let focus_address = w.active_tab().is_some_and(|t| t.display_url().is_empty());
-        if focus_address {
-            let _ = w.chrome.focus();
-            w.chrome_js("rb.focusAddress()".into());
-        } else if let Some(t) = w.active_tab() {
-            t.engine.focus();
+        if focus {
+            self.focus_active(wid);
         }
         self.after_change(wid);
     }
@@ -3594,13 +3610,25 @@ impl App {
                     t.thumb = Some(data);
                 }
             }
-            UserEvent::TabDropIndex {
+            UserEvent::TabDropLayout {
                 from,
                 to,
                 tab,
-                index,
-                group,
-            } => self.move_tab_to_window(from, to, tab, index, group),
+                layout,
+            } => {
+                let pinned = self
+                    .windows
+                    .get(&from)
+                    .and_then(|w| w.tab(tab))
+                    .is_some_and(|t| t.pinned);
+                let zone = layout.as_ref().and_then(|l| {
+                    self.windows
+                        .get(&to)
+                        .and_then(|w| w.drop_zone(tab, pinned, l))
+                });
+                let (index, group) = zone.map_or((usize::MAX, None), |d| (d.index, d.group));
+                self.move_tab_to_window(from, to, tab, index, group);
+            }
             UserEvent::TitleChanged { tab, title } => {
                 if let Some(wid) = self.window_of_tab(tab) {
                     if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) {
@@ -3671,6 +3699,26 @@ impl App {
                 let label = js.clone();
                 let _ = w.chrome.evaluate_script_with_callback(&js, move |r| {
                     automation::log(&format!("chrome {label} => {r}"));
+                });
+            }
+            C::MouseTo(ms, js) => {
+                let w = &self.windows[&wid];
+                let sf = w.window.scale_factor();
+                let origin = w.window.inner_position().unwrap_or_default();
+                let label = js.clone();
+                let _ = w.chrome.evaluate_script_with_callback(&js, move |r| {
+                    let Ok([x, y]) = serde_json::from_str::<[f64; 2]>(&r) else {
+                        automation::log(&format!("mouse to {label} => bad point {r}"));
+                        return;
+                    };
+                    let (sx, sy) = (
+                        origin.x + (x * sf).round() as i32,
+                        origin.y + (y * sf).round() as i32,
+                    );
+                    automation::log(&format!(
+                        "mouse to {label} => client {x},{y} screen {sx},{sy}"
+                    ));
+                    std::thread::spawn(move || crate::real_input::glide(sx, sy, ms));
                 });
             }
             C::Popup(js) => match self.windows[&wid].popup.as_ref() {
@@ -4701,6 +4749,9 @@ impl App {
         seq.remove(from);
         let group = if pinned {
             None
+        } else if group.is_some() && group == old_group && !seq.contains(&group) {
+            // The group's only tab, dropped back inside its own group.
+            group
         } else {
             crate::tab_groups::drop_group(&seq, to, group)
         };
@@ -4713,6 +4764,46 @@ impl App {
         {
             g.collapsed = false;
         }
+        self.after_change(wid);
+    }
+
+    /// A press on tab `id` in the strip ended (see `Msg::TabDragEnd`). A drop in the strip is
+    /// decided from the strip's layout at the release (`tab_drop`); anywhere else in the window,
+    /// or after a cancel, nothing changes; outside the window the tab goes into the window under
+    /// the pointer or, released far away, a new one. The keyboard focus held by the strip during
+    /// the press goes to the active tab.
+    #[allow(clippy::too_many_arguments)]
+    fn tab_drag_end(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        wid: WindowId,
+        id: TabId,
+        moved: bool,
+        at: &str,
+        layout: Option<crate::tab_drop::Layout>,
+        (sx, sy): (f64, f64),
+        far: bool,
+    ) {
+        if moved {
+            match at {
+                "strip" => {
+                    let zone = self.windows.get(&wid).and_then(|w| {
+                        let pinned = w.tab(id).is_some_and(|t| t.pinned);
+                        w.drop_zone(id, pinned, layout.as_ref()?)
+                    });
+                    if let Some(d) = zone {
+                        self.place_tab(wid, id, d.index, d.group);
+                    }
+                }
+                "outside" if far || self.tab_drop_target(wid, sx, sy).is_some() => {
+                    self.drop_tab_outside(target, wid, id, sx, sy);
+                    return;
+                }
+                _ => {}
+            }
+        }
+        self.focus_active(wid);
+        // The strip redraws from the current state (it held still during the drag).
         self.after_change(wid);
     }
 
@@ -5142,13 +5233,43 @@ impl App {
                 self.create_tab(wid, &url, None, true);
             }
             Msg::CloseTab { id } => self.close_tab(wid, id),
-            Msg::ActivateTab { id } => {
+            Msg::ActivateTab { id, hold } => {
                 if let Some(idx) = self.windows.get(&wid).and_then(|w| w.tab_index(id))
                     && self.windows[&wid].tabs.active_index() != idx
                 {
-                    self.activate_index(wid, idx);
+                    self.activate_index_focus(wid, idx, !hold);
                 }
             }
+            Msg::TabDragOver { id, token, layout } => {
+                if let Some(w) = self.windows.get_mut(&wid) {
+                    let pinned = w.tab(id).is_some_and(|t| t.pinned);
+                    let zone = match w.drop_zone(id, pinned, &layout) {
+                        Some(d) => {
+                            json!({"group": d.group, "marker": d.marker.0, "index": d.index})
+                        }
+                        None => serde_json::Value::Null,
+                    };
+                    w.chrome_js(format!("rb.dragZone({token},{zone})"));
+                }
+            }
+            Msg::TabDragEnd {
+                id,
+                moved,
+                at,
+                layout,
+                screen_x,
+                screen_y,
+                far,
+            } => self.tab_drag_end(
+                target,
+                wid,
+                id,
+                moved,
+                &at,
+                layout,
+                (screen_x, screen_y),
+                far,
+            ),
             Msg::DetachTab {
                 id,
                 screen_x,

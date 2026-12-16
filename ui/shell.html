@@ -192,6 +192,8 @@
   :root.vertical .gtrack.drop-target { border-radius: var(--r-btn); }
   .tab.shift, .gchip.shift { transition: transform var(--dur-base) var(--ease); }
   .tab.dragging.detaching { opacity: 0.6; }
+  #dropmark { position: fixed; z-index: 20; display: none; pointer-events: none; background: var(--accent); border-radius: var(--r-pill); }
+  #dropmark.on { display: block; }
 
   /* horizontal shelf */
   #shelf { position: absolute; left: 0; right: 0; top: calc(var(--inset) + var(--cmd-h)); height: var(--shelf-h); display: flex; align-items: flex-start;
@@ -317,6 +319,7 @@
   <button class="ibtn" id="newtab" aria-label="New tab" title="New tab (Ctrl+T)"><i data-icon="plus"></i></button>
 </div>
 <aside id="sidebar" class="drag" aria-label="Tabs"></aside>
+<div id="dropmark" aria-hidden="true"></div>
 <div id="bmbar" class="drag" role="toolbar" aria-label="Bookmarks bar"></div>
 <div id="findbar">
   <div id="find-wrap" role="search">
@@ -613,34 +616,6 @@
         $("find-wrap").classList.toggle("nomatch", !!s.find.query && !s.find.count);
       }
     },
-    /** Index a tab dropped at client (x, y) gets in this window's tab strip. */
-    // A tab from another window let go at (x, y) over this strip: "index,group" (group empty
-    // outside every group). Over a group's track it goes into the group: at its start on the
-    // label, else after the members whose middle the pointer passed (at the end when collapsed).
-    // Rust decides the final membership (tab_groups::drop_group).
-    dropIndex(x, y) {
-      const T = $("tabs"), v = vertical(), p = v ? y : x;
-      const all = [...T.querySelectorAll(".tab")];
-      const mid = (r) => (v ? r.top + r.height / 2 : r.left + r.width / 2);
-      const after = (el) => all.indexOf(el) + 1;
-      for (const tr of T.querySelectorAll(".gtrack")) {
-        const r = tr.getBoundingClientRect();
-        if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
-        const gid = tr.querySelector(".gchip").dataset.gid;
-        const members = [...tr.querySelectorAll(".tab")];
-        if (tr.classList.contains("closed")) return after(members[members.length - 1]) + "," + gid;
-        let i = all.indexOf(members[0]);
-        for (const m of members) if (p > mid(m.getBoundingClientRect())) i = after(m);
-        return i + "," + gid;
-      }
-      let i = all.filter((t) => t.classList.contains("pinned")).length;
-      for (const c of T.children) {
-        const tab = c.classList.contains("tab") && !c.classList.contains("pinned");
-        if (!tab && !c.classList.contains("gtrack")) continue;
-        if (p > mid(c.getBoundingClientRect())) i = after(tab ? c : [...c.querySelectorAll(".tab")].pop());
-      }
-      return i + ",";
-    },
     // F6 / Shift+F6 panes, in order: address bar, tab strip, bookmarks bar (when shown); then the page.
     panes() {
       const list = [() => $("address")];
@@ -920,169 +895,122 @@
     const chip = tabsEl.querySelector('.gchip[data-gid="' + gid + '"]');
     if (chip) groupMenuAt(chip);
   });
-  // ---- drag a tab: it follows the pointer and moves through the strip as it goes, into and out
-  // of groups, while the other tabs slide aside. On release the strip's order is sent (placeTab).
-  // Pinned tabs move among the pinned ones only. Dragged well away from the strip: a new window.
-  const groupOf = (el) => { const tr = el.closest(".gtrack"); return tr ? Number(tr.querySelector(".gchip").dataset.gid) : null; };
-  const domOrder = () => [...tabsEl.querySelectorAll(".tab")].map((t) => Number(t.dataset.id));
+  // ---- drag a tab (DECISIONS.md "Tab drag"). A press holds the tab: it is captured
+  // (setPointerCapture) and never moved in the DOM while held (moving it would drop the capture), so
+  // the release reaches it wherever the pointer is. After 5 px it follows the pointer; where it lands
+  // is decided in Rust (tab_drop.rs) from the strip's fresh layout: on every move for the marker and
+  // the group highlight (rb.dragZone), and at release from the release position alone. Every way a
+  // press ends (release, pointercancel, lost capture, focus lost, Escape) goes through endPress.
+  let dragToken = 0;
+  const box = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  const stripBox = () => (vertical() ? $("sidebar") : $("shelf")).getBoundingClientRect();
+  // Where client (x, y) is for a drop: "strip", "away" (elsewhere in this window) or "outside".
+  const dropArea = (x, y) => {
+    const r = stripBox();
+    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return "strip";
+    return x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? "away" : "outside";
+  };
+  const farOut = (x, y) => x < -40 || y < -40 || x > innerWidth + 40 || y > innerHeight + 40;
+  // The strip as Rust's tab_drop::Layout, with the pointer at (x, y); the held tab without its offset.
+  rb.dragLayout = (x, y) => {
+    const tabs = [...tabsEl.querySelectorAll(".tab")].filter((t) => t.getClientRects().length).map((t) => {
+      const r = box(t);
+      if (drag && t === drag.el) { r[0] -= drag.tx; r[2] -= drag.tx; r[1] -= drag.ty; r[3] -= drag.ty; }
+      return { id: Number(t.dataset.id), r };
+    });
+    const groups = [...tabsEl.querySelectorAll(".gtrack")].map((tr) => {
+      const chip = tr.querySelector(".gchip");
+      return { id: Number(chip.dataset.gid), chip: box(chip), track: box(tr) };
+    });
+    return { vertical: vertical(), x, y, tabs, groups };
+  };
+  // The insertion marker and the highlighted group (null: neither).
+  const showZone = (z) => {
+    const m = $("dropmark");
+    tabsEl.querySelectorAll(".gtrack.drop-target").forEach((t) => t.classList.remove("drop-target"));
+    if (!z) { m.classList.remove("on"); return; }
+    const [l, t, r, b] = z.marker;
+    const across = l === r; // a line across a row of tabs (else across the sidebar)
+    m.style.left = (across ? l - 1 : l) + "px";
+    m.style.top = (across ? t : t - 1) + "px";
+    m.style.width = (across ? 2 : r - l) + "px";
+    m.style.height = (across ? b - t : 2) + "px";
+    m.classList.add("on");
+    const chip = z.group == null ? null : tabsEl.querySelector('.gchip[data-gid="' + z.group + '"]');
+    if (chip) chip.closest(".gtrack").classList.add("drop-target");
+  };
+  rb.dragZone = (token, z) => { if (drag && drag.moved && drag.token === token && drag.where === "strip") showZone(z); };
+  rb.dragState = () => (drag ? (drag.moved ? "dragging" : "pressed") : "idle") +
+    ($("dropmark").classList.contains("on") ? "+marker" : "") + (tabsEl.querySelector(".drop-target") ? "+highlight" : "");
+
   tabsEl.addEventListener("pointerdown", (e) => {
     const tab = e.target.closest(".tab");
     if (!tab || e.button !== 0) return;
     e.stopPropagation();
     if (e.target.closest(".close") || e.target.closest(".audio")) return;
+    if (drag) endPress(null, "cancel");
     const id = Number(tab.dataset.id);
-    post({ cmd: "activateTab", id });
-    // Show it active right away: the strip is not redrawn until the pointer is let go.
+    // Activated right away, but the keyboard focus stays here until the press ends (Escape).
+    post({ cmd: "activateTab", id, hold: true });
     tabsEl.querySelectorAll(".tab.active").forEach((t) => t.classList.remove("active"));
     tab.classList.add("active");
-    drag = { id, el: tab, startX: e.clientX, startY: e.clientY, moved: false, out: false, dirty: false,
-             tx: 0, ty: 0, order0: domOrder().join(), gid0: groupOf(tab) };
+    drag = { id, el: tab, pid: e.pointerId, startX: e.clientX, startY: e.clientY, moved: false, dirty: false,
+             tx: 0, ty: 0, token: ++dragToken, where: "strip", raf: 0, x: e.clientX, y: e.clientY };
     try { tab.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events in tests */ }
   });
 
-  // Move the dragged tab in the DOM; the tabs and group labels that move slide to their new place.
-  function moveDragged(insert) {
-    const others = [...tabsEl.querySelectorAll(".tab:not(.collapsed), .gchip")].filter((c) => c !== drag.el);
-    const before = new Map(others.map((c) => [c, c.getBoundingClientRect()]));
-    const prev = [drag.el.parentNode, drag.el.nextSibling];
-    insert();
-    if (drag.el.parentNode === prev[0] && drag.el.nextSibling === prev[1]) return;
-    // A tab takes its group's color from the track it is in.
-    drag.el.style.removeProperty("--gc");
-    drag.el.classList.toggle("grouped", !!drag.el.closest(".gtrack"));
-    for (const c of others) {
-      const a = before.get(c), b = c.getBoundingClientRect();
-      const dx = a.left - b.left, dy = a.top - b.top;
-      if (!dx && !dy) continue;
-      c.classList.remove("shift");
-      c.style.transform = "translate(" + dx + "px," + dy + "px)";
-      c.getBoundingClientRect();
-      c.classList.add("shift");
-      c.style.transform = "";
-    }
-  }
-
-  // Where the dragged (unpinned) tab goes for pointer position p along the strip.
-  function placeUnpinned(p, v) {
-    const el = drag.el;
-    const lo = (r) => (v ? r.top : r.left), hi = (r) => (v ? r.bottom : r.right), mid = (r) => (lo(r) + hi(r)) / 2;
-    const own = el.getBoundingClientRect();
-    if (p >= lo(own) - (v ? drag.ty : drag.tx) && p <= hi(own) - (v ? drag.ty : drag.tx)) return;
-    const isBefore = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-    const items = [...tabsEl.children].filter((c) => (c.classList.contains("tab") && !c.classList.contains("pinned")) || c.classList.contains("gtrack"));
-    if (!items.length) return;
-    const before = (n) => moveDragged(() => n.parentNode.insertBefore(el, n));
-    const after = (n) => moveDragged(() => n.parentNode.insertBefore(el, n.nextSibling));
-    // A tab under the pointer: within the dragged tab's own container it swaps once the pointer passes
-    // the tab's middle; coming from elsewhere (into or out of a group) it goes on the near side.
-    const overTab = (t) => {
-      const r = t.getBoundingClientRect(), m = mid(r);
-      if (el.parentNode === t.parentNode) {
-        if (isBefore(el, t) && p > m) after(t);
-        else if (isBefore(t, el) && p < m) before(t);
-      } else if (p < m) before(t); else after(t);
-    };
-    for (const c of items) {
-      if (c === el) continue;
-      const r = c.getBoundingClientRect();
-      if (p < lo(r) || p > hi(r)) continue;
-      if (c.classList.contains("tab")) return overTab(c);
-      // A group: its label's first half means "before the group", the rest "into the group".
-      const chip = c.querySelector(".gchip"), gtabs = c.querySelector(".gtabs");
-      const cr = chip.getBoundingClientRect();
-      if (p <= hi(cr)) {
-        if (p < mid(cr)) { if (el.parentNode !== tabsEl || el.nextSibling !== c) before(c); }
-        else if (c.classList.contains("closed")) { if (el.parentNode !== gtabs) moveDragged(() => gtabs.appendChild(el)); }
-        else if (gtabs.firstChild !== el) moveDragged(() => gtabs.insertBefore(el, gtabs.firstChild));
-        return;
-      }
-      const t = [...gtabs.querySelectorAll(".tab:not(.collapsed)")].find((m) => {
-        const mr = m.getBoundingClientRect();
-        return m !== el && p >= lo(mr) && p <= hi(mr);
-      });
-      if (t) overTab(t);
-      return;
-    }
-    // Past either end of the strip.
-    const first = items[0], last = items[items.length - 1];
-    if (p < lo(first.getBoundingClientRect())) { if (first !== el) before(first); }
-    else if (p > hi(last.getBoundingClientRect())) { if (last !== el) after(last); }
-  }
-
-  // Pinned tabs: swap with the pinned tab under the pointer (a row on the shelf, a grid in the sidebar).
-  function placePinned(x, y, v) {
-    const el = drag.el;
-    const pins = [...el.parentNode.querySelectorAll(".tab.pinned")];
-    const own = el.getBoundingClientRect();
-    const ox = own.left - drag.tx, oy = own.top - drag.ty;
-    if (x >= ox && x <= ox + own.width && (!v || (y >= oy && y <= oy + own.height))) return;
-    const t = pins.find((c) => {
-      if (c === el) return false;
-      const r = c.getBoundingClientRect();
-      return x >= r.left && x <= r.right && (!v || (y >= r.top && y <= r.bottom));
-    });
-    if (!t) return;
-    const r = t.getBoundingClientRect(), elFirst = pins.indexOf(el) < pins.indexOf(t);
-    if (v) moveDragged(() => t.parentNode.insertBefore(el, elFirst ? t.nextSibling : t));
-    else if (elFirst && x > r.left + r.width / 2) moveDragged(() => t.parentNode.insertBefore(el, t.nextSibling));
-    else if (!elFirst && x < r.left + r.width / 2) moveDragged(() => t.parentNode.insertBefore(el, t));
-  }
-
-  // Keep the dragged tab under the pointer (within the strip) wherever it sits in the layout now.
-  function followPointer(e, v) {
-    const el = drag.el, r = el.getBoundingClientRect(), box = tabsEl.getBoundingClientRect();
-    const baseX = r.left - drag.tx, baseY = r.top - drag.ty;
-    const free = el.classList.contains("pinned") && v;
-    if (!v || free) drag.tx = Math.max(box.left - baseX, Math.min(box.right - r.width - baseX, e.clientX - drag.grabX - baseX));
-    if (v || free) drag.ty = Math.max(box.top - baseY, Math.min(box.bottom - r.height - baseY, e.clientY - drag.grabY - baseY));
-    el.style.transform = "translate(" + drag.tx + "px," + drag.ty + "px)";
-  }
-
   tabsEl.addEventListener("pointermove", (e) => {
-    if (!drag) return;
-    const v = vertical();
-    if (!drag.moved && Math.abs(e.clientX - drag.startX) < 5 && Math.abs(e.clientY - drag.startY) < 5) return;
+    if (!drag || e.pointerId !== drag.pid) return;
+    // The button is up but no release came: end the press here.
+    if (!(e.buttons & 1)) { endPress(null, "cancel"); return; }
     if (!drag.moved) {
-      const r = drag.el.getBoundingClientRect();
-      drag.grabX = drag.startX - r.left;
-      drag.grabY = drag.startY - r.top;
+      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 5) return;
       drag.moved = true;
+      drag.base = drag.el.getBoundingClientRect();
+      drag.grabX = drag.startX - drag.base.left;
+      drag.grabY = drag.startY - drag.base.top;
       drag.el.classList.add("dragging");
       hideCard();
     }
-    // Dragged well away from the tab strip: detach into a new window on release.
-    const strip = (v ? $("sidebar") : $("shelf")).getBoundingClientRect();
-    drag.out = v ? e.clientX > strip.right + 40 || e.clientX < -30
-                 : e.clientY > strip.bottom + 40 || e.clientY < -30;
-    drag.el.classList.toggle("detaching", drag.out);
-    if (!drag.out) {
-      if (drag.el.classList.contains("pinned")) placePinned(e.clientX, e.clientY, v);
-      else placeUnpinned(v ? e.clientY : e.clientX, v);
-    }
-    followPointer(e, v);
+    const v = vertical(), d = drag, r = d.base, b = tabsEl.getBoundingClientRect();
+    d.x = e.clientX; d.y = e.clientY;
+    // Follow the pointer along the strip (and freely in the sidebar's pinned grid), kept inside it.
+    const free = v && d.el.classList.contains("pinned");
+    if (!v || free) d.tx = Math.max(b.left - r.left, Math.min(b.right - r.right, d.x - d.grabX - r.left));
+    if (v || free) d.ty = Math.max(b.top - r.top, Math.min(b.bottom - r.bottom, d.y - d.grabY - r.top));
+    d.el.style.transform = "translate(" + d.tx + "px," + d.ty + "px)";
+    d.where = dropArea(d.x, d.y);
+    d.el.classList.toggle("detaching", d.where === "outside" && farOut(d.x, d.y));
+    if (d.where !== "strip") { showZone(null); return; }
+    if (!d.raf) d.raf = requestAnimationFrame(() => {
+      d.raf = 0;
+      if (drag === d && d.where === "strip") post({ cmd: "tabDragOver", id: d.id, token: d.token, layout: rb.dragLayout(d.x, d.y) });
+    });
   });
-  const endDrag = (e) => {
-    if (!drag) return;
+
+  // End the press. how: "release" (the button was let go: e is that event) or "cancel".
+  function endPress(e, how) {
     const d = drag;
+    if (!d) return;
     drag = null;
+    if (d.raf) cancelAnimationFrame(d.raf);
+    try { if (d.el.hasPointerCapture(d.pid)) d.el.releasePointerCapture(d.pid); } catch (_) { /* gone */ }
     d.el.classList.remove("dragging", "detaching");
     d.el.style.transform = "";
-    if (d.moved && d.out && state) {
-      post({ cmd: "detachTab", id: d.id, screenX: e.screenX, screenY: e.screenY });
-    } else if (d.moved) {
-      const order = domOrder(), group = groupOf(d.el);
-      if (order.join() !== d.order0 || group !== d.gid0) {
-        post({ cmd: "placeTab", id: d.id, index: order.indexOf(d.id), group });
-        // The strip is redrawn from the state that answers the drop (or from the current one,
-        // should none come).
-        setTimeout(() => { if (!drag) renderTabs(); }, 400);
-        return;
-      }
-    }
-    if (d.dirty || d.moved) renderTabs();
-  };
-  tabsEl.addEventListener("pointerup", endDrag);
-  tabsEl.addEventListener("pointercancel", endDrag);
+    showZone(null);
+    const x = e ? e.clientX : d.x, y = e ? e.clientY : d.y;
+    const at = how === "release" && d.moved ? dropArea(x, y) : "cancel";
+    post({ cmd: "tabDragEnd", id: d.id, moved: d.moved, at, layout: at === "strip" ? rb.dragLayout(x, y) : null,
+           screenX: e ? e.screenX : 0, screenY: e ? e.screenY : 0, far: at === "outside" && farOut(x, y) });
+  }
+  tabsEl.addEventListener("pointerup", (e) => { if (drag && e.pointerId === drag.pid) endPress(e, "release"); });
+  tabsEl.addEventListener("pointercancel", () => endPress(null, "cancel"));
+  // After pointerup the press is already over; otherwise the capture was taken away.
+  document.addEventListener("lostpointercapture", () => endPress(null, "cancel"), true);
+  window.addEventListener("blur", () => endPress(null, "cancel"));
+  document.addEventListener("keydown", (e) => {
+    if (drag && e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); endPress(null, "cancel"); }
+  }, true);
   tabsEl.addEventListener("click", (e) => {
     const tab = e.target.closest(".tab");
     if (tab && e.target.closest(".close")) closeTabAnimated(tab);
