@@ -113,6 +113,8 @@
     -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); }
   .tab .close { width: 22px; height: 22px; flex: none; border: none; background: transparent; border-radius: var(--r-pill); padding: 0;
     display: flex; align-items: center; justify-content: center; color: var(--text-muted); opacity: 0; transition: opacity 120ms, background-color 120ms; }
+  /* Memory saver: a sleeping tab's icon fades (the title keeps full contrast). */
+  .tab.sleeping .icon { opacity: 0.55; filter: grayscale(0.6); }
   .tab:hover .close, .tab.active .close, .tab .close:focus-visible { opacity: 1; }
   .tab .close:hover { background: var(--press); color: var(--text); }
   .tab.active::before { content: ""; position: absolute; left: 50%; bottom: -5px; width: 14px; height: 3px; margin-left: -7px;
@@ -337,10 +339,10 @@
       const isNew = known.size > 0 && !known.has(t.id);
       const active = t.id === state.activeId;
       const sound = t.muted || t.audible;
-      const label = (t.title || "New Tab") + (t.pinned ? " (pinned)" : "") + (g ? " (group " + (g.name || g.color) + ")" : "") + (t.muted ? " (muted)" : t.audible ? " (playing sound)" : "");
+      const label = (t.title || "New Tab") + (t.pinned ? " (pinned)" : "") + (g ? " (group " + (g.name || g.color) + ")" : "") + (t.muted ? " (muted)" : t.audible ? " (playing sound)" : "") + (t.sleeping ? " (sleeping to save memory)" : "");
       const style = (vertical() || t.pinned ? "" : "width:" + w + "px;") + (g ? "--gc: var(--grp-" + esc(g.color) + ")" : "");
       return '<div class="tab' + (active ? " active" : "") + (t.pinned ? " pinned" : "") + (!vertical() && !t.pinned && w < 84 ? " narrow" : "") +
-        (isNew ? " enter" : "") + (sound ? " has-sound" : "") + (g ? " grouped" : "") + (g && g.collapsed ? " collapsed" : "") +
+        (isNew ? " enter" : "") + (sound ? " has-sound" : "") + (t.sleeping && !active ? " sleeping" : "") + (g ? " grouped" : "") + (g && g.collapsed ? " collapsed" : "") +
         '" data-id="' + t.id + '" role="tab" tabindex="' + (active ? 0 : -1) + '" aria-selected="' + active + '" aria-label="' + esc(label) + '"' +
         (style ? ' style="' + style + '"' : "") + '>' +
         '<span class="icon">' + faviconHtml(t) + '</span>' +

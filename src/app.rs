@@ -22,6 +22,7 @@ use tao::dpi::LogicalSize;
 use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Fullscreen, WindowBuilder, WindowId};
+use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
 use windows::Win32::Foundation::HWND;
 use wry::WebViewExtWindows;
 use wry::{
@@ -106,6 +107,13 @@ pub enum UserEvent {
         to: WindowId,
         tab: TabId,
         index: usize,
+    },
+    /// Memory saver: time to look for background tabs to suspend.
+    MemoryTick,
+    /// Memory saver: a suspend attempt finished.
+    TabSuspended {
+        tab: TabId,
+        ok: bool,
     },
     /// A tab started/stopped playing sound or was (un)muted.
     Audio {
@@ -237,6 +245,8 @@ pub struct App {
     /// Throwaway WebView2 folder for private windows (InPrivate on top), so a
     /// private session never touches the user's profile. Deleted at exit.
     private_context: Option<(WebContext, PathBuf)>,
+    /// The shared engine environment of normal [0] and private [1] webviews.
+    envs: [Option<ICoreWebView2Environment>; 2],
     /// Background deletions of private data folders (joined at exit).
     pending_cleanups: Vec<std::thread::JoinHandle<()>>,
     next_tab_id: TabId,
@@ -393,6 +403,7 @@ impl App {
             next_geometry: None,
             web_context,
             private_context: None,
+            envs: [None, None],
             pending_cleanups: Vec::new(),
             next_tab_id: 1,
             next_group_id: 0,
@@ -432,6 +443,29 @@ impl App {
         }
     }
 
+    /// A webview builder for normal or private webviews. All webviews of a kind share one engine
+    /// environment: the first one creates it, the others reuse it (`remember_env`).
+    fn builder<'a>(
+        normal: &'a mut WebContext,
+        private_ctx: &'a mut Option<(WebContext, PathBuf)>,
+        envs: &[Option<ICoreWebView2Environment>; 2],
+        private: bool,
+    ) -> WebViewBuilder<'a> {
+        let b = WebViewBuilder::new_with_web_context(Self::context(normal, private_ctx, private));
+        match &envs[usize::from(private)] {
+            Some(env) => b.with_environment(env.clone()),
+            None => b,
+        }
+    }
+
+    /// Keep the engine environment of the first webview of a kind for the next ones.
+    fn remember_env(&mut self, private: bool, webview: &WebView) {
+        let slot = &mut self.envs[usize::from(private)];
+        if slot.is_none() {
+            *slot = crate::wv2::environment(webview);
+        }
+    }
+
     /// The WebView2 context for normal or private webviews (created on first use).
     fn context<'a>(
         normal: &'a mut WebContext,
@@ -454,6 +488,7 @@ impl App {
     /// `wait`: block until deleted (at exit) instead of deleting in the background.
     pub fn cleanup_private_data(&mut self, wait: bool) {
         if let Some((ctx, dir)) = self.private_context.take() {
+            self.envs[1] = None;
             drop(ctx);
             if wait {
                 remove_dir_with_retry(&dir);
@@ -562,11 +597,12 @@ impl App {
 
         let proxy = self.proxy.clone();
         let theme = self.wry_theme();
-        let chrome = WebViewBuilder::new_with_web_context(Self::context(
+        let chrome = Self::builder(
             &mut self.web_context,
             &mut self.private_context,
+            &self.envs,
             private,
-        ))
+        )
         // Same for every webview: they share one engine environment (ferrix://extensions).
         .with_browser_extensions_enabled(true)
         .with_html(crate::internal_pages::compose(CHROME_HTML))
@@ -597,6 +633,7 @@ impl App {
         .build_as_child(&window)
         .map_err(|e| eprintln!("[app] chrome webview failed: {e}"))
         .ok()?;
+        self.remember_env(private, &chrome);
         if self.user_agent.is_none() {
             self.user_agent = crate::wv2::default_user_agent(&chrome)
                 .map(|ua| crate::wv2::branded_user_agent(&ua));
@@ -949,11 +986,12 @@ impl App {
             (255, 255, 255, 255)
         };
         let proxy = self.proxy.clone();
-        let popup = WebViewBuilder::new_with_web_context(Self::context(
+        let popup = Self::builder(
             &mut self.web_context,
             &mut self.private_context,
+            &self.envs,
             private,
-        ))
+        )
         // Same for every webview: they share one engine environment (ferrix://extensions).
         .with_browser_extensions_enabled(true)
         .with_html(html)
@@ -1090,7 +1128,7 @@ impl App {
         self.close_menu(wid);
         self.hide_hovercard(wid);
         self.hide_omni(wid);
-        if let Some(w) = self.windows.get(&wid) {
+        if let Some(w) = self.windows.get_mut(&wid) {
             w.layout();
             // Minimized or restored: hide or show the page.
             w.sync_visibility();
@@ -1127,11 +1165,12 @@ impl App {
         let certs = self.decisions.clone();
         let blk = self.blocker.clone();
         let spell_check = self.profile(private).settings.spell_check;
-        let mut builder = WebViewBuilder::new_with_web_context(Self::context(
+        let mut builder = Self::builder(
             &mut self.web_context,
             &mut self.private_context,
+            &self.envs,
             private,
-        ))
+        )
         // Same for every webview: they share one engine environment (ferrix://extensions).
         .with_browser_extensions_enabled(true);
         if let Some(ua) = &self.user_agent {
@@ -1204,6 +1243,7 @@ impl App {
             .build_as_child(&w.window)
             .map_err(|e| eprintln!("[app] content webview failed: {e}"))
             .ok()?;
+        self.remember_env(private, &webview);
         let dir = self.download_dir.clone();
         let hooked = download_hook::attach(&webview, tab, self.proxy.clone(), move |suggested| {
             let name = suggested
@@ -1286,6 +1326,9 @@ impl App {
             pinned: false,
             muted: false,
             audible: false,
+            hidden_since: Some(std::time::Instant::now()),
+            suspended: false,
+            form_dirty: false,
             group: None,
             thumb: None,
         };
@@ -1821,6 +1864,67 @@ impl App {
         s
     }
 
+    /// Memory saver: a timer thread asks `memory_tick` to look for tabs to suspend.
+    fn start_memory_saver(&self) {
+        let proxy = self.proxy.clone();
+        let minutes = self.profile.settings.memory_saver_minutes;
+        // The interval follows the setting at startup; a changed setting still applies at the next
+        // check (at most a minute late).
+        let every =
+            crate::memory_saver::check_interval(crate::memory_saver::timeout(minutes.max(1)));
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(every);
+                if proxy.send_event(UserEvent::MemoryTick).is_err() {
+                    break;
+                }
+            }
+        });
+    }
+
+    fn memory_tick(&mut self) {
+        let timeout = crate::memory_saver::timeout(self.profile.settings.memory_saver_minutes);
+        if timeout.is_none() {
+            return;
+        }
+        let now = std::time::Instant::now();
+        let mut todo = Vec::new();
+        for w in self.windows.values() {
+            let active = w.tabs.active().map(|t| t.id);
+            let minimized = w.window.is_minimized();
+            for t in w.tabs.iter() {
+                let state = crate::memory_saver::TabState {
+                    visible: Some(t.id) == active && !minimized,
+                    hidden_since: t.hidden_since,
+                    suspended: t.suspended,
+                    audible: t.audible,
+                    form_dirty: t.form_dirty,
+                    loading: t.loading,
+                    devtools: false,
+                    trivial: !t.has_document,
+                };
+                if crate::memory_saver::should_suspend(&state, timeout, now)
+                    // Checked last: it looks through the top-level windows.
+                    && crate::wv2::devtools_window(&t.webview).is_none()
+                {
+                    todo.push(t.id);
+                }
+            }
+        }
+        for id in todo {
+            let Some(t) = self
+                .window_of_tab(id)
+                .and_then(|wid| self.windows.get(&wid)?.tab(id))
+            else {
+                continue;
+            };
+            let proxy = self.proxy.clone();
+            crate::wv2::try_suspend(&t.webview, move |ok| {
+                let _ = proxy.send_event(UserEvent::TabSuspended { tab: id, ok });
+            });
+        }
+    }
+
     /// Open the startup windows: command-line URLs, the restored session, or the homepage.
     /// Returns false if no window could be opened.
     pub fn startup(
@@ -1829,6 +1933,7 @@ impl App {
         private: bool,
         urls: Vec<String>,
     ) -> bool {
+        self.start_memory_saver();
         if urls.is_empty() && !private && self.profile.settings.restore_session {
             let session = Session::load(&self.profile.storage);
             let mut opened = false;
@@ -2615,6 +2720,7 @@ impl App {
             "savePasswords": s.save_passwords,
             "autofill": s.autofill,
             "spellCheck": s.spell_check,
+            "memorySaver": crate::memory_saver::normalize(s.memory_saver_minutes),
             "defaultBrowser": crate::win_register::is_default(),
             "registeredWithWindows": crate::win_register::is_registered(),
             "permissions": self.profile(private).permissions.json(),
@@ -2681,6 +2787,14 @@ impl App {
                     eprintln!("[default] registering with Windows failed");
                 }
                 crate::win_register::open_default_apps();
+            }
+            "memorySaver" => {
+                let m = crate::memory_saver::normalize(value.as_u64().unwrap_or(0) as u32);
+                // One setting for both kinds of window (it is about this computer, not a profile).
+                self.profile.settings.memory_saver_minutes = m;
+                if let Some(p) = self.private_profile.as_mut() {
+                    p.settings.memory_saver_minutes = m;
+                }
             }
             "spellCheck" => {
                 self.profile_mut(private).settings.spell_check = as_bool;
@@ -3032,6 +3146,18 @@ impl App {
                     self.show_error_page(tab, &url, status);
                 }
             }
+            UserEvent::MemoryTick => self.memory_tick(),
+            UserEvent::TabSuspended { tab, ok } => {
+                if let Some(wid) = self.window_of_tab(tab)
+                    && let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab))
+                {
+                    // It may have been shown again meanwhile (which wakes it up).
+                    t.suspended =
+                        ok && t.hidden_since.is_some() && crate::wv2::is_suspended(&t.webview);
+                    eprintln!("[memory-saver] tab {} suspended: {}", tab, t.suspended);
+                    self.push_state(wid);
+                }
+            }
             UserEvent::Audio {
                 tab,
                 playing,
@@ -3267,6 +3393,7 @@ impl App {
                         "thumb": t.thumb.as_ref().map(String::len),
                         "canBack": t.can_back, "canForward": t.can_forward,
                         "pinned": t.pinned, "muted": t.muted, "audible": t.audible,
+                        "suspended": t.suspended, "formDirty": t.form_dirty,
                         "devtools": crate::wv2::devtools_window(&t.webview).is_some(),
                     })).collect::<Vec<_>>(),
                 })
@@ -3291,6 +3418,10 @@ impl App {
         let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) else {
             return;
         };
+        if started {
+            // A new document: typed form input of the old one is gone.
+            t.form_dirty = false;
+        }
         // Our error page is loaded as an HTML string (about:blank); the tab keeps
         // showing the address that failed.
         let error_page = t.error_url.is_some() && (url.is_empty() || url.starts_with("about:"));
@@ -3631,11 +3762,12 @@ impl App {
         ipc: bool,
     ) -> wry::Result<WebView> {
         let private = self.windows[&wid].private;
-        let mut b = WebViewBuilder::new_with_web_context(Self::context(
+        let mut b = Self::builder(
             &mut self.web_context,
             &mut self.private_context,
+            &self.envs,
             private,
-        ))
+        )
         // Same for every webview: they share one engine environment (ferrix://extensions).
         .with_browser_extensions_enabled(true)
         .with_html(html)
@@ -4674,6 +4806,11 @@ impl App {
             Msg::PopupsInfo { x, y } => self.open_popups_info(wid, x, y),
             Msg::DownloadsPanel { x, y } => self.open_downloads_panel(wid, x, y),
             Msg::PermissionAnchor { x, y } => self.open_permission_prompt(wid, x, y),
+            Msg::FormDirty { dirty } => {
+                if let Some(t) = from_tab.and_then(|id| self.windows.get_mut(&wid)?.tab_mut(id)) {
+                    t.form_dirty = dirty;
+                }
+            }
             Msg::Readerable { value } => {
                 if let Some(t) = from_tab.and_then(|id| self.windows.get_mut(&wid)?.tab_mut(id)) {
                     t.readerable = value;

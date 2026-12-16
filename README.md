@@ -43,6 +43,8 @@ logic and storage live in Rust. See `DECISIONS.md` for why and `DESIGN.md` for t
 - Tabs on top or on the side, session restore, private windows (Ctrl+Shift+N) that write
   nothing to disk.
 - Starting Ferrix again (or clicking a link in another app) opens the link in the running window.
+- Memory saver: tabs you haven't looked at for a while go to sleep and wake up when you return
+  (Settings → Performance; tabs playing sound or with unsent form input stay awake).
 
 **Privacy and security**
 - Ad and tracker blocker (EasyList + EasyPrivacy), off per site from the address bar.

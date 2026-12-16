@@ -62,3 +62,19 @@
 
     /*@@FIND@@*/
   }
+  // Memory saver: a page with typed, unsent form input is never put to sleep. Only the user's own
+  // typing counts (isTrusted); sending the form, or a new page, clears it.
+  {
+    let dirty = false;
+    const editable = (el) => el && (el.isContentEditable || (el.matches && el.matches("textarea, select, input:not([type=search]):not([type=button]):not([type=submit]):not([type=reset]):not([type=hidden])")));
+    document.addEventListener("input", (e) => {
+      if (dirty || !e.isTrusted || !editable(e.target)) return;
+      dirty = true;
+      send({ cmd: "formDirty", dirty: true });
+    }, true);
+    document.addEventListener("submit", () => {
+      if (!dirty) return;
+      dirty = false;
+      send({ cmd: "formDirty", dirty: false });
+    }, true);
+  }

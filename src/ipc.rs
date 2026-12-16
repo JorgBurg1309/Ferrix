@@ -111,6 +111,10 @@ pub enum Msg {
     },
     /// A page starts: asks for the CSS that hides its ads (answered for the tab's own URL).
     HidingCss,
+    /// The user typed into a form on the page (true) or sent it (false).
+    FormDirty {
+        dirty: bool,
+    },
     /// The page looks like an article (reader view can show it).
     Readerable {
         #[serde(default)]
@@ -381,6 +385,7 @@ impl Msg {
                 | Msg::HttpProceed { .. }
                 | Msg::HidingCss
                 | Msg::Readerable { .. }
+                | Msg::FormDirty { .. }
                 | Msg::ReaderState { .. }
                 | Msg::ReaderPrefs { .. }
         )

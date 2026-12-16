@@ -39,7 +39,7 @@
 <body>
 <header class="top"><h1>Settings</h1><span class="saved" id="saved">Saved</span></header>
 <nav class="side"><a href="#default">Default browser</a><a href="#startup">On startup</a><a href="#search">Search engine</a><a href="#appearance">Appearance</a>
-  <a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#languages">Spelling</a><a href="#passwords">Passwords and autofill</a><a href="#permissions">Site permissions</a><a href="#sitedata">Cookies and site data</a><a href="#privacy">Clear data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
+  <a href="#performance">Performance</a><a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#languages">Spelling</a><a href="#passwords">Passwords and autofill</a><a href="#permissions">Site permissions</a><a href="#sitedata">Cookies and site data</a><a href="#privacy">Clear data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
 <main>
   <div class="card private-only"><div class="note">This is a private window: changes made here apply only to this private session and are not saved.</div></div>
 
@@ -91,6 +91,14 @@
     <div class="set">
       <div class="label">Tabs on the side<div class="muted">Show tabs in a sidebar on the left instead of above the page</div></div>
       <input type="checkbox" class="toggle" id="vtabs">
+    </div>
+  </div>
+
+  <div class="card" id="performance">
+    <h2>Performance</h2>
+    <div class="set">
+      <div class="label">Memory saver<div class="muted">Puts tabs you haven't looked at for a while to sleep, so they use almost no memory or power. They wake up when you go back to them. Tabs playing sound or with text you typed into a form stay awake.</div></div>
+      <select id="memsaver"><option value="0">Off</option><option value="5">After 5 minutes</option><option value="15">After 15 minutes</option><option value="30">After 30 minutes</option><option value="60">After 1 hour</option><option value="120">After 2 hours</option></select>
     </div>
   </div>
 
@@ -206,6 +214,7 @@
     $("savepw").checked = m.savePasswords !== false;
     $("autofill").checked = m.autofill !== false;
     $("spell").checked = m.spellCheck !== false;
+    $("memsaver").value = String(m.memorySaver);
     $("default-label").firstChild.textContent = m.defaultBrowser ? "Ferrix is your default browser" : "Ferrix is not your default browser";
     $("default-note").textContent = m.defaultBrowser ? "Links from other apps open here"
       : "Make Ferrix open links from other apps. Windows asks you to confirm in Settings.";
@@ -262,6 +271,7 @@
   // Coming back from Windows Settings: show whether Ferrix is the default now.
   window.addEventListener("focus", () => rb.send({ cmd: "settings.get" }));
   $("spell").onchange = () => set("spellCheck", $("spell").checked);
+  $("memsaver").onchange = () => set("memorySaver", Number($("memsaver").value));
   $("savepw").onchange = () => set("savePasswords", $("savepw").checked);
   $("autofill").onchange = () => set("autofill", $("autofill").checked);
 

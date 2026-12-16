@@ -1109,3 +1109,73 @@ pub fn change_extension(
         finish(false);
     }
 }
+
+/// Memory saver: ask the engine to use less memory for a hidden page (or the normal amount again).
+pub fn set_memory_low(webview: &WebView, low: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+        ICoreWebView2_19,
+    };
+    unsafe {
+        if let Ok(w19) = webview.webview().cast::<ICoreWebView2_19>() {
+            let _ = w19.SetMemoryUsageTargetLevel(if low {
+                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+            } else {
+                COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+            });
+        }
+    }
+}
+
+/// Memory saver: suspend a hidden page (scripts stop, memory is released). It wakes up when it is
+/// shown again. `done(suspended)` runs on the UI thread.
+pub fn try_suspend(webview: &WebView, done: impl FnOnce(bool) + 'static) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    use webview2_com::TrySuspendCompletedHandler;
+    unsafe {
+        let Ok(w3) = webview.webview().cast::<ICoreWebView2_3>() else {
+            return done(false);
+        };
+        let done = std::cell::Cell::new(Some(done));
+        let handler = TrySuspendCompletedHandler::create(Box::new(
+            move |res: windows::core::Result<()>, ok: bool| {
+                if let Some(f) = done.take() {
+                    f(res.is_ok() && ok);
+                }
+                Ok(())
+            },
+        ));
+        if w3.TrySuspend(&handler).is_err() {
+            eprintln!("[memory-saver] TrySuspend failed");
+        }
+    }
+}
+
+/// Whether a page is suspended right now.
+pub fn is_suspended(webview: &WebView) -> bool {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
+    unsafe {
+        let mut s = BOOL(0);
+        webview
+            .webview()
+            .cast::<ICoreWebView2_3>()
+            .and_then(|w3| w3.IsSuspended(&mut s))
+            .is_ok()
+            && s.as_bool()
+    }
+}
+
+/// The engine environment a webview was created in, to create the next webviews in the same one.
+pub fn environment(
+    webview: &WebView,
+) -> Option<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_2;
+    unsafe {
+        webview
+            .webview()
+            .cast::<ICoreWebView2_2>()
+            .ok()?
+            .Environment()
+            .ok()
+    }
+}

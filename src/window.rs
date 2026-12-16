@@ -91,6 +91,12 @@ pub struct Tab {
     pub group: Option<crate::tab_groups::GroupId>,
     /// Last captured picture of the page (`data:image/jpeg` URL), for the hover card.
     pub thumb: Option<String>,
+    /// Memory saver: when the tab stopped being shown (None while shown).
+    pub hidden_since: Option<std::time::Instant>,
+    /// Suspended by the memory saver (wakes up when shown).
+    pub suspended: bool,
+    /// The user typed into a form on this page and has not sent it.
+    pub form_dirty: bool,
 }
 
 impl Tab {
@@ -306,11 +312,23 @@ impl BrowserWindow {
 
     /// Show only the active tab's webview; none while the window is minimized (hidden pages are
     /// throttled by the engine, so a minimized window costs almost no CPU).
-    pub fn sync_visibility(&self) {
+    /// Hidden pages also get a low memory target, and their hidden time is tracked for the memory
+    /// saver; a suspended page wakes up by itself when shown.
+    pub fn sync_visibility(&mut self) {
         let active = self.tabs.active().map(|t| t.id);
         let minimized = self.window.is_minimized();
-        for t in self.tabs.iter() {
-            let _ = t.webview.set_visible(Some(t.id) == active && !minimized);
+        for t in self.tabs.iter_mut() {
+            let visible = Some(t.id) == active && !minimized;
+            let _ = t.webview.set_visible(visible);
+            if visible {
+                if t.hidden_since.take().is_some() {
+                    crate::wv2::set_memory_low(&t.webview, false);
+                }
+                t.suspended = false;
+            } else if t.hidden_since.is_none() {
+                t.hidden_since = Some(std::time::Instant::now());
+                crate::wv2::set_memory_low(&t.webview, true);
+            }
         }
     }
 
@@ -373,6 +391,7 @@ impl BrowserWindow {
                     "muted": t.muted,
                     "audible": t.audible,
                     "group": t.group,
+                    "sleeping": t.suspended,
                 })
             })
             .collect();

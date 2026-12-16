@@ -72,6 +72,8 @@ pub struct Settings {
     pub spell_check: bool,
     /// Installed extensions: engine id -> the folder it was loaded from.
     pub extension_folders: std::collections::BTreeMap<String, String>,
+    /// Memory saver: suspend background tabs after this many minutes unseen (0 = off).
+    pub memory_saver_minutes: u32,
 }
 
 impl Default for Settings {
@@ -96,6 +98,7 @@ impl Default for Settings {
             reader: Default::default(),
             spell_check: true,
             extension_folders: Default::default(),
+            memory_saver_minutes: crate::memory_saver::DEFAULT_MINUTES,
             clear_on_exit: false,
         }
     }

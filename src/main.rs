@@ -16,6 +16,7 @@ mod frame;
 mod history;
 mod internal_pages;
 mod ipc;
+mod memory_saver;
 mod nav_errors;
 mod net;
 mod omnibox;
