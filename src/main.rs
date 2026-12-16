@@ -7,6 +7,8 @@ mod blocker;
 mod bookmark_html;
 mod bookmarks;
 mod closed_tabs;
+#[cfg(test)]
+mod contrast;
 mod download_hook;
 mod downloads;
 mod extensions;

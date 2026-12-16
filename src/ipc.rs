@@ -199,6 +199,8 @@ pub enum Msg {
     Shortcut {
         name: String,
     },
+    /// F6 moved past the last pane of the browser UI: give the keyboard to the page.
+    FocusPage,
 
     // ---- web pages (token-authenticated injected script) ----
     PageInfo {

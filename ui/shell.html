@@ -482,6 +482,31 @@
       }
       return i;
     },
+    // F6 / Shift+F6 panes, in order: address bar, tab strip, bookmarks bar (when shown); then the page.
+    panes() {
+      const list = [() => $("address")];
+      list.push(() => document.querySelector(".tab.active") || document.querySelector(".tab"));
+      if (root.classList.contains("show-bmbar")) list.push(() => document.querySelector("#bmbar button, #bmbar a, #bmbar [tabindex]"));
+      return list;
+    },
+    focusPane(dir) {
+      const p = rb.panes();
+      const el = (dir > 0 ? p[0] : p[p.length - 1])();
+      if (!el) return post({ cmd: "focusPage" });
+      el.focus();
+      if (el === $("address")) el.select();
+    },
+    cyclePane(dir) {
+      const p = rb.panes().map((f) => f());
+      const a = document.activeElement;
+      // Which pane holds the focus: anything in the toolbar counts as the address bar's.
+      const inside = (sel) => a && a.closest && a.closest(sel);
+      const i = inside("#bmbar") ? 2 : inside("#shelf, #sidebar") ? 1 : 0;
+      for (let j = i + dir; j >= 0 && j < p.length; j += dir) {
+        if (p[j]) { p[j].focus(); if (p[j] === $("address")) p[j].select(); return; }
+      }
+      post({ cmd: "focusPage" });
+    },
     focusAddress() {
       const a = $("address");
       a.focus();

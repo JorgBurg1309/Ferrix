@@ -1,0 +1,142 @@
+//! WCAG contrast checks for the theme tokens in ui/theme.css (item 39). Test-only logic: the
+//! tokens are parsed from the stylesheet so a color change that breaks contrast fails `cargo test`.
+
+/// Relative luminance of an sRGB color (WCAG 2.x).
+pub fn luminance(rgb: (u8, u8, u8)) -> f64 {
+    let ch = |c: u8| {
+        let c = c as f64 / 255.0;
+        if c <= 0.03928 {
+            c / 12.92
+        } else {
+            ((c + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * ch(rgb.0) + 0.7152 * ch(rgb.1) + 0.0722 * ch(rgb.2)
+}
+
+/// Contrast ratio between two colors, 1.0 ..= 21.0.
+pub fn ratio(a: (u8, u8, u8), b: (u8, u8, u8)) -> f64 {
+    let (la, lb) = (luminance(a), luminance(b));
+    let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+/// `#RRGGBB` or `#RGB`.
+pub fn parse_hex(s: &str) -> Option<(u8, u8, u8)> {
+    let h = s.trim().strip_prefix('#')?;
+    let byte = |i: usize, n: usize| u8::from_str_radix(&h[i..i + n], 16).ok();
+    match h.len() {
+        6 => Some((byte(0, 2)?, byte(2, 2)?, byte(4, 2)?)),
+        3 => {
+            let d = |i| byte(i, 1).map(|v| v * 17);
+            Some((d(0)?, d(1)?, d(2)?))
+        }
+        _ => None,
+    }
+}
+
+/// The hex-valued custom properties declared in the top-level rules whose selector list contains
+/// `selector` (e.g. `:root`, `:root.dark`), in source order (later rules win on lookup).
+pub fn tokens(css: &str, selector: &str) -> Vec<(String, (u8, u8, u8))> {
+    let mut out = Vec::new();
+    let mut rest = css;
+    while let Some(open) = rest.find('{') {
+        let sel = rest[..open].rsplit(['}', '/']).next().unwrap_or("").trim();
+        let Some(close) = rest[open..].find('}') else {
+            break;
+        };
+        let body = &rest[open + 1..open + close];
+        if sel.split(',').any(|s| s.trim() == selector) {
+            out.extend(body.split(';').filter_map(|decl| {
+                let (k, v) = decl.split_once(':')?;
+                let k = k.trim();
+                k.starts_with("--")
+                    .then(|| parse_hex(v).map(|c| (k[2..].to_string(), c)))
+                    .flatten()
+            }));
+        }
+        rest = &rest[open + close + 1..];
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CSS: &str = include_str!("../ui/theme.css");
+
+    #[test]
+    fn ratio_matches_known_values() {
+        assert!((ratio((0, 0, 0), (255, 255, 255)) - 21.0).abs() < 0.01);
+        assert!((ratio((119, 119, 119), (255, 255, 255)) - 4.48).abs() < 0.01);
+        assert_eq!(parse_hex("#fff"), Some((255, 255, 255)));
+        assert_eq!(parse_hex("#B24E22"), Some((0xB2, 0x4E, 0x22)));
+        assert_eq!(parse_hex("red"), None);
+    }
+
+    #[test]
+    fn parses_theme_tokens() {
+        let light = tokens(CSS, ":root");
+        assert!(light.iter().any(|(k, _)| k == "text"));
+        assert!(!tokens(CSS, ":root.dark").is_empty());
+        assert!(!tokens(CSS, ":root.private").is_empty());
+    }
+
+    /// WCAG AA: 4.5:1 for text, 3:1 for focus rings and other UI parts.
+    #[test]
+    fn themes_meet_wcag_aa() {
+        let text_pairs = [
+            ("text", "bg"),
+            ("text", "surface"),
+            ("text", "surface-2"),
+            ("text", "surface-3"),
+            ("text-muted", "bg"),
+            ("text-muted", "surface"),
+            ("text-muted", "surface-2"),
+            ("on-accent", "accent"),
+            ("accent", "surface"),
+            ("danger", "surface"),
+            ("warning", "surface"),
+            ("text", "accent-soft"),
+        ];
+        let ui_pairs = [
+            ("focus", "bg"),
+            ("focus", "surface"),
+            ("secondary", "surface"),
+        ];
+        // Group chips: the name is drawn in --on-grp on the group color.
+        let groups: Vec<(String, String)> = [
+            "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange", "grey",
+        ]
+        .iter()
+        .map(|g| ("on-grp".to_string(), format!("grp-{g}")))
+        .collect();
+        let groups: Vec<(&str, &str)> = groups
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let mut failures = Vec::new();
+        for theme in [":root", ":root.dark", ":root.private"] {
+            let t = tokens(CSS, theme);
+            let get = |k: &str| t.iter().rev().find(|(n, _)| n == k).map(|(_, c)| *c);
+            for (pairs, min) in [
+                (&text_pairs[..], 4.5),
+                (&groups[..], 4.5),
+                (&ui_pairs[..], 3.0),
+            ] {
+                for (fg, bg) in pairs {
+                    let (Some(f), Some(b)) = (get(fg), get(bg)) else {
+                        failures.push(format!("{theme}: missing --{fg} or --{bg}"));
+                        continue;
+                    };
+                    let r = ratio(f, b);
+                    if r < min {
+                        failures.push(format!("{theme}: --{fg} on --{bg} is {r:.2}, needs {min}"));
+                    }
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+}

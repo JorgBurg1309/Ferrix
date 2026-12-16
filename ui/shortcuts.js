@@ -34,7 +34,7 @@
   const MAP = {
     "Ctrl+T": "newTab", "Ctrl+Shift+T": "reopenTab", "Ctrl+Shift+A": "searchTabs", "Ctrl+W": "closeTab", "Ctrl+F4": "closeTab",
     "Ctrl+Tab": "nextTab", "Ctrl+PageDown": "nextTab", "Ctrl+Shift+Tab": "prevTab", "Ctrl+PageUp": "prevTab",
-    "Ctrl+L": "focusAddress", "Alt+D": "focusAddress", "F6": "focusAddress",
+    "Ctrl+L": "focusAddress", "Alt+D": "focusAddress", "F6": "paneNext", "Shift+F6": "panePrev",
     "Ctrl+R": "reload", "F5": "reload", "Ctrl+Shift+R": "hardReload", "Ctrl+F5": "hardReload", "Shift+F5": "hardReload",
     "Alt+ArrowLeft": "back", "Alt+ArrowRight": "forward", "BrowserBack": "back", "BrowserForward": "forward",
     "Alt+Home": "home",

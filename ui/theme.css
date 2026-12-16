@@ -116,10 +116,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* Tab group colors (DESIGN.md §3). */
 :root {
-  --grp-blue: #2F6FD6; --grp-red: #C9372C; --grp-yellow: #A67C00; --grp-green: #2E8540; --grp-pink: #C2307A;
+  --grp-blue: #2F6FD6; --grp-red: #C9372C; --grp-yellow: #936E00; --grp-green: #2E8540; --grp-pink: #C2307A;
   --grp-purple: #7A4CC2; --grp-cyan: #1A7F86; --grp-orange: #B24E22; --grp-grey: #5F6B76; --on-grp: #FFFFFF;
 }
 :root.dark, :root.private {
   --grp-blue: #8AB0F2; --grp-red: #F28B82; --grp-yellow: #EBC85A; --grp-green: #7DCB8E; --grp-pink: #F29AC6;
   --grp-purple: #BCA4F2; --grp-cyan: #6CCACA; --grp-orange: #EE9E70; --grp-grey: #AEB7BF; --on-grp: #15181A;
+}
+
+/* Windows contrast themes: let the system colors through, keep focus and switches visible. */
+@media (forced-colors: active) {
+  :focus-visible, .switch input:focus-visible + span { outline: 2px solid Highlight !important; }
+  .switch span { border: 1px solid ButtonText; }
+  .switch input:checked + span { background: Highlight; }
+  svg { forced-color-adjust: auto; }
 }

@@ -4829,6 +4829,22 @@ impl App {
                     self.after_change(wid);
                 }
             }
+            Msg::Shortcut { name } if name == "paneNext" || name == "panePrev" => {
+                let dir = if name == "paneNext" { 1 } else { -1 };
+                if let Some(w) = self.windows.get_mut(&wid) {
+                    if w.fullscreen {
+                        return;
+                    }
+                    if from_tab.is_some() {
+                        // From the page: into the browser UI, at its first or last pane.
+                        let _ = w.chrome.focus();
+                        w.chrome_js(format!("rb.focusPane({dir})"));
+                    } else {
+                        w.chrome_js(format!("rb.cyclePane({dir})"));
+                    }
+                }
+            }
+            Msg::FocusPage => self.focus_page(wid),
             Msg::Shortcut { name } => self.shortcut(target, wid, &name),
             Msg::HistoryClosed => {
                 if let Some(tab) = from_tab {

@@ -64,3 +64,35 @@ window.rbReceive = (msg) => {
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready);
   else ready();
 })();
+
+// Settings-style rows (.set): name each control after the row's title and describe it with the
+// row's help text, for screen readers. Rows added later (lists) are handled when they appear.
+(() => {
+  let n = 0;
+  const label = (root) => root.querySelectorAll(".set").forEach((row) => {
+    const title = row.querySelector(".label");
+    if (!title) return;
+    if (!title.id) title.id = "set-label-" + (++n);
+    if (!title.dataset.named) {
+      title.dataset.named = "1";
+      // The title is the label's own text, without the help text under it.
+      const name = document.createElement("span");
+      name.id = title.id + "-name";
+      const first = title.firstChild;
+      if (first && first.nodeType === 3 && first.textContent.trim()) {
+        title.insertBefore(name, first);
+        name.appendChild(first);
+      }
+    }
+    const nameId = document.getElementById(title.id + "-name") ? title.id + "-name" : title.id;
+    const help = title.querySelector(".muted");
+    if (help && !help.id) help.id = title.id + "-help";
+    row.querySelectorAll("input, select, textarea").forEach((c) => {
+      if (c.getAttribute("aria-label") || c.getAttribute("aria-labelledby") || (c.labels && c.labels.length) || c.closest("label")) return;
+      c.setAttribute("aria-labelledby", nameId);
+      if (help) c.setAttribute("aria-describedby", help.id);
+    });
+  });
+  const run = () => label(document);
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
+})();
