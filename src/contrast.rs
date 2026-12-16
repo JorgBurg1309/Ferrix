@@ -99,6 +99,20 @@ mod tests {
             ("danger", "surface"),
             ("warning", "surface"),
             ("text", "accent-soft"),
+            // Refresh: page canvas, Bead pill, Ferrix chip, letter favicons.
+            ("text", "page-bg"),
+            ("text-muted", "page-bg"),
+            ("text-muted", "track"),
+            ("secondary-strong", "secondary-soft"),
+            ("accent-hover", "accent-soft"),
+            ("lf-0-fg", "lf-0-bg"),
+            ("lf-1-fg", "lf-1-bg"),
+            ("lf-2-fg", "lf-2-bg"),
+            ("lf-3-fg", "lf-3-bg"),
+            ("lf-4-fg", "lf-4-bg"),
+            ("lf-5-fg", "lf-5-bg"),
+            ("lf-6-fg", "lf-6-bg"),
+            ("lf-7-fg", "lf-7-bg"),
         ];
         let ui_pairs = [
             ("focus", "bg"),

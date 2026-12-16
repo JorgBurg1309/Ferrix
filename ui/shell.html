@@ -7,7 +7,7 @@
 </style>
 <style>
   /* ---------- window UI layout (DESIGN.md §2) ---------- */
-  :root { --inset: 0px; --cmd-h: 46px; --shelf-h: 38px; --side-w: 248px; --bm-h: 32px; --find-h: 44px; --cap-w: 0px;
+  :root { --inset: 0px; --cmd-h: 46px; --shelf-h: 40px; --side-w: 248px; --bm-h: 30px; --find-h: 44px; --cap-w: 0px;
     --chrome-bg: var(--bg); }
   :root.mica { --chrome-bg: transparent; }
   html, body { margin: 0; padding: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; }
@@ -17,22 +17,33 @@
 
   /* ---------- command bar (title bar) ---------- */
   #cmdbar { position: absolute; left: 0; right: 0; top: var(--inset); height: var(--cmd-h); display: grid;
-    grid-template-columns: minmax(max-content, 1fr) minmax(220px, 680px) minmax(max-content, 1fr);
-    align-items: center; column-gap: 12px; padding: 0 0 0 10px; }
+    grid-template-columns: minmax(max-content, 1fr) minmax(220px, 640px) minmax(max-content, 1fr);
+    align-items: center; column-gap: 12px; padding: 0 0 0 12px; }
   .cmd-left, .cmd-right { display: flex; align-items: center; gap: 2px; min-width: 0; height: 100%; }
   .cmd-right { justify-content: flex-end; }
-  #mark { width: 22px; height: 22px; margin: 0 8px 0 2px; flex: none; }
+  #mark { width: 22px; height: 22px; margin: 0 10px 0 0; flex: none; }
+  /* Home button: off unless turned on in Settings > Appearance. */
+  #home { display: none; }
+  :root.show-home #home { display: inline-flex; }
   #mark svg { width: 22px; height: 22px; display: block; }
   #caption-space { width: var(--cap-w); height: 100%; flex: none; }
   .drag-fill { flex: 1; align-self: stretch; min-width: 8px; }
 
-  /* address bar: centered floating pill */
-  #omnibox { position: relative; height: 34px; display: flex; align-items: center; gap: 6px; padding: 0 4px 0 12px;
-    background: var(--surface); border-radius: var(--r-pill); border: 1px solid var(--border);
-    box-shadow: var(--shadow-sm); transition: border-color var(--dur-fast) ease-out, box-shadow var(--dur-fast) ease-out; min-width: 0; overflow: hidden; }
-  #omnibox:hover { border-color: var(--border-strong); }
-  #omnibox.focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  /* address bar: centered pill, --surface-2 fill with a 1px inset ring; focus = 2px accent ring */
+  #omnibox { position: relative; height: var(--h-omni); display: flex; align-items: center; gap: 8px; padding: 0 4px 0 14px;
+    background: var(--surface-2); border-radius: var(--r-pill); border: none; box-shadow: inset 0 0 0 1px var(--border);
+    transition: box-shadow var(--dur-fast) ease-out, background-color var(--dur-fast) ease-out; min-width: 0; overflow: hidden; }
+  #omnibox:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
+  #omnibox.focus { box-shadow: inset 0 0 0 2px var(--accent); background: var(--surface); }
+  #omnibox.internal { padding-left: 5px; }
   #sec { display: flex; align-items: center; gap: 4px; color: var(--text-muted); flex: none; border-radius: var(--r-pill); }
+  /* Internal pages: a copper "Ferrix" chip (hexagon + word) instead of an icon. */
+  #sec.internal { height: 26px; gap: 6px; padding: 0 10px; margin-left: 0; background: var(--accent-soft); color: var(--accent-hover);
+    font-size: var(--fs-xs); font-weight: var(--fw-semibold); }
+  #sec.internal .label { padding: 0; }
+  #sec.internal .logo, #sec.internal .logo svg { width: 14px; height: 14px; display: block; }
+  :root.dark #sec.internal, :root.private #sec.internal { color: var(--accent); }
+  #sec.internal:hover { background: var(--accent-soft); filter: brightness(0.97); }
   #sec.secure { color: var(--secondary); }
   /* Which engine draws the page (phase 3): a small teal pill, only for Servo tabs. */
   #engine-badge { flex: none; height: 20px; padding: 0 8px; margin-right: 4px; border: 1px solid var(--secondary); border-radius: var(--r-pill);
@@ -42,7 +53,7 @@
   #engine-badge[hidden] { display: none; }
   #sec.insecure { color: var(--warning); }
   #sec.danger { color: var(--danger); }
-  #sec:not([data-security="none"]) { cursor: default; padding: 3px 4px; margin-left: -4px; transition: background-color var(--dur-fast) ease-out; }
+  #sec:not([data-security="none"]):not(.internal) { cursor: default; padding: 3px 4px; margin-left: -4px; transition: background-color var(--dur-fast) ease-out; }
   #sec:not([data-security="none"]):hover { background: var(--hover); }
   #sec:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   #sec .label { font-size: var(--fs-xs); font-weight: var(--fw-semibold); padding-right: 4px; }
@@ -60,12 +71,23 @@
   #star { width: 28px; height: 28px; border-radius: var(--r-pill); }
   #star.on { color: var(--accent); }
   #star.on svg { fill: currentColor; }
-  #progress { position: absolute; left: 14px; right: 14px; bottom: 0; height: 2px; border-radius: var(--r-line); background: var(--accent);
+  #progress { position: absolute; left: 18px; right: 18px; bottom: 0; height: 2px; border-radius: var(--r-line); background: var(--accent);
     transform-origin: left; transform: scaleX(0); opacity: 0; }
   #progress.on { opacity: 1; animation: fx-progress 9s cubic-bezier(.1, .7, .3, 1) forwards; }
   #progress.done { opacity: 0; transform: scaleX(1); transition: opacity var(--dur-fade) var(--dur-base); }
   @keyframes fx-progress { from { transform: scaleX(0.05); } to { transform: scaleX(0.85); } }
 
+  /* Bead, the blocker: teal-soft pill left of Downloads; label "Bead" or the blocked count. */
+  /* Engine switch (builds with Servo): which engine draws this tab; a click reopens it in the other. */
+  #engine-switch { height: 30px; padding: 3px; margin-right: 6px; }
+  #engine-switch > button { padding: 0 10px; font-size: var(--fs-2xs); }
+  :root.has-engine-switch #engine-badge { display: none !important; }
+  #bead { height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; margin-right: 4px; border: none; border-radius: var(--r-pill);
+    background: var(--secondary-soft); color: var(--secondary-strong); font-size: var(--fs-xs); font-weight: var(--fw-semibold); flex: none;
+    font-variant-numeric: tabular-nums; transition: filter var(--dur-fast) ease-out, background-color var(--dur-fast) ease-out; }
+  #bead:hover { filter: brightness(0.96); }
+  :root.dark #bead:hover, :root.private #bead:hover { filter: brightness(1.15); }
+  #bead.off { background: var(--surface-3); color: var(--text-muted); }
   #private-badge { display: none; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: var(--r-pill);
     background: var(--accent-soft); color: var(--accent); font-size: var(--fs-xs); font-weight: var(--fw-semibold); margin-right: 4px; }
   :root.private #private-badge { display: flex; }
@@ -88,11 +110,13 @@
   #dl-btn.indet .ring { background: conic-gradient(var(--accent) 0 0.25turn, var(--border) 0); animation: fx-spin 1s linear infinite; }
   @keyframes fx-spin { to { transform: rotate(1turn); } }
   @media (prefers-reduced-motion: reduce) { #dl-btn.indet .ring { animation: none; } }
-  /* Fallback window buttons (only when Windows does not draw caption buttons). */
-  #winbtns { display: none; height: 100%; }
+  /* Window buttons (minimize / maximize / close): drawn here rather than by Windows, the full
+     height of the command bar on its backdrop, icons centred like the toolbar buttons. */
+  #winbtns { display: none; height: 100%; margin-left: var(--sp-2); }
   :root.own-caption #winbtns { display: flex; }
-  #winbtns button { width: 46px; height: 100%; border: none; background: transparent; color: var(--text); display: flex;
-    align-items: center; justify-content: center; }
+  #winbtns button { width: 46px; height: 100%; border: none; border-radius: 0; background: transparent; color: var(--text); display: flex;
+    align-items: center; justify-content: center; transition: background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out; }
+  #winbtns button:focus-visible { outline-offset: -2px; }
   #winbtns button:hover { background: var(--hover); }
   #winbtns #win-close:hover { background: var(--danger-solid); color: var(--on-danger-solid); }
   #resize-top { position: absolute; left: 0; right: 0; top: 0; height: 4px; cursor: ns-resize; z-index: 20; }
@@ -102,16 +126,20 @@
   :root.maximized #resize-top { display: none; }
 
   /* ---------- tabs: shared pill ---------- */
-  .tab { position: relative; display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 4px 0 10px;
-    border-radius: var(--r-pill); color: var(--text-muted); cursor: default; flex: none;
+  /* Every tab is --tab-w wide (200px) and only shrinks when the shelf runs out of room (layoutTabs). */
+  .tab { position: relative; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 5px 0 10px; box-sizing: border-box;
+    flex: none; width: var(--tab-w); min-width: 36px; border-radius: var(--r-pill); color: var(--text-muted); cursor: default;
     transition: background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out, box-shadow var(--dur-fast) ease-out; }
-  .tab:hover { background: var(--hover); color: var(--text); }
-  .tab.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+  /* Tabs you are not on: a fill a little brighter than the backdrop; the active tab is the raised pill. */
+  .tab:not(.active) { background: var(--tab-idle); }
+  .tab:not(.active):hover { background: var(--tab-idle-hover); color: var(--text); }
+  .tab.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-tab); }
+  .tab.active .title { font-weight: var(--fw-semibold); }
   .tab .icon { width: 16px; height: 16px; flex: none; display: flex; align-items: center; justify-content: center; }
   .tab .icon img { width: 16px; height: 16px; }
   .tab .icon .spinner { width: 14px; height: 14px; }
-  .tab .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; font-size: var(--fs-xs);
-    -webkit-mask-image: linear-gradient(90deg, #000 82%, transparent); mask-image: linear-gradient(90deg, #000 82%, transparent); }
+  .tab .icon .logo, .tab .icon .logo svg { width: 16px; height: 16px; display: block; }
+  .tab .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-xs); }
   .tab .close { width: 22px; height: 22px; flex: none; border: none; background: transparent; border-radius: var(--r-pill); padding: 0;
     display: flex; align-items: center; justify-content: center; color: var(--text-muted); opacity: 0; transition: opacity var(--dur-fast), background-color var(--dur-fast); }
   /* Memory saver: a sleeping tab's icon fades (the title keeps full contrast). */
@@ -124,18 +152,26 @@
   .tab.narrow .title { display: none; }
   .tab.narrow:not(.active) .close { display: none; }
   .tab.narrow.active .icon { display: none; }
-  .tab.pinned { width: 36px; padding: 0; justify-content: center; }
+  /* Pinned: icon-only 32px circles, then a thin divider. */
+  .pins { display: flex; align-items: center; gap: 4px; flex: none; }
+  .pin-sep { width: 1px; height: 18px; background: var(--border-strong); margin: 0 4px; flex: none; }
+  .tab.pinned { width: 32px; flex: none; min-width: 0; padding: 0; justify-content: center; }
   .tab.pinned .title { display: none; }
   .tab .audio { width: 22px; height: 22px; flex: none; border: none; background: transparent; border-radius: var(--r-pill); padding: 0;
     display: flex; align-items: center; justify-content: center; color: var(--secondary); }
   .tab .audio.muted { color: var(--text-muted); }
   .tab .audio:hover { background: var(--press); }
-  .tab.pinned.has-sound { width: 58px; }
+  .tab.pinned.has-sound { width: 56px; }
   .tab.narrow.has-sound .audio { display: none; }
-  /* ---------- tab groups ---------- */
+  /* ---------- tab groups: chip and tabs on one track tinted with the group color ---------- */
+  #tabs.measuring .tab:not(.pinned) { display: none; }
+  .gtrack { display: flex; align-items: center; gap: 2px; height: 32px; padding: 0 3px; border-radius: var(--r-pill); flex: none;
+    background: color-mix(in srgb, var(--gc) 10%, transparent); }
+  .gtabs { display: contents; }
+  .gtrack .tab { height: 28px; }
   .gchip { display: flex; align-items: center; gap: 6px; height: 24px; max-width: 140px; padding: 0 10px; flex: none;
-    border-radius: var(--r-pill); background: var(--gc); color: var(--on-grp); font-size: var(--fs-xs); font-weight: var(--fw-semibold);
-    cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; align-self: center; margin: 0 2px;
+    border-radius: var(--r-pill); background: var(--gc); color: var(--on-grp); font-size: var(--fs-2xs); font-weight: var(--fw-semibold);
+    cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; align-self: center; margin: 0 2px 0 0;
     transition: filter var(--dur-fast); }
   .gchip:hover { filter: brightness(1.08); }
   .gchip:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -143,70 +179,86 @@
   .gchip .gname { overflow: hidden; text-overflow: ellipsis; }
   .gchip .gcount { font-weight: var(--fw-medium); opacity: 0.85; }
   .gchip.unnamed .gcount { font-size: var(--fs-micro); }
-  .tab.grouped::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -2px; height: 2px;
-    border-radius: var(--r-line); background: var(--gc); }
-  .tab.grouped.active::after { display: none; }
   .tab.collapsed { display: none; }
-  :root.vertical .gchip { align-self: stretch; max-width: none; height: 26px; margin: 4px 0 2px; border-radius: var(--r-btn); }
-  :root.vertical .gchip.unnamed { width: auto; padding: 0 10px; justify-content: flex-start; }
-  :root.vertical .gchip .chev { margin-left: auto; display: flex; transition: transform var(--dur-fast); }
-  :root.vertical .gchip.closed .chev { transform: rotate(-90deg); }
-  .gchip .chev, .gchip .vonly { display: none; }
-  :root.vertical .gchip .vonly { display: inline; font-weight: var(--fw-medium); }
-  :root.vertical .gchip.unnamed .gcount { display: none; }
-  :root.vertical .tab.grouped { margin-left: 10px; }
-  :root.vertical .tab.grouped::after { left: -7px; right: auto; top: 6px; bottom: 6px; width: 2px; height: auto; }
-  :root.vertical .tab.pinned { justify-content: flex-start; padding: 0 4px 0 12px; }
-  :root.vertical .tab.pinned .title { display: block; }
+  .gchip .chev, .gchip .vonly, .gchip .dot { display: none; }
   .tab.enter { animation: fx-tab-in var(--dur-slow) var(--ease); }
   .tab.leaving { animation: fx-tab-out var(--dur-base) ease-in forwards; pointer-events: none; }
   @keyframes fx-tab-in { from { opacity: 0; transform: scale(0.85); } to { opacity: 1; transform: none; } }
   @keyframes fx-tab-out { to { opacity: 0; transform: scale(0.85); } }
   .tab.dragging { z-index: 5; transition: none; box-shadow: var(--shadow-lg); }
-  .tab.shift { transition: transform var(--dur-base) var(--ease); }
-  .globe { color: var(--text-muted); }
+  /* A tab dragged over a group: the group lights up; letting go adds the tab to it. */
+  .gtrack.drop-target { background: color-mix(in srgb, var(--gc) 22%, transparent); box-shadow: inset 0 0 0 2px var(--gc); }
+  :root.vertical .gtrack.drop-target { border-radius: var(--r-btn); }
+  .tab.shift, .gchip.shift { transition: transform var(--dur-base) var(--ease); }
+  .tab.dragging.detaching { opacity: 0.6; }
 
   /* horizontal shelf */
   #shelf { position: absolute; left: 0; right: 0; top: calc(var(--inset) + var(--cmd-h)); height: var(--shelf-h); display: flex; align-items: flex-start;
-    padding: 1px 10px 0; gap: 4px; }
-  #tabs { display: flex; align-items: center; gap: 4px; min-width: 0; height: 30px; position: relative; }
-  #newtab { width: 30px; height: 30px; border-radius: var(--r-pill); }
+    padding: 2px 12px 0; gap: 4px; }
+  #tabs { display: flex; align-items: center; gap: 4px; min-width: 0; height: 32px; position: relative; }
+  #newtab { width: 30px; height: 30px; border-radius: var(--r-pill); color: var(--text-muted); margin-top: 1px; }
   :root.vertical #shelf { display: none; }
 
   /* vertical sidebar */
   #sidebar { display: none; position: absolute; left: 0; top: calc(var(--inset) + var(--cmd-h)); bottom: 0; width: var(--side-w);
-    flex-direction: column; padding: 4px 8px 8px 10px; gap: 4px; overflow: hidden; }
+    flex-direction: column; padding: 6px 10px 10px; overflow: hidden; }
   :root.vertical #sidebar { display: flex; }
-  #side-new { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: none; background: transparent;
-    border-radius: var(--r-pill); color: var(--text-muted); font-size: var(--fs-xs); flex: none; }
-  #side-new:hover { background: var(--hover); color: var(--text); }
-  :root.vertical #tabs { flex-direction: column; align-items: stretch; height: auto; overflow-y: auto; overflow-x: hidden; flex: 1; padding: 2px 2px 8px; gap: 3px; }
-  :root.vertical .tab { width: auto !important; height: 34px; padding: 0 4px 0 12px; }
-  :root.vertical .tab.active::before { left: -6px; top: 50%; bottom: auto; width: 3px; height: 14px; margin: -7px 0 0; }
+  :root.vertical #tabs { flex-direction: column; align-items: stretch; height: auto; overflow-y: auto; overflow-x: hidden; flex: 1; padding: 0 0 8px; gap: 2px; }
+  /* Pinned tabs: a 4-column grid of icon tiles at the top. */
+  :root.vertical .pins { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-bottom: 10px; }
+  :root.vertical .pin-sep { display: none; }
+  :root.vertical .tab.pinned { width: auto; height: 38px; justify-content: center; padding: 0; border-radius: var(--r-menu); background: var(--surface); }
+  :root.vertical .tab.pinned:hover { background: var(--surface-2); }
+  :root.vertical .tab.pinned.active { box-shadow: inset 0 0 0 2px var(--accent); }
+  :root.vertical .tab.pinned.active::before { display: none; }
+  .vnew { display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border: none; background: transparent; flex: none;
+    border-radius: var(--r-btn); color: var(--text-muted); font-size: var(--fs-sm); transition: background-color var(--dur-fast) ease-out; }
+  .vnew:hover { background: var(--hover); color: var(--text); }
+  :root.vertical .tab { flex: none; width: auto; min-width: 0; height: 34px; padding: 0 6px 0 10px; gap: 10px; border-radius: var(--r-btn); }
+  :root.vertical .tab .title { font-size: var(--fs-sm); }
+  /* Active: a --surface-2 row with a 3px copper marker on the left. */
+  :root.vertical .tab.active { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
+  :root.vertical .tab.active::before { display: none; }
+  /* Groups: a colored header (dot, name, chevron), tabs indented on a thin colored line. */
+  :root.vertical .gtrack { display: flex; flex-direction: column; align-items: stretch; height: auto; padding: 0; gap: 2px; border-radius: 0; background: none; flex: none; }
+  :root.vertical .gtrack:has(+ .tab)::after { content: ""; height: 1px; background: var(--border); margin: 8px 6px 6px; }
+  :root.vertical .gtabs { display: flex; flex-direction: column; gap: 2px; margin-left: 13px; padding-left: 8px;
+    border-left: 2px solid color-mix(in srgb, var(--gc) 35%, transparent); }
+  :root.vertical .gtrack .tab { height: 34px; padding-left: 8px; }
+  :root.vertical .gchip { align-self: stretch; max-width: none; height: 30px; gap: 8px; margin: 8px 0 0; padding: 0 10px; border-radius: var(--r-btn);
+    background: transparent; color: var(--gc); font-size: var(--fs-xs); }
+  :root.vertical .gchip:hover { background: var(--hover); filter: none; }
+  :root.vertical .gchip .dot { display: block; width: 8px; height: 8px; border-radius: 50%; background: var(--gc); flex: none; }
+  :root.vertical .gchip .gname { flex: 1; }
+  :root.vertical .gchip.unnamed { width: auto; height: 30px; padding: 0 10px; justify-content: flex-start; }
+  :root.vertical .gchip .chev { margin-left: auto; display: flex; transition: transform var(--dur-fast); }
+  :root.vertical .gchip.closed .chev { transform: rotate(-90deg); }
+  :root.vertical .gchip .vonly { display: inline; font-weight: var(--fw-medium); }
+  :root.vertical .gchip.unnamed .gcount, :root.vertical .gchip .gcount { display: none; }
 
   /* ---------- bookmarks bar ---------- */
   #bmbar { position: absolute; left: 0; right: 0; height: var(--bm-h); display: none;
-    align-items: center; gap: 2px; padding: 0 10px 2px; overflow: hidden; }
+    align-items: center; gap: 2px; padding: 0 14px 4px; overflow: hidden; }
   :root.vertical #bmbar { left: var(--side-w); }
   :root.show-bmbar #bmbar { display: flex; }
-  .bm { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: var(--r-pill); max-width: 190px;
+  .bm { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px; border-radius: var(--r-sm); max-width: 190px;
     border: none; background: transparent; font-size: var(--fs-xs); color: var(--text); flex: none; transition: background-color var(--dur-fast); }
   .bm:hover { background: var(--hover); }
   /* Pressed state for the window controls that are not shared components. */
-  .tab:active:not(.active), .bm:active, #side-new:active, #engine-badge:active,
+  .bm:active, .vnew:active, #engine-badge:active,
   #sec:not([data-security="none"]):active, #winbtns button:active, .tab .close:active, .tab .audio:active { background: var(--press); }
   #winbtns #win-close:active { background: var(--danger-solid); color: var(--on-danger-solid); filter: brightness(0.88); }
   .gchip:active { filter: brightness(0.94); }
-  .bm img, .bm .fx-icon { width: 16px; height: 16px; flex: none; }
+  .bm .fav, .bm .fx-icon { flex: none; }
   .bm span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #bm-empty { color: var(--text-muted); font-size: var(--fs-xs); padding-left: 6px; }
 
   /* ---------- find bar ---------- */
   #findbar { position: absolute; left: 0; right: 0; height: var(--find-h); display: none; align-items: center; justify-content: flex-end; padding: 0 12px; }
   :root.show-find #findbar { display: flex; }
-  #find-wrap { display: flex; align-items: center; gap: 2px; background: var(--surface); border: 1px solid var(--border);
-    border-radius: var(--r-pill); padding: 0 4px 0 14px; width: 420px; height: 34px; box-shadow: var(--shadow); }
-  #find-wrap:focus-within { border-color: var(--accent); }
+  #find-wrap { display: flex; align-items: center; gap: 2px; background: var(--surface); border: none;
+    border-radius: var(--r-pill); padding: 0 4px 0 14px; width: 420px; height: var(--h-omni); box-shadow: var(--shadow-tab), inset 0 0 0 1px var(--border); }
+  #find-wrap:focus-within { box-shadow: var(--shadow-tab), inset 0 0 0 2px var(--accent); }
   #find-input { flex: 1; border: none; outline: none; background: transparent; color: var(--text); font-size: var(--fs-sm); height: 100%;
     user-select: text; -webkit-user-select: text; min-width: 0; }
   #find-count { color: var(--text-muted); font-size: var(--fs-xs); min-width: 48px; text-align: right; padding-right: 6px; }
@@ -223,7 +275,7 @@
 <div id="resize-top"><div class="corner l"></div><div class="corner r"></div></div>
 <div id="cmdbar" role="toolbar" aria-label="Navigation">
   <div class="cmd-left drag">
-    <div id="mark" aria-hidden="true"><!--@LOGO@--></div>
+    <div id="mark" aria-hidden="true"><!--@LOGO_SMALL@--></div>
     <button class="ibtn" id="back" aria-label="Back" title="Back (Alt+Left)"><i data-icon="back"></i></button>
     <button class="ibtn" id="forward" aria-label="Forward" title="Forward (Alt+Right)"><i data-icon="forward"></i></button>
     <button class="ibtn" id="reload" aria-label="Reload" title="Reload (Ctrl+R)"><span id="reload-icon"><i data-icon="reload"></i></span><span id="stop-icon" style="display:none"><i data-icon="stop"></i></span></button>
@@ -243,6 +295,10 @@
   <div class="cmd-right drag">
     <div class="drag-fill drag"></div>
     <div id="private-badge"><i data-icon="private" data-size="16"></i>Private</div>
+    <div class="seg" id="engine-switch" role="radiogroup" aria-label="Engine for this tab" hidden>
+      <button role="radio" data-engine="webview2">WebView2</button><button role="radio" data-engine="servo">Servo</button>
+    </div>
+    <button id="bead" aria-label="Bead blocker" title="Bead: ads and trackers blocked on this page"><i data-icon="bead" data-size="14"></i><span id="bead-label">Bead</span></button>
     <button class="ibtn" id="ts-btn" aria-label="Search tabs" aria-haspopup="dialog" title="Search tabs (Ctrl+Shift+A)"><i data-icon="tabSearch"></i></button>
     <button class="ibtn" id="dl-btn" aria-label="Downloads" title="Downloads (Ctrl+J)"><span class="ring" id="dl-ring"></span><i data-icon="download"></i><span class="badge" id="dl-badge"></span></button>
     <button class="ibtn" id="menu" aria-label="Menu" aria-haspopup="menu" title="Menu (Alt+F)"><i data-icon="menu"></i></button>
@@ -258,9 +314,7 @@
   <div id="tabs"></div>
   <button class="ibtn" id="newtab" aria-label="New tab" title="New tab (Ctrl+T)"><i data-icon="plus"></i></button>
 </div>
-<aside id="sidebar" class="drag" aria-label="Tabs">
-  <button id="side-new" aria-label="New tab" title="New tab (Ctrl+T)"><i data-icon="plus" data-size="16"></i>New tab</button>
-</aside>
+<aside id="sidebar" class="drag" aria-label="Tabs"></aside>
 <div id="bmbar" class="drag" role="toolbar" aria-label="Bookmarks bar"></div>
 <div id="findbar">
   <div id="find-wrap" role="search">
@@ -283,72 +337,96 @@
   const root = document.documentElement;
   const post = (msg) => window.ipc.postMessage(JSON.stringify(msg));
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  const GLOBE = fxIcon("globe", 16, "globe");
-  window.__GLOBE = GLOBE;
+  // The Ferrix hexagon, filled (internal page chip in the address bar).
+  // Copies of the small logo (the mark's SVG), each with its own clip-path id.
+  let logoN = 0;
+  const logoCopy = () => { const id = "ferrix-orb-s" + ++logoN; return $("mark").innerHTML.replace(/ferrix-orb-s/g, id); };
 
   let state = null;
   let editing = false;          // user has typed into the address bar since focusing it
   let drag = null;              // tab drag state
   let known = new Set();        // tab ids already rendered (for the open animation)
 
+  // The site's icon, or its letter favicon (never a grey globe).
   function faviconHtml(t) {
     if (t.loading) return '<div class="spinner"></div>';
-    if (t.favicon) return '<img alt="" src="' + esc(t.favicon) + '" onerror="this.replaceWith(document.createRange().createContextualFragment(window.__GLOBE))">';
-    return GLOBE;
+    // The new tab page (and a tab with no address yet) shows the Ferrix mark.
+    if (!t.url || /^(ferrix:\/\/newtab|http:\/\/ferrix\.newtab)\b/.test(t.url)) return '<span class="logo">' + logoCopy() + "</span>";
+    return fxFav(t.favicon, t.url, t.title, 16);
   }
 
   function vertical() { return !!(state && state.verticalTabs); }
 
   function renderTabs() {
+    // Not while a tab is held: the drag works on the elements it started with.
+    if (drag) { drag.dirty = true; return; }
     const tabsEl = $("tabs");
     const focused = document.activeElement && document.activeElement.closest ? document.activeElement.closest(".tab") : null;
     const focusedId = focused ? focused.dataset.id : null;
-    let w = 200;
     const groups = new Map((state.groups || []).map((g) => [g.id, g]));
-    const isHidden = (t) => t.group != null && groups.has(t.group) && groups.get(t.group).collapsed;
-    const pinnedN = state.tabs.filter((t) => t.pinned).length;
-    const rest = state.tabs.filter((t) => !t.pinned && !isHidden(t)).length;
-    if (!vertical()) {
-      // Group labels take room too (roughly: text width + padding).
-      const chips = [...groups.values()].reduce((a, g) => a + 4 + (g.name ? Math.min(140, 7 * g.name.length + 20 + (g.collapsed ? 22 : 0)) : (g.collapsed ? 34 : 18)), 0);
-      const avail = $("shelf").clientWidth - 20 - 34 - chips - pinnedN * 40 - 22 * state.tabs.filter((t) => t.pinned && (t.audible || t.muted)).length;
-      w = Math.max(36, Math.min(200, Math.floor((avail - 4 * rest) / Math.max(1, rest))));
-    }
-    const next = new Set();
-    let prevGroup = null;
-    tabsEl.innerHTML = state.tabs.map((t) => {
-      next.add(t.id);
+    const pinned = state.tabs.filter((t) => t.pinned);
+    let html = "";
+    // Pinned tabs first: icon circles (a grid of tiles in the sidebar), then a divider.
+    if (pinned.length) html += '<div class="pins drag">' + pinned.map((t) => tabHtml(t, null)).join("") + "</div>" +
+      (pinned.length < state.tabs.length ? '<span class="pin-sep" aria-hidden="true"></span>' : "");
+    if (vertical()) html += '<button class="vnew" id="side-new" aria-label="New tab" title="New tab (Ctrl+T)">' + fxIcon("plus", 16) + "New tab</button>";
+    // Each group: its chip and its tabs on one track tinted with the group color.
+    const rest = state.tabs.filter((t) => !t.pinned);
+    for (let i = 0; i < rest.length;) {
+      const t = rest[i];
       const g = t.group != null ? groups.get(t.group) : null;
-      let chip = "";
-      if (g && g.id !== prevGroup) {
-        const n = state.tabs.filter((x) => x.group === g.id).length;
-        const label = (g.name || "Unnamed group") + ", " + n + " tab" + (n === 1 ? "" : "s") + (g.collapsed ? ", collapsed" : "");
-        chip = '<div class="gchip' + (g.name ? "" : " unnamed") + (g.collapsed ? " closed" : "") + '" data-gid="' + g.id + '" role="button" tabindex="-1"' +
-          ' aria-expanded="' + !g.collapsed + '" aria-label="' + esc(label) + '" title="' + esc(label + " (click to " + (g.collapsed ? "expand" : "collapse") + ", right-click to edit)") + '"' +
-          ' style="--gc: var(--grp-' + esc(g.color) + ')">' +
-          (g.name ? '<span class="gname">' + esc(g.name) + '</span>' : '<span class="gname vonly">' + n + ' tab' + (n === 1 ? "" : "s") + '</span>') +
-          (g.collapsed ? '<span class="gcount">' + (g.name ? "+" : "") + n + '</span>' : "") +
-          '<span class="chev">' + fxIcon("down", 14) + '</span></div>';
-      }
-      prevGroup = g ? g.id : null;
-      return chip + tabHtml(t, w, g);
-    }).join("");
-    known = next;
+      if (!g) { html += tabHtml(t, null); i++; continue; }
+      let j = i;
+      while (j < rest.length && rest[j].group === g.id) j++;
+      const members = rest.slice(i, j);
+      const n = state.tabs.filter((x) => x.group === g.id).length;
+      const label = (g.name || "Unnamed group") + ", " + n + " tab" + (n === 1 ? "" : "s") + (g.collapsed ? ", collapsed" : "");
+      html += '<div class="gtrack drag' + (g.collapsed ? " closed" : "") + '" style="--gc: var(--grp-' + esc(g.color) + ')">' +
+        '<div class="gchip' + (g.name ? "" : " unnamed") + (g.collapsed ? " closed" : "") + '" data-gid="' + g.id + '" role="button" tabindex="-1"' +
+        ' aria-expanded="' + !g.collapsed + '" aria-label="' + esc(label) + '" title="' + esc(label + " (click to " + (g.collapsed ? "expand" : "collapse") + ", right-click to edit)") + '">' +
+        '<span class="dot"></span>' +
+        (g.name ? '<span class="gname">' + esc(g.name) + '</span>' : '<span class="gname vonly">' + n + ' tab' + (n === 1 ? "" : "s") + '</span>') +
+        (g.collapsed ? '<span class="gcount">' + (g.name ? "+" : "") + n + '</span>' : "") +
+        '<span class="chev">' + fxIcon("down", 14) + '</span></div>' +
+        '<div class="gtabs drag">' + members.map((m) => tabHtml(m, g)).join("") + "</div></div>";
+      i = j;
+    }
+    tabsEl.innerHTML = html;
+    known = new Set(state.tabs.map((t) => t.id));
     if (focusedId) { const f = tabsEl.querySelector('.tab[data-id="' + focusedId + '"]'); if (f) f.focus(); }
-    const sideNew = $("side-new");
     if (vertical() && tabsEl.parentElement !== $("sidebar")) $("sidebar").appendChild(tabsEl);
     if (!vertical() && tabsEl.parentElement !== $("shelf")) $("shelf").insertBefore(tabsEl, $("newtab"));
-    if (vertical()) $("sidebar").insertBefore(sideNew, tabsEl);
+    layoutTabs();
   }
 
-  function tabHtml(t, w, g) {
+  // Tabs are 200px wide and shrink only when the shelf runs out of room: measure what the rest of
+  // the strip (pinned tabs, group chips, gaps) takes, share what is left. Narrow tabs drop the title.
+  function layoutTabs() {
+    const tabsEl = $("tabs");
+    const tabs = [...tabsEl.querySelectorAll(".tab:not(.pinned):not(.collapsed)")];
+    let w = 200;
+    if (!vertical() && tabs.length) {
+      tabsEl.classList.add("measuring");
+      const fixed = tabsEl.offsetWidth;
+      tabsEl.classList.remove("measuring");
+      // Gap each tab adds: 2px inside a group track, 4px in the strip (one fewer when it was empty).
+      const gaps = tabs.reduce((a, t) => a + (t.closest(".gtrack") ? 2 : 4), 0) - (fixed === 0 ? 4 : 0);
+      const shelf = $("shelf"), cs = getComputedStyle(shelf);
+      const avail = shelf.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - $("newtab").offsetWidth - 4;
+      w = Math.max(36, Math.min(200, Math.floor((avail - fixed - gaps) / tabs.length)));
+    }
+    tabsEl.style.setProperty("--tab-w", w + "px");
+    for (const el of tabs) el.classList.toggle("narrow", !vertical() && w < 84);
+  }
+
+  function tabHtml(t, g) {
     {
       const isNew = known.size > 0 && !known.has(t.id);
       const active = t.id === state.activeId;
       const sound = t.muted || t.audible;
       const label = (t.title || "New Tab") + (t.pinned ? " (pinned)" : "") + (g ? " (group " + (g.name || g.color) + ")" : "") + (t.muted ? " (muted)" : t.audible ? " (playing sound)" : "") + (t.sleeping ? " (sleeping to save memory)" : "");
-      const style = (vertical() || t.pinned ? "" : "width:" + w + "px;") + (g ? "--gc: var(--grp-" + esc(g.color) + ")" : "");
-      return '<div class="tab' + (active ? " active" : "") + (t.pinned ? " pinned" : "") + (!vertical() && !t.pinned && w < 84 ? " narrow" : "") +
+      const style = g ? "--gc: var(--grp-" + esc(g.color) + ")" : "";
+      return '<div class="tab' + (active ? " active" : "") + (t.pinned ? " pinned" : "") +
         (isNew ? " enter" : "") + (sound ? " has-sound" : "") + (t.sleeping && !active ? " sleeping" : "") + (g ? " grouped" : "") + (g && g.collapsed ? " collapsed" : "") +
         '" data-id="' + t.id + '" role="tab" tabindex="' + (active ? 0 : -1) + '" aria-selected="' + active + '" aria-label="' + esc(label) + '"' +
         (style ? ' style="' + style + '"' : "") + '>' +
@@ -369,14 +447,14 @@
     }
     bar.innerHTML = bms.map((b) =>
       '<button class="bm" data-url="' + esc(b.url) + '" title="' + esc(b.title + "\n" + b.url) + '">' +
-      (b.favicon ? '<img alt="" src="' + esc(b.favicon) + '" onerror="this.replaceWith(document.createRange().createContextualFragment(window.__GLOBE))">' : GLOBE) +
+      fxFav(b.favicon, b.url, b.title, 14) +
       '<span>' + esc(b.title || b.url) + '</span></button>').join("");
   }
 
   // Security indicator (src/nav_errors.rs `Security`); a click opens the site info popup.
   const SEC = {
     none: ["search", "", "", ""],
-    internal: ["ferrix", "", "", "Ferrix page"],
+    internal: ["ferrix", "internal", "Ferrix", "Ferrix page"],
     secure: ["lock", "secure", "", "Connection is secure"],
     insecure: ["warn", "insecure", "Not secure", "Connection is not secure"],
     "cert-error": ["warn", "danger", "Not secure", "Certificate is not valid"],
@@ -387,7 +465,8 @@
     const sec = $("sec");
     const [icon, cls, label, tip] = SEC[security] || SEC.local;
     sec.className = cls;
-    sec.innerHTML = fxIcon(icon, 16) + (label ? '<span class="label">' + label + "</span>" : "");
+    $("omnibox").classList.toggle("internal", security === "internal");
+    sec.innerHTML = (security === "internal" ? '<span class="logo">' + logoCopy() + "</span>" : fxIcon(icon, 16)) + (label ? '<span class="label">' + label + "</span>" : "");
     sec.title = tip ? tip + " (view site information)" : "";
     sec.setAttribute("aria-label", tip ? tip + ". View site information" : "Search");
     sec.tabIndex = security === "none" ? -1 : 0;
@@ -407,11 +486,58 @@
   });
   $("sec").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openSiteInfo(); } });
 
+  // Bead pill: "Bead", or how many requests it blocked on this page; muted when it is off.
+  function renderBead(b) {
+    const off = !b.on || b.allowed;
+    const n = b.blocked || 0;
+    const bead = $("bead");
+    bead.classList.toggle("off", off);
+    $("bead-label").textContent = !off && n > 0 ? n.toLocaleString() : "Bead";
+    const what = !b.on ? "Bead is off" : b.allowed ? "Bead is off for this site"
+      : !b.site ? "Bead blocks ads and trackers" : n === 1 ? "Bead blocked 1 ad or tracker on this page" : "Bead blocked " + n + " ads and trackers on this page";
+    bead.title = what;
+    bead.setAttribute("aria-label", what);
+    bead.dataset.site = b.site ? "1" : "";
+  }
+  $("bead").addEventListener("click", () => {
+    // On a web page: the site info popup (with the blocker switch) under the pill; else Settings.
+    if ($("bead").dataset.site) {
+      const r = $("bead").getBoundingClientRect();
+      post({ cmd: "siteInfo", x: Math.max(4, r.right - 320), y: $("omnibox").getBoundingClientRect().bottom + 6 });
+    } else post({ cmd: "openUrl", url: "ferrix://settings#blocker", newTab: true });
+  });
+
+  // Engine switch: the active tab's engine is checked; the other is off where it can't open the
+  // page (Ferrix pages, private windows), with the reason as tooltip.
+  function renderEngineSwitch(es) {
+    const sw = $("engine-switch");
+    root.classList.toggle("has-engine-switch", !!es);
+    sw.hidden = !es;
+    if (!es) return;
+    for (const b of sw.querySelectorAll("button")) {
+      const on = b.dataset.engine === es.current;
+      b.setAttribute("aria-checked", on);
+      b.tabIndex = on ? 0 : -1;
+      b.disabled = !on && !es.can;
+      b.title = on ? "This tab uses " + b.textContent : es.can ? "Reopen this tab in " + b.textContent : es.reason;
+    }
+  }
+  $("engine-switch").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (b && !b.disabled && b.getAttribute("aria-checked") !== "true") post({ cmd: "setTabEngine", engine: b.dataset.engine });
+  });
+  $("engine-switch").addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const other = [...$("engine-switch").querySelectorAll("button")].find((b) => b.getAttribute("aria-checked") !== "true");
+    if (other && !other.disabled) { other.focus(); other.click(); }
+    e.preventDefault();
+  });
+
   // Vertical offsets of the bars below the command bar.
   function layoutBars(s) {
-    let top = ((s.frame && s.frame.topInset) || 0) + 46 + (s.verticalTabs ? 0 : 38);
+    let top = ((s.frame && s.frame.topInset) || 0) + 46 + (s.verticalTabs ? 0 : 40);
     $("bmbar").style.top = top + "px";
-    if (s.showBookmarksBar) top += 32;
+    if (s.showBookmarksBar) top += 30;
     $("findbar").style.top = top + "px";
     $("findbar").style.left = s.verticalTabs ? "248px" : "0";
     if (s.find && s.find.open) top += 44;
@@ -434,6 +560,7 @@
       root.classList.toggle("own-caption", !f.caption && !f.fullscreen);
       root.classList.toggle("vertical", !!s.verticalTabs);
       root.classList.toggle("show-bmbar", !!s.showBookmarksBar);
+      root.classList.toggle("show-home", !!s.showHome);
       root.classList.toggle("show-find", !!(s.find && s.find.open));
       // Keep clear of the caption buttons Windows draws at the top right.
       root.style.setProperty("--inset", (f.topInset || 0) + "px");
@@ -471,6 +598,8 @@
       $("popup-ind").classList.toggle("show", np > 0);
       $("popup-ind").title = np === 1 ? "Pop-up blocked" : np + " pop-ups blocked";
       $("popup-ind").setAttribute("aria-label", $("popup-ind").title);
+      renderBead(s.bead || {});
+      renderEngineSwitch(s.engineSwitch);
       $("dl-btn").classList.toggle("show", !!s.downloadsVisible);
       $("dl-btn").classList.toggle("active", (s.downloadsActive || 0) > 0);
       $("dl-badge").textContent = s.downloadsActive || "";
@@ -566,7 +695,7 @@
   $("ts-btn").onclick = () => post({ cmd: "shortcut", name: "searchTabs" });
   $("menu").onclick = () => { const r = $("menu").getBoundingClientRect(); post({ cmd: "menu", x: r.right, y: r.bottom + 4 }); };
   $("newtab").onclick = () => post({ cmd: "newTab" });
-  $("side-new").onclick = () => post({ cmd: "newTab" });
+  $("tabs").addEventListener("click", (e) => { if (e.target.closest(".vnew")) post({ cmd: "newTab" }); });
   $("zoom-ind").onclick = () => post({ cmd: "shortcut", name: "zoomReset" });
   $("win-min").onclick = () => post({ cmd: "windowMinimize" });
   $("win-max").onclick = () => post({ cmd: "windowToggleMaximize" });
@@ -600,9 +729,10 @@
   // Suggestions (ui/omnibox.html shows them; the keyboard stays here).
   const omni = { rows: [], sel: 0, typed: "", inline: null, open: false, hideTimer: 0, deleting: false };
   function omniRequest() {
+    // The suggestions panel grows out of the address bar: a little wider, right under it.
     const r = $("omnibox").getBoundingClientRect();
     omni.typed = addr.value;
-    post({ cmd: "omniInput", text: addr.value, x: r.left, y: r.bottom + 6, w: r.width, complete: !omni.deleting && addr.selectionEnd === addr.value.length });
+    post({ cmd: "omniInput", text: addr.value, x: r.left - 10, y: r.bottom + 4, w: r.width + 20, complete: !omni.deleting && addr.selectionEnd === addr.value.length });
   }
   function omniHide() {
     clearTimeout(omni.hideTimer);
@@ -771,6 +901,11 @@
     const chip = tabsEl.querySelector('.gchip[data-gid="' + gid + '"]');
     if (chip) groupMenuAt(chip);
   });
+  // ---- drag a tab: it follows the pointer and moves through the strip as it goes, into and out
+  // of groups, while the other tabs slide aside. On release the strip's order is sent (placeTab).
+  // Pinned tabs move among the pinned ones only. Dragged well away from the strip: a new window.
+  const groupOf = (el) => { const tr = el.closest(".gtrack"); return tr ? Number(tr.querySelector(".gchip").dataset.gid) : null; };
+  const domOrder = () => [...tabsEl.querySelectorAll(".tab")].map((t) => Number(t.dataset.id));
   tabsEl.addEventListener("pointerdown", (e) => {
     const tab = e.target.closest(".tab");
     if (!tab || e.button !== 0) return;
@@ -778,59 +913,154 @@
     if (e.target.closest(".close") || e.target.closest(".audio")) return;
     const id = Number(tab.dataset.id);
     post({ cmd: "activateTab", id });
-    // Only visible tabs take part (group labels and collapsed tabs don't).
-    const els = [...tabsEl.querySelectorAll(".tab:not(.collapsed)")];
-    const rects = els.map((c) => c.getBoundingClientRect());
-    drag = { id, el: tab, els, startX: e.clientX, startY: e.clientY, moved: false, index: els.indexOf(tab), rects, target: -1, out: false };
+    // Show it active right away: the strip is not redrawn until the pointer is let go.
+    tabsEl.querySelectorAll(".tab.active").forEach((t) => t.classList.remove("active"));
+    tab.classList.add("active");
+    drag = { id, el: tab, startX: e.clientX, startY: e.clientY, moved: false, out: false, dirty: false,
+             tx: 0, ty: 0, order0: domOrder().join(), gid0: groupOf(tab) };
     try { tab.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events in tests */ }
   });
+
+  // Move the dragged tab in the DOM; the tabs and group labels that move slide to their new place.
+  function moveDragged(insert) {
+    const others = [...tabsEl.querySelectorAll(".tab:not(.collapsed), .gchip")].filter((c) => c !== drag.el);
+    const before = new Map(others.map((c) => [c, c.getBoundingClientRect()]));
+    const prev = [drag.el.parentNode, drag.el.nextSibling];
+    insert();
+    if (drag.el.parentNode === prev[0] && drag.el.nextSibling === prev[1]) return;
+    // A tab takes its group's color from the track it is in.
+    drag.el.style.removeProperty("--gc");
+    drag.el.classList.toggle("grouped", !!drag.el.closest(".gtrack"));
+    for (const c of others) {
+      const a = before.get(c), b = c.getBoundingClientRect();
+      const dx = a.left - b.left, dy = a.top - b.top;
+      if (!dx && !dy) continue;
+      c.classList.remove("shift");
+      c.style.transform = "translate(" + dx + "px," + dy + "px)";
+      c.getBoundingClientRect();
+      c.classList.add("shift");
+      c.style.transform = "";
+    }
+  }
+
+  // Where the dragged (unpinned) tab goes for pointer position p along the strip.
+  function placeUnpinned(p, v) {
+    const el = drag.el;
+    const lo = (r) => (v ? r.top : r.left), hi = (r) => (v ? r.bottom : r.right), mid = (r) => (lo(r) + hi(r)) / 2;
+    const own = el.getBoundingClientRect();
+    if (p >= lo(own) - (v ? drag.ty : drag.tx) && p <= hi(own) - (v ? drag.ty : drag.tx)) return;
+    const isBefore = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const items = [...tabsEl.children].filter((c) => (c.classList.contains("tab") && !c.classList.contains("pinned")) || c.classList.contains("gtrack"));
+    if (!items.length) return;
+    const before = (n) => moveDragged(() => n.parentNode.insertBefore(el, n));
+    const after = (n) => moveDragged(() => n.parentNode.insertBefore(el, n.nextSibling));
+    // A tab under the pointer: within the dragged tab's own container it swaps once the pointer passes
+    // the tab's middle; coming from elsewhere (into or out of a group) it goes on the near side.
+    const overTab = (t) => {
+      const r = t.getBoundingClientRect(), m = mid(r);
+      if (el.parentNode === t.parentNode) {
+        if (isBefore(el, t) && p > m) after(t);
+        else if (isBefore(t, el) && p < m) before(t);
+      } else if (p < m) before(t); else after(t);
+    };
+    for (const c of items) {
+      if (c === el) continue;
+      const r = c.getBoundingClientRect();
+      if (p < lo(r) || p > hi(r)) continue;
+      if (c.classList.contains("tab")) return overTab(c);
+      // A group: its label's first half means "before the group", the rest "into the group".
+      const chip = c.querySelector(".gchip"), gtabs = c.querySelector(".gtabs");
+      const cr = chip.getBoundingClientRect();
+      if (p <= hi(cr)) {
+        if (p < mid(cr)) { if (el.parentNode !== tabsEl || el.nextSibling !== c) before(c); }
+        else if (c.classList.contains("closed")) { if (el.parentNode !== gtabs) moveDragged(() => gtabs.appendChild(el)); }
+        else if (gtabs.firstChild !== el) moveDragged(() => gtabs.insertBefore(el, gtabs.firstChild));
+        return;
+      }
+      const t = [...gtabs.querySelectorAll(".tab:not(.collapsed)")].find((m) => {
+        const mr = m.getBoundingClientRect();
+        return m !== el && p >= lo(mr) && p <= hi(mr);
+      });
+      if (t) overTab(t);
+      return;
+    }
+    // Past either end of the strip.
+    const first = items[0], last = items[items.length - 1];
+    if (p < lo(first.getBoundingClientRect())) { if (first !== el) before(first); }
+    else if (p > hi(last.getBoundingClientRect())) { if (last !== el) after(last); }
+  }
+
+  // Pinned tabs: swap with the pinned tab under the pointer (a row on the shelf, a grid in the sidebar).
+  function placePinned(x, y, v) {
+    const el = drag.el;
+    const pins = [...el.parentNode.querySelectorAll(".tab.pinned")];
+    const own = el.getBoundingClientRect();
+    const ox = own.left - drag.tx, oy = own.top - drag.ty;
+    if (x >= ox && x <= ox + own.width && (!v || (y >= oy && y <= oy + own.height))) return;
+    const t = pins.find((c) => {
+      if (c === el) return false;
+      const r = c.getBoundingClientRect();
+      return x >= r.left && x <= r.right && (!v || (y >= r.top && y <= r.bottom));
+    });
+    if (!t) return;
+    const r = t.getBoundingClientRect(), elFirst = pins.indexOf(el) < pins.indexOf(t);
+    if (v) moveDragged(() => t.parentNode.insertBefore(el, elFirst ? t.nextSibling : t));
+    else if (elFirst && x > r.left + r.width / 2) moveDragged(() => t.parentNode.insertBefore(el, t.nextSibling));
+    else if (!elFirst && x < r.left + r.width / 2) moveDragged(() => t.parentNode.insertBefore(el, t));
+  }
+
+  // Keep the dragged tab under the pointer (within the strip) wherever it sits in the layout now.
+  function followPointer(e, v) {
+    const el = drag.el, r = el.getBoundingClientRect(), box = tabsEl.getBoundingClientRect();
+    const baseX = r.left - drag.tx, baseY = r.top - drag.ty;
+    const free = el.classList.contains("pinned") && v;
+    if (!v || free) drag.tx = Math.max(box.left - baseX, Math.min(box.right - r.width - baseX, e.clientX - drag.grabX - baseX));
+    if (v || free) drag.ty = Math.max(box.top - baseY, Math.min(box.bottom - r.height - baseY, e.clientY - drag.grabY - baseY));
+    el.style.transform = "translate(" + drag.tx + "px," + drag.ty + "px)";
+  }
+
   tabsEl.addEventListener("pointermove", (e) => {
     if (!drag) return;
     const v = vertical();
-    const d = v ? e.clientY - drag.startY : e.clientX - drag.startX;
     if (!drag.moved && Math.abs(e.clientX - drag.startX) < 5 && Math.abs(e.clientY - drag.startY) < 5) return;
-    drag.moved = true;
-    drag.el.classList.add("dragging");
-    const pos = (r) => (v ? r.top : r.left), size = (r) => (v ? r.height : r.width);
-    const r0 = drag.rects[drag.index];
-    const minD = pos(drag.rects[0]) - pos(r0), maxD = pos(drag.rects[drag.rects.length - 1]) - pos(r0);
-    const cd = Math.max(minD, Math.min(maxD, d));
-    drag.el.style.transform = (v ? "translateY(" : "translateX(") + cd + "px)";
-    const center = pos(r0) + size(r0) / 2 + cd;
-    // Target slot: the last tab whose midpoint the dragged tab's center has passed.
-    let target = 0;
-    for (let i = 0; i < drag.rects.length; i++) {
-      const r = drag.rects[i];
-      const mid = pos(r) + size(r) / 2;
-      if (i < drag.index ? center > mid : center >= mid) target = i;
-      if (i < drag.index && center < mid) { target = i; break; }
+    if (!drag.moved) {
+      const r = drag.el.getBoundingClientRect();
+      drag.grabX = drag.startX - r.left;
+      drag.grabY = drag.startY - r.top;
+      drag.moved = true;
+      drag.el.classList.add("dragging");
+      hideCard();
     }
-    drag.target = target;
-    const gap = v ? 3 : 4;
-    drag.els.forEach((c, i) => {
-      if (c === drag.el) return;
-      c.classList.add("shift");
-      let shift = 0;
-      if (drag.index < target && i > drag.index && i <= target) shift = -size(r0) - gap;
-      if (drag.index > target && i < drag.index && i >= target) shift = size(r0) + gap;
-      c.style.transform = shift ? (v ? "translateY(" : "translateX(") + shift + "px)" : "";
-    });
     // Dragged well away from the tab strip: detach into a new window on release.
     const strip = (v ? $("sidebar") : $("shelf")).getBoundingClientRect();
     drag.out = v ? e.clientX > strip.right + 40 || e.clientX < -30
                  : e.clientY > strip.bottom + 40 || e.clientY < -30;
+    drag.el.classList.toggle("detaching", drag.out);
+    if (!drag.out) {
+      if (drag.el.classList.contains("pinned")) placePinned(e.clientX, e.clientY, v);
+      else placeUnpinned(v ? e.clientY : e.clientX, v);
+    }
+    followPointer(e, v);
   });
   const endDrag = (e) => {
     if (!drag) return;
     const d = drag;
     drag = null;
+    d.el.classList.remove("dragging", "detaching");
+    d.el.style.transform = "";
     if (d.moved && d.out && state) {
       post({ cmd: "detachTab", id: d.id, screenX: e.screenX, screenY: e.screenY });
-    } else if (d.moved && d.target >= 0 && d.target !== d.index) {
-      const to = state.tabs.findIndex((t) => String(t.id) === d.els[d.target].dataset.id);
-      if (to >= 0) post({ cmd: "moveTab", id: d.id, index: to });
+    } else if (d.moved) {
+      const order = domOrder(), group = groupOf(d.el);
+      if (order.join() !== d.order0 || group !== d.gid0) {
+        post({ cmd: "placeTab", id: d.id, index: order.indexOf(d.id), group });
+        // The strip is redrawn from the state that answers the drop (or from the current one,
+        // should none come).
+        setTimeout(() => { if (!drag) renderTabs(); }, 400);
+        return;
+      }
     }
-    d.els.forEach((c) => { c.style.transform = ""; c.classList.remove("shift", "dragging"); });
+    if (d.dirty || d.moved) renderTabs();
   };
   tabsEl.addEventListener("pointerup", endDrag);
   tabsEl.addEventListener("pointercancel", endDrag);
@@ -874,7 +1104,7 @@
     }
     if (to >= 0) { all[to].focus(); e.preventDefault(); }
   });
-  window.addEventListener("resize", () => { if (state) renderTabs(); });
+  window.addEventListener("resize", () => { if (state) layoutTabs(); });
   window.addEventListener("contextmenu", (e) => { if (e.target !== addr && e.target !== fi) e.preventDefault(); });
 
   post({ cmd: "ready" });

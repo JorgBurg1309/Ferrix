@@ -48,6 +48,8 @@ pub struct Settings {
     pub search_suggestions: bool,
     /// Tabs in a sidebar on the left instead of the tab shelf.
     pub vertical_tabs: bool,
+    /// Home button in the command bar (off by default; Alt+Home works either way).
+    pub show_home_button: bool,
     /// Download folder; None = the user's Downloads folder.
     pub download_dir: Option<String>,
     /// Sites (see `url_util::site_key`) the user removed from the new tab page.
@@ -89,6 +91,7 @@ impl Default for Settings {
             search_suggestions: true,
             https_only: false,
             vertical_tabs: false,
+            show_home_button: false,
             download_dir: None,
             newtab_hidden: Vec::new(),
             block_ads: true,
@@ -146,6 +149,7 @@ mod tests {
         assert_eq!(s.homepage, "ferrix://newtab");
         assert_eq!(s.search_engine, SearchEngine::DuckDuckGo);
         assert!(s.show_bookmarks_bar);
+        assert!(!s.show_home_button);
     }
 
     #[test]

@@ -8,6 +8,8 @@ use wry::http::{Request, Response, StatusCode, header};
 pub const THEME_CSS: &str = include_str!("../ui/theme.css");
 pub const ICONS_JS: &str = include_str!("../ui/icons.js");
 pub const LOGO_SVG: &str = include_str!("../assets/logo/ferrix.svg");
+/// The logo drawn for 24 px and smaller (bolder waves, no highlight).
+pub const LOGO_SMALL_SVG: &str = include_str!("../assets/logo/ferrix-small.svg");
 const COMMON_CSS: &str = include_str!("../ui/pages/common.css");
 const COMMON_JS: &str = include_str!("../ui/pages/common.js");
 const NEWTAB: &str = include_str!("../ui/pages/newtab.html");
@@ -27,6 +29,7 @@ pub fn asset(page: &str, path: &str) -> Option<(&'static str, &'static str)> {
         "/_rb/theme.css" => return Some(("text/css", THEME_CSS)),
         "/_rb/icons.js" => return Some(("text/javascript", ICONS_JS)),
         "/_rb/logo.svg" => return Some(("image/svg+xml", LOGO_SVG)),
+        "/_rb/logo-small.svg" => return Some(("image/svg+xml", LOGO_SMALL_SVG)),
         _ => {}
     }
     if path != "/" && !path.is_empty() && path != "/index.html" {
@@ -51,7 +54,27 @@ pub fn asset(page: &str, path: &str) -> Option<(&'static str, &'static str)> {
 pub fn compose(html: &str) -> String {
     html.replace("/*@THEME@*/", THEME_CSS)
         .replace("//@ICONS@", &icons_js())
-        .replace("<!--@LOGO@-->", LOGO_SVG)
+        .replace("<!--@LOGO_SMALL@-->", &inline_svg(LOGO_SMALL_SVG))
+        .replace("<!--@LOGO@-->", &inline_svg(LOGO_SVG))
+}
+
+/// An SVG file as markup to paste into a page: without its metadata block (content
+/// credentials, kilobytes per copy), its namespace and its `<title>` (the copies are
+/// decorative, and a title would show as a tooltip).
+pub fn inline_svg(svg: &str) -> String {
+    let mut s = svg.replace(r#" xmlns:c2pa="http://c2pa.org/manifest""#, "");
+    for (open, close) in [("<metadata", "</metadata>"), ("<title", "</title>")] {
+        while let Some(a) = s.find(open) {
+            let Some(b) = s[a..].find(close) else {
+                break;
+            };
+            s.replace_range(a..a + b + close.len(), "");
+        }
+    }
+    s.lines()
+        .filter(|l| !l.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// The shared icon script, preceded by a line that switches animations off (`reduce-motion`
@@ -107,6 +130,18 @@ pub fn handle(request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn inlined_logos_are_plain_svg() {
+        for svg in [LOGO_SVG, LOGO_SMALL_SVG] {
+            let s = inline_svg(svg);
+            assert!(s.starts_with("<svg") && s.ends_with("</svg>"), "{s}");
+            assert!(!s.contains("metadata") && !s.contains("c2pa") && !s.contains("<title"));
+            assert!(s.contains("clip-path") && s.len() < 1200, "{} bytes", s.len());
+        }
+        let shell = compose("<div><!--@LOGO_SMALL@--></div>");
+        assert!(shell.contains("ferrix-orb-s") && !shell.contains("@LOGO"));
+    }
 
     #[test]
     fn motion_prelude_follows_the_setting() {

@@ -1,4 +1,4 @@
-// Ferrix icon set (DESIGN.md §7): line icons on a 24×24 grid, 1.75px stroke, round caps
+// Ferrix icon set (DESIGN.md §7): line icons on a 24×24 grid, 1.8px stroke, round caps
 // and joins, drawn in currentColor. Shared by the window UI, the menu and internal pages.
 const FX_ICONS = {
   back: '<path d="M19 12H5.5M11 6l-6 6 6 6"/>',
@@ -65,6 +65,8 @@ const FX_ICONS = {
   extension: '<path d="M10 4.5a2 2 0 1 1 4 0V6h3.5A1.5 1.5 0 0 1 19 7.5V11h-1.5a2 2 0 1 0 0 4H19v3.5a1.5 1.5 0 0 1-1.5 1.5H14v-1.5a2 2 0 1 0-4 0V20H6.5A1.5 1.5 0 0 1 5 18.5V15h1.5a2 2 0 1 0 0-4H5V7.5A1.5 1.5 0 0 1 6.5 6H10z"/>',
   pip: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="12" y="11.5" width="6" height="4.5" rx="1"/>',
   code: '<path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5M13.2 5.5l-2.4 13"/>',
+  // Bead, the blocker: a shield.
+  bead: '<path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/>',
 };
 
@@ -72,8 +74,44 @@ const FX_ICONS = {
 function fxIcon(name, size, cls) {
   const s = size || 18;
   return '<svg class="fx-icon' + (cls ? " " + cls : "") + '" width="' + s + '" height="' + s +
-    '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     (FX_ICONS[name] || "") + "</svg>";
+}
+
+/** The site part of a URL for letter favicons: host without "www.", or "" (no host). */
+function fxHost(url) {
+  try { return new URL(url).hostname.replace(/^www\./, ""); } catch (_) { return ""; }
+}
+
+/** Letter favicon (DESIGN.md §13): the first letter of the site's name (the title for hosts
+ *  without one, like localhost or an IP address) on a tint that stays the same per domain. */
+function fxLetter(url, title) {
+  const host = fxHost(url);
+  const labels = host.split(".").filter(Boolean);
+  const named = labels.length > 1 && !/^[\d.]+$/.test(host) && !host.includes(":");
+  let name = "";
+  if (named) {
+    name = labels[labels.length - 2];
+    // co.uk, com.au, …: the label before.
+    if (name.length <= 3 && labels.length > 2) name = labels[labels.length - 3];
+  }
+  const t = String(title || "").replace(/^https?:\/\/(www\.)?/, "");
+  const letter = ((name || t || host || "?").match(/[\p{L}\p{N}]/u) || ["?"])[0].toUpperCase();
+  let h = 0;
+  for (const c of host || t) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  return { letter, tint: h % 8 };
+}
+
+/** A favicon of `size` px: the site's icon, or its letter favicon when it has none or the icon
+ *  fails to load. `cls` extra class names. */
+function fxFav(favicon, url, title, size, cls) {
+  const l = fxLetter(url, title);
+  const s = size || 16;
+  const e = (v) => String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  return '<span class="fav' + (favicon ? "" : " noimg") + (cls ? " " + cls : "") + '" style="--lf-size:' + s + "px;--lf-bg:var(--lf-" + l.tint +
+    "-bg);--lf-fg:var(--lf-" + l.tint + '-fg)" aria-hidden="true">' +
+    (favicon ? '<img alt="" src="' + e(favicon) + '" onerror="this.parentNode.classList.add(\'noimg\');this.remove()">' : "") +
+    '<i class="lf">' + e(l.letter) + "</i></span>";
 }
 
 /** Fill every `<i data-icon="name" data-size="16">` placeholder in `root`. */

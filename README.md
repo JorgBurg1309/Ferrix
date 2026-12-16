@@ -1,3 +1,5 @@
+<img src="assets/logo/ferrix.svg" width="72" height="72" alt="Ferrix logo">
+
 # Ferrix
 
 Ferrix is a desktop web browser for Windows, written in Rust. Pages are rendered by the

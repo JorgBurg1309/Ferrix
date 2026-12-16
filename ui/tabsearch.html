@@ -39,7 +39,6 @@
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const q = document.getElementById("q");
   const list = document.getElementById("list");
-  const GLOBE = fxIcon("globe", 16);
   let rows = [];   // { kind: "open" | "closed", id }
   let sel = 0;
 
@@ -55,9 +54,7 @@
   }
 
   function icon(r) {
-    return r.favicon && !/^http:\/\/ferrix\./.test(r.favicon)
-      ? '<img alt="" src="' + esc(r.favicon) + '" onerror="this.replaceWith(document.createRange().createContextualFragment(GLOBE))">'
-      : GLOBE;
+    return fxFav(r.favicon && !/^http:\/\/ferrix\./.test(r.favicon) ? r.favicon : "", r.url, r.title, 16);
   }
 
   function row(r, kind, i, words) {

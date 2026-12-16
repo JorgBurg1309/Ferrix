@@ -1,39 +1,46 @@
-/* Layout and components of the ferrix:// pages, on top of theme.css (DESIGN.md). */
+/* Layout and components of the ferrix:// pages, on top of theme.css (DESIGN.md §13). */
 :root { --panel: var(--surface); --muted: var(--text-muted); --input: var(--surface-2); }
-body { margin: 0; background: var(--bg); color: var(--text); font: var(--fs-md)/1.45 var(--font); }
+body { margin: 0; background: var(--page-bg); color: var(--text); font: var(--fs-md)/1.45 var(--font); }
 a { color: var(--secondary); }
 h1, h2, h3 { font-family: var(--font-display); }
 
-/* Page header: Ferrix mark, title, search pill. */
-/* The header lines up with the content column below it (same width on every page). */
-header.top { display: flex; align-items: center; gap: var(--sp-3); height: 68px; position: sticky; top: 0; z-index: 5;
-  padding: 0 max(var(--page-pad), calc((100% - var(--page-w)) / 2 + var(--page-pad)));
-  background: var(--bg); border-bottom: 1px solid var(--border); }
-header.top .mark { width: 26px; height: 26px; flex: none; }
-header.top h1 { font-size: var(--fs-xl); font-weight: var(--fw-semibold); margin: 0; letter-spacing: -0.01em; white-space: nowrap; }
-/* Page search: the shared .field component, pushed to the right end of the header. */
-.search { display: flex; align-items: center; gap: 10px; flex: 0 1 380px; margin-left: auto; height: var(--h-ctl-lg); padding: 0 var(--sp-4);
-  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--text-muted);
-  transition: border-color var(--dur-fast) ease-out, box-shadow var(--dur-fast) ease-out; }
-.search:hover { border-color: var(--border-strong); }
-.search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.search input { flex: 1; min-width: 0; border: none !important; outline: none; background: transparent !important; color: var(--text); font-size: var(--fs-md);
+/* One content column (840px). Header row: title left; search field and actions right. */
+header.top, main { width: min(var(--page-w), calc(100% - 2 * var(--page-pad))); margin: 0 auto; box-sizing: border-box; }
+header.top { display: flex; align-items: center; gap: var(--sp-3); padding-top: 36px; }
+header.top h1 { flex: 1; min-width: 0; font-size: var(--fs-2xl); font-weight: var(--fw-semibold); line-height: var(--lh-tight); margin: 0;
+  letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+header.top .btn { height: var(--h-omni); }
+/* Page search: a 36px pill with a 1px ring. */
+.search { display: flex; align-items: center; gap: var(--sp-2); flex: 0 1 300px; height: var(--h-omni); padding: 0 14px;
+  background: var(--surface); border: none; border-radius: var(--r-pill); box-shadow: inset 0 0 0 1px var(--border); color: var(--text-muted);
+  transition: box-shadow var(--dur-fast) ease-out; }
+.search:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.search:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+.search .fx-icon { width: 16px; height: 16px; }
+.search input { flex: 1; min-width: 0; border: none !important; outline: none; background: transparent !important; color: var(--text); font-size: var(--fs-sm);
   height: 100%; padding: 0; box-shadow: none !important; }
 
-main { max-width: var(--page-w); margin: var(--sp-5) auto; padding: 0 var(--page-pad) var(--sp-7); }
-/* Toolbar above a list: count/status on the left, actions on the right. */
+main { padding: 20px 0 var(--sp-7); }
+/* Status line or secondary actions above a list. */
 .toolbar { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); margin-bottom: var(--sp-3); min-height: var(--h-ctl); }
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); overflow: hidden; margin-bottom: 16px; }
-.card h2 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); margin: 0; padding: var(--sp-4) 18px 6px; color: var(--text-muted); }
-.row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 18px; min-height: 46px; transition: background-color var(--dur-fast) ease-out; }
-.row:hover { background: var(--hover); }
-.row img.fav, .row .fav { width: 16px; height: 16px; flex: none; }
+.toolbar:empty { display: none; }
+/* Cards: white, 12px radius, a 1px ring; the card header (date, list name) is its first row. */
+.card { background: var(--surface); border: none; border-radius: var(--r-card); box-shadow: var(--shadow-sm), 0 0 0 1px var(--card-ring);
+  overflow: hidden; margin-bottom: 16px; }
+.card h2 { display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; font-family: var(--font); font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold); margin: 0; padding: 0 20px; color: var(--text-muted); border-bottom: 1px solid var(--row-line); }
+/* A small label above a card (settings sections). */
+.label-above { margin: var(--sp-2) 4px var(--sp-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--text-muted); }
+/* List rows: 48px, letter favicon, title, domain (muted), time right-aligned. */
+.row { display: flex; align-items: center; gap: 14px; padding: 0 20px; min-height: var(--h-list-row); transition: background-color var(--dur-fast) ease-out; }
+.row:hover { background: var(--row-hover); }
+.row .fav { --lf-size: 20px; }
 .row .main { flex: 1; min-width: 0; }
 .row .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .title a { color: var(--text); text-decoration: none; }
 .row .title a:hover { text-decoration: underline; }
 .row .sub { color: var(--text-muted); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .time { color: var(--text-muted); font-size: var(--fs-xs); flex: none; width: 70px; font-variant-numeric: tabular-nums; }
+.row .time { color: var(--text-muted); font-size: var(--fs-xs); flex: none; font-variant-numeric: tabular-nums; text-align: right; }
 
 /* Row icon buttons (remove, edit, ...): the shared .ibtn look. */
 button.icon { border: none; background: transparent; color: var(--text-muted); width: var(--h-ctl); height: var(--h-ctl); border-radius: var(--r-btn); padding: 0;
@@ -41,13 +48,20 @@ button.icon { border: none; background: transparent; color: var(--text-muted); w
 button.icon:hover { background: var(--hover); color: var(--text); }
 button.icon:active { background: var(--press); }
 input[type=text], input[type=url], select { min-width: 0; }
+input[type=text], input[type=url] { background: var(--surface); border-color: transparent; box-shadow: inset 0 0 0 1px var(--border); border-radius: var(--r-btn); }
+input[type=text]:hover, input[type=url]:hover { border-color: transparent; box-shadow: inset 0 0 0 1px var(--border-strong); }
+input[type=text]:focus, input[type=url]:focus { border-color: transparent; box-shadow: inset 0 0 0 2px var(--accent); }
 input[type=radio], input[type=checkbox]:not(.toggle) { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
 .muted { color: var(--text-muted); }
 
-/* Toggle (checkbox styled as a switch). */
-.toggle { width: 38px; height: 22px; appearance: none; -webkit-appearance: none; background: var(--surface-3); border: 1px solid var(--border-strong);
+/* Toggle (checkbox styled as the copper switch of theme.css). */
+.toggle { width: 40px; height: 22px; appearance: none; -webkit-appearance: none; background: var(--border-strong); border: none;
   border-radius: var(--r-pill); position: relative; cursor: pointer; flex: none; margin: 0; transition: background-color var(--dur-base) var(--ease); }
-.toggle::after { content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%; background: var(--text-muted); top: 3px; left: 3px;
-  transition: transform var(--dur-base) var(--ease), background-color var(--dur-base); }
-.toggle:checked { background: var(--accent); border-color: var(--accent); }
-.toggle:checked::after { transform: translateX(16px); background: var(--on-accent); }
+.toggle::after { content: ""; position: absolute; width: 16px; height: 16px; border-radius: 50%; background: var(--knob); top: 3px; left: 3px;
+  box-shadow: var(--shadow-seg); transition: transform var(--dur-base) var(--ease); }
+.toggle:hover:not(:checked) { background: var(--text-muted); }
+.toggle:checked { background: var(--accent); }
+.toggle:checked::after { transform: translateX(18px); }
+.toggle:disabled { opacity: 0.45; }
+/* Native selects are replaced by .select buttons (common.js); the select stays for its value. */
+select.fx-native { display: none; }

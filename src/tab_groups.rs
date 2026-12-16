@@ -72,6 +72,24 @@ pub fn join_index(seq: &[Option<GroupId>], from: usize, group: GroupId) -> Optio
     Some(if from < last { last } else { last + 1 })
 }
 
+/// Whether every group's tabs sit next to each other (`seq`: group of every tab in order).
+pub fn all_contiguous(seq: &[Option<GroupId>]) -> bool {
+    let mut seen: Vec<GroupId> = Vec::new();
+    let mut prev = None;
+    for &g in seq {
+        if g != prev {
+            if let Some(g) = g {
+                if seen.contains(&g) {
+                    return false;
+                }
+                seen.push(g);
+            }
+            prev = g;
+        }
+    }
+    true
+}
+
 /// The group a tab belongs to after it was moved to `idx` (seq is already in the new
 /// order and `seq[idx]` is the tab's current group). A tab dropped inside another group
 /// joins it; a tab dragged away from its own group leaves it.
@@ -172,5 +190,13 @@ mod tests {
         assert_eq!(activate_on_collapse(&seq, &[2], 1, 1), Some(4));
         assert_eq!(activate_on_collapse(&[None, Some(1)], &[], 1, 1), Some(0));
         assert_eq!(activate_on_collapse(&[Some(1), Some(1)], &[], 0, 1), None);
+    }
+
+    #[test]
+    fn groups_in_one_piece() {
+        assert!(all_contiguous(&[None, Some(1), Some(1), None, Some(2)]));
+        assert!(all_contiguous(&[]));
+        assert!(!all_contiguous(&[Some(1), None, Some(1)]));
+        assert!(!all_contiguous(&[Some(1), Some(2), Some(1)]));
     }
 }

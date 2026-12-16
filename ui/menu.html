@@ -116,7 +116,7 @@
     if (!list || !list.length) { el.innerHTML = ""; return; }
     el.innerHTML = '<div class="sep"></div><div class="menu-head">Recently closed</div>' + list.map((t, i) =>
       '<div class="item" role="menuitem" tabindex="-1" data-a="reopenClosed:' + t.id + '" title="' + esc(t.title + "\n" + t.url) + '">' +
-      (t.favicon ? '<img class="fav" alt="" src="' + esc(t.favicon) + '" onerror="this.outerHTML=fxIcon(\'globe\', 16)">' : fxIcon("globe", 16)) +
+      fxFav(t.favicon, t.url, t.title, 16) +
       '<span class="label trunc">' + esc(t.title || t.url) + '</span>' +
       (i === 0 ? '<span class="key">Ctrl+Shift+T</span>' : "") + '</div>').join("");
   }

@@ -24,13 +24,28 @@
   /* Over Mica the UI keeps its own faint tint. */
   --mica-wash: rgba(238, 234, 229, 0.55);
   --scrollbar: rgba(30, 26, 23, 0.28); --scrollbar-hover: rgba(30, 26, 23, 0.45);
+  /* Refresh (DESIGN.md §13) - page canvas, list cards, segmented tracks, Bead pill text. */
+  --page-bg: #F6F3EF; --card-ring: #E6E0D9; --row-hover: #F7F3EF; --row-line: #EFEAE4; --track: #F1ECE6;
+  --secondary-strong: #0D4F57; --seg-on: #FFFFFF; --knob: #FFFFFF; --tile-bg: rgba(255, 255, 255, 0.7);
+  --shadow-tab: 0 1px 2px rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.06);
+  --shadow-hero: 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 20px rgba(60, 40, 20, 0.08);
+  --shadow-seg: 0 1px 2px rgba(0, 0, 0, 0.08);
+  --shadow-panel: 0 0 0 1px #DDD6CE, 0 16px 40px rgba(60, 40, 20, 0.18);
+  /* Letter favicons (sites without an icon) - eight soft tints that sit next to copper and teal. */
+  --lf-0-bg: #F7E4D8; --lf-0-fg: #9C421B; --lf-1-bg: #DCEFEF; --lf-1-fg: #0D4F57;
+  --lf-2-bg: #EDE6DA; --lf-2-fg: #6B4A2E; --lf-3-bg: #E4E1DC; --lf-3-fg: #3B3530;
+  --lf-4-bg: #E2E6EE; --lf-4-fg: #2B4468; --lf-5-bg: #E6E2F0; --lf-5-fg: #40357A;
+  --lf-6-bg: #EAE5CF; --lf-6-fg: #5A4E1E; --lf-7-bg: #F9E2CF; --lf-7-fg: #8A3F0E;
   color-scheme: light;
 }
 /* Theme-independent tokens. */
 :root {
-  /* Type scale (px): micro 10 · 2xs 11 · xs 12 · sm 13 (UI default) · md 14 · lg 16 · xl 20 · 2xl 28 · 3xl 40 */
+  /* Tabs you are not on - a little brighter than the backdrop (follows --surface in every theme). */
+  --tab-idle: color-mix(in srgb, var(--surface) 55%, transparent);
+  --tab-idle-hover: color-mix(in srgb, var(--surface) 85%, transparent);
+  /* Type scale (px): micro 10 · 2xs 11 · xs 12 · sm 13 (UI default) · md 14 · lg 16 · xl 20 · 2xl 28 · 3xl 44 */
   --fs-micro: 10px; --fs-2xs: 11px; --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 16px;
-  --fs-xl: 20px; --fs-2xl: 28px; --fs-3xl: 40px;
+  --fs-xl: 20px; --fs-2xl: 28px; --fs-3xl: 44px;
   --fw-regular: 400; --fw-medium: 500; --fw-semibold: 600;
   --lh-tight: 1.2; --lh-ui: 1.4; --lh-body: 1.5;
   /* Spacing scale (4 px base). */
@@ -38,14 +53,16 @@
   /* Control sizes. */
   --h-ctl: 32px; --h-ctl-sm: 28px; --h-ctl-lg: 40px; --h-input: 34px; --h-row: 32px; --h-row-lg: 44px;
   --icon: 16px; --icon-lg: 18px;
+  /* Refresh - address bar 36, hero search 52, list rows 48, tabs 150-200 wide. */
+  --h-omni: 36px; --h-hero: 52px; --h-list-row: 48px; --tab-w: 200px; --tab-w-min: 150px;
   /* Radii. */
-  --r-pill: 999px; --r-sm: 6px; --r-btn: 8px; --r-menu: 10px; --r-card: 12px; --r-tile: 16px; --r-line: 2px;
+  --r-pill: 999px; --r-sm: 6px; --r-btn: 8px; --r-menu: 10px; --r-card: 12px; --r-panel: 14px; --r-tile: 16px; --r-line: 2px;
   /* Motion: one easing for things that appear/move, one for things that leave; four durations. */
   --ease: cubic-bezier(.2, .8, .2, 1); --ease-in: cubic-bezier(.4, 0, 1, 1);
   --dur-fast: 120ms; --dur-base: 140ms; --dur-slow: 180ms; --dur-fade: 300ms;
   --pop-rise: 4px;
   /* Page layout. */
-  --page-w: 880px; --page-pad: 32px;
+  --page-w: 840px; --page-pad: 32px; --nav-w: 220px; --settings-w: 640px;
   /* Content-side colors: the reader view and find highlights are drawn inside web pages, where
      this file is not loaded; src/design_tokens.rs inlines these values into ui/reader.js and
      ui/find.js (double-brace placeholders). Reader themes keep their own reading palettes. */
@@ -69,6 +86,14 @@
   --shadow-sm: 0 0 0 1px transparent;
   --scrollbar: rgba(236, 231, 225, 0.25); --scrollbar-hover: rgba(236, 231, 225, 0.42);
   --mica-wash: rgba(22, 25, 27, 0.55);
+  --page-bg: #1B1E21; --card-ring: #2C3236; --row-hover: #23272A; --row-line: #2C3236; --track: #16191B;
+  --secondary-strong: #5CC1C1; --seg-on: #30363B; --knob: #ECE7E1; --tile-bg: rgba(236, 231, 225, 0.05);
+  --shadow-tab: 0 0 0 1px #363D42; --shadow-hero: 0 0 0 1px #363D42, 0 6px 20px rgba(0, 0, 0, 0.3);
+  --shadow-seg: 0 0 0 1px #4A5258; --shadow-panel: 0 0 0 1px #363D42, 0 16px 40px rgba(0, 0, 0, 0.55);
+  --lf-0-bg: #3A2A21; --lf-0-fg: #E8915F; --lf-1-bg: #1D3436; --lf-1-fg: #5CC1C1;
+  --lf-2-bg: #3A3024; --lf-2-fg: #E3C08F; --lf-3-bg: #30363B; --lf-3-fg: #ECE7E1;
+  --lf-4-bg: #24304A; --lf-4-fg: #8AB0F2; --lf-5-bg: #2E2A44; --lf-5-fg: #BCA4F2;
+  --lf-6-bg: #3A3520; --lf-6-fg: #EBC85A; --lf-7-bg: #3D2A1C; --lf-7-fg: #F0AE7A;
   color-scheme: dark;
 }
 :root.private {
@@ -85,6 +110,14 @@
   --shadow-sm: 0 0 0 1px transparent;
   --scrollbar: rgba(230, 239, 239, 0.25); --scrollbar-hover: rgba(230, 239, 239, 0.42);
   --mica-wash: rgba(14, 30, 34, 0.82);
+  --page-bg: #12252A; --card-ring: #2A464D; --row-hover: #1B3238; --row-line: #233D44; --track: #0E1E22;
+  --secondary-strong: #E8915F; --seg-on: #233D44; --knob: #E6EFEF; --tile-bg: rgba(230, 239, 239, 0.05);
+  --shadow-tab: 0 0 0 1px #2A464D; --shadow-hero: 0 0 0 1px #2A464D, 0 6px 20px rgba(0, 0, 0, 0.35);
+  --shadow-seg: 0 0 0 1px #3B5A62; --shadow-panel: 0 0 0 1px #2A464D, 0 16px 40px rgba(0, 0, 0, 0.6);
+  --lf-0-bg: #3A2A21; --lf-0-fg: #E8915F; --lf-1-bg: #173C40; --lf-1-fg: #7AD3D2;
+  --lf-2-bg: #3A3024; --lf-2-fg: #E3C08F; --lf-3-bg: #233D44; --lf-3-fg: #E6EFEF;
+  --lf-4-bg: #24304A; --lf-4-fg: #8AB0F2; --lf-5-bg: #2E2A44; --lf-5-fg: #BCA4F2;
+  --lf-6-bg: #3A3520; --lf-6-fg: #EBC85A; --lf-7-bg: #3D2A1C; --lf-7-fg: #F0AE7A;
   color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
@@ -102,6 +135,14 @@
     --shadow-sm: 0 0 0 1px transparent;
     --scrollbar: rgba(236, 231, 225, 0.25); --scrollbar-hover: rgba(236, 231, 225, 0.42);
     --mica-wash: rgba(22, 25, 27, 0.55);
+    --page-bg: #1B1E21; --card-ring: #2C3236; --row-hover: #23272A; --row-line: #2C3236; --track: #16191B;
+    --secondary-strong: #5CC1C1; --seg-on: #30363B; --knob: #ECE7E1; --tile-bg: rgba(236, 231, 225, 0.05);
+    --shadow-tab: 0 0 0 1px #363D42; --shadow-hero: 0 0 0 1px #363D42, 0 6px 20px rgba(0, 0, 0, 0.3);
+    --shadow-seg: 0 0 0 1px #4A5258; --shadow-panel: 0 0 0 1px #363D42, 0 16px 40px rgba(0, 0, 0, 0.55);
+    --lf-0-bg: #3A2A21; --lf-0-fg: #E8915F; --lf-1-bg: #1D3436; --lf-1-fg: #5CC1C1;
+    --lf-2-bg: #3A3024; --lf-2-fg: #E3C08F; --lf-3-bg: #30363B; --lf-3-fg: #ECE7E1;
+    --lf-4-bg: #24304A; --lf-4-fg: #8AB0F2; --lf-5-bg: #2E2A44; --lf-5-fg: #BCA4F2;
+    --lf-6-bg: #3A3520; --lf-6-fg: #EBC85A; --lf-7-bg: #3D2A1C; --lf-7-fg: #F0AE7A;
     color-scheme: dark;
   }
 }
@@ -138,6 +179,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap; cursor: pointer; flex: none;
   transition: background-color var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out; }
 .btn.sm { height: var(--h-ctl-sm); padding: 0 var(--sp-3); }
+.btn.lg { height: var(--h-omni); }
 .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
 .btn:active { background: var(--surface-3); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -169,16 +211,16 @@ input::placeholder { color: var(--text-muted); }
 
 /* Toggle switch, two forms with one look:
    <label class="switch"><input type="checkbox"><span></span></label>  and  <button class="switch" role="switch" aria-checked> */
-.switch { position: relative; display: inline-block; width: 38px; height: 22px; flex: none; padding: 0; border: none; background: none; }
+.switch { position: relative; display: inline-block; width: 40px; height: 22px; flex: none; padding: 0; border: none; background: none; }
 .switch input { opacity: 0; width: 100%; height: 100%; margin: 0; position: absolute; cursor: pointer; z-index: 1; }
 .switch span, button.switch::before { content: ""; position: absolute; inset: 0; border-radius: var(--r-pill); background: var(--surface-3);
-  border: 1px solid var(--border-strong); transition: background-color var(--dur-slow) var(--ease), border-color var(--dur-slow) var(--ease); }
-.switch span::after, button.switch::after { content: ""; position: absolute; width: 14px; height: 14px; top: 4px; left: 4px; border-radius: 50%;
-  background: var(--text-muted); transition: transform var(--dur-slow) var(--ease), background-color var(--dur-slow); }
-.switch span::after { top: 3px; left: 3px; }
+  border: none; transition: background-color var(--dur-slow) var(--ease); }
+.switch span::after, button.switch::after { content: ""; position: absolute; width: 16px; height: 16px; top: 3px; left: 3px; border-radius: 50%;
+  background: var(--knob); box-shadow: var(--shadow-seg); transition: transform var(--dur-slow) var(--ease); }
+.switch span, button.switch::before { background: var(--border-strong); }
 .switch input:checked + span, button.switch[aria-checked="true"]::before { background: var(--accent); border-color: var(--accent); }
-.switch input:checked + span::after, button.switch[aria-checked="true"]::after { transform: translateX(16px); background: var(--on-accent); }
-.switch:hover input:not(:checked) + span, button.switch[aria-checked="false"]:hover::before { border-color: var(--text-muted); }
+.switch input:checked + span::after, button.switch[aria-checked="true"]::after { transform: translateX(18px); }
+.switch:hover input:not(:checked) + span, button.switch[aria-checked="false"]:hover::before { background: var(--text-muted); }
 .switch input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
 .switch input:disabled + span, button.switch:disabled { opacity: 0.45; }
 
@@ -250,6 +292,41 @@ body.popover.manual.fade.in { animation: fx-fade var(--dur-fast) var(--ease); }
 /* Selected row in a list driven by arrow keys (address bar, tab search). */
 .row.sel { background: var(--accent-soft); }
 
+/* ---------- Refresh components (DESIGN.md §13) ---------- */
+/* Letter favicon: a tinted rounded square with the site's first letter, for sites without an
+   icon (fxFav in icons.js picks the letter and a stable tint per domain). Size: --lf-size. */
+.fav { position: relative; display: inline-flex; flex: none; width: var(--lf-size, 16px); height: var(--lf-size, 16px); }
+.fav > img { width: 100%; height: 100%; display: block; }
+.fav > .lf { display: none; }
+.fav.noimg > .lf { display: flex; }
+.lf { width: 100%; height: 100%; align-items: center; justify-content: center; border-radius: 25%; background: var(--lf-bg); color: var(--lf-fg);
+  font-size: calc(var(--lf-size, 16px) * 0.62); font-weight: var(--fw-semibold); line-height: 1; font-style: normal; }
+/* Segmented control (instead of radio buttons):
+   <div class="seg" role="radiogroup"><button role="radio" aria-checked="true">A</button>…</div> */
+.seg { display: inline-flex; height: var(--h-ctl); padding: 3px; border-radius: var(--r-pill); background: var(--track); flex: none; }
+.seg > button { border: none; background: transparent; color: var(--text-muted); padding: 0 var(--sp-3); border-radius: var(--r-pill);
+  font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out; }
+.seg > button:hover { color: var(--text); }
+.seg > button[aria-checked="true"] { background: var(--seg-on); color: var(--text); font-weight: var(--fw-semibold); box-shadow: var(--shadow-seg); }
+.seg > button:focus-visible { outline-offset: 0; }
+.seg > button:disabled { opacity: 0.45; cursor: default; }
+.seg > button:disabled:hover { color: var(--text-muted); }
+/* Custom select: a button with a chevron that opens a .listbox (pages: common.js fxSelect). */
+.select { height: var(--h-ctl); display: inline-flex; align-items: center; gap: var(--sp-2); padding: 0 10px 0 var(--sp-3); border-radius: var(--r-btn);
+  border: none; background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); color: var(--text); font-size: var(--fs-sm);
+  white-space: nowrap; cursor: pointer; flex: none; transition: box-shadow var(--dur-fast) ease-out, background-color var(--dur-fast) ease-out; }
+.select:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
+.select:active { background: var(--surface-2); }
+.select .fx-icon { color: var(--text-muted); }
+.select[aria-expanded="true"] { box-shadow: inset 0 0 0 2px var(--accent); }
+.listbox { position: absolute; z-index: 50; min-width: 160px; padding: 6px; border-radius: var(--r-menu); background: var(--surface);
+  box-shadow: var(--shadow-lg); animation: fx-pop var(--dur-base) var(--ease); }
+.listbox [role="option"] { display: flex; align-items: center; gap: var(--sp-2); height: var(--h-row); padding: 0 10px; border-radius: var(--r-btn);
+  font-size: var(--fs-sm); white-space: nowrap; cursor: default; }
+.listbox [role="option"]:hover, .listbox [role="option"].active { background: var(--hover); }
+.listbox [role="option"][aria-selected="true"] { color: var(--accent); font-weight: var(--fw-semibold); }
+.listbox [role="option"] .fx-icon { margin-left: auto; }
+
 /* ---------- Reduced motion: Windows "Animation effects" off, or prefers-reduced-motion ---------- */
 :root.reduce-motion { --dur-fast: 0ms; --dur-base: 0ms; --dur-slow: 0ms; --dur-fade: 0ms; --pop-rise: 0px; }
 :root.reduce-motion *, :root.reduce-motion *::before, :root.reduce-motion *::after {
@@ -261,14 +338,14 @@ body.popover.manual.fade.in { animation: fx-fade var(--dur-fast) var(--ease); }
   .spinner { animation: fx-spin 1.6s linear infinite !important; }
 }
 
-/* Tab group colors (DESIGN.md §3). */
+/* Tab group colors (DESIGN.md §3): softened so they sit next to copper and teal. */
 :root {
-  --grp-blue: #2F6FD6; --grp-red: #C9372C; --grp-yellow: #936E00; --grp-green: #2E8540; --grp-pink: #C2307A;
-  --grp-purple: #7A4CC2; --grp-cyan: #1A7F86; --grp-orange: #B24E22; --grp-grey: #5F6B76; --on-grp: #FFFFFF;
+  --grp-blue: #4A6A96; --grp-red: #B0473D; --grp-yellow: #85661A; --grp-green: #4C7A55; --grp-pink: #A64A74;
+  --grp-purple: #6C5A9C; --grp-cyan: #1A7F86; --grp-orange: #B24E22; --grp-grey: #6B6560; --on-grp: #FFFFFF;
 }
 :root.dark, :root.private {
-  --grp-blue: #8AB0F2; --grp-red: #F28B82; --grp-yellow: #EBC85A; --grp-green: #7DCB8E; --grp-pink: #F29AC6;
-  --grp-purple: #BCA4F2; --grp-cyan: #6CCACA; --grp-orange: #EE9E70; --grp-grey: #AEB7BF; --on-grp: #15181A;
+  --grp-blue: #9DB4D8; --grp-red: #E79A90; --grp-yellow: #DCC27A; --grp-green: #9CC7A2; --grp-pink: #E3A6C3;
+  --grp-purple: #BDAEE0; --grp-cyan: #6CCACA; --grp-orange: #EE9E70; --grp-grey: #B7B0A9; --on-grp: #15181A;
 }
 
 /* Windows contrast themes: let the system colors through, keep focus and switches visible. */

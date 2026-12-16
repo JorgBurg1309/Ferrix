@@ -3,214 +3,264 @@
 <link rel="stylesheet" href="/_rb/theme.css"><link rel="stylesheet" href="/_rb/common.css">
 <script src="/_rb/icons.js"></script><script src="/_rb/common.js"></script>
 <style>
-  .set { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-top: 1px solid var(--border); }
-  .card h2 + .set { border-top: none; }
-  .set .label { flex: 1; }
-  .set .label .muted { font-size: var(--fs-xs); margin-top: 2px; }
-  .set input[type=text] { width: 320px; }
+  /* Left nav (220px) with the title above it; sections are labelled cards in a 640px column. */
+  .layout { display: flex; justify-content: center; gap: var(--sp-6); padding: 0 var(--page-pad); }
+  nav.side { position: sticky; top: 0; align-self: flex-start; width: var(--nav-w); flex: none; padding-top: var(--sp-6);
+    display: flex; flex-direction: column; gap: 2px; max-height: 100vh; box-sizing: border-box; overflow-y: auto; }
+  nav.side h1 { margin: 0 0 18px 12px; font-size: var(--fs-2xl); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
+  nav.side a { display: flex; align-items: center; gap: var(--sp-3); height: 36px; padding: 0 var(--sp-3); border-radius: var(--r-btn);
+    font-size: var(--fs-sm); color: var(--text); text-decoration: none; transition: background-color var(--dur-fast) ease-out; }
+  nav.side a::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--border-strong); flex: none; }
+  nav.side a:hover { background: var(--hover); }
+  nav.side a.on { background: var(--accent-soft); color: var(--accent-hover); font-weight: var(--fw-semibold); }
+  nav.side a.on::before { background: var(--accent); }
+  :root.dark nav.side a.on, :root.private nav.side a.on { color: var(--accent); }
+  main { width: var(--settings-w); max-width: 100%; margin: 0; padding: 88px 0 var(--sp-8); }
+  section { scroll-margin-top: var(--sp-5); }
+  section + section { margin-top: var(--sp-5); }
+  .card { margin-bottom: var(--sp-3); }
+  .set { display: flex; align-items: center; gap: 16px; padding: 14px 20px; border-top: 1px solid var(--row-line); }
+  .card > .set:first-child, .card h2 + .set { border-top: none; }
+  .set .label { flex: 1; min-width: 0; font-size: var(--fs-md); }
+  .set .label .muted { font-size: var(--fs-xs); margin-top: 3px; line-height: var(--lh-ui); }
+  .set input[type=text] { width: 300px; }
+  .set.sub { padding-top: 0; border-top: none; justify-content: flex-end; }
+  .set.sub[hidden] { display: none; }
+  /* Default browser banner: logo, text, primary button. */
+  .banner { display: flex; align-items: center; gap: 16px; padding: 18px 20px; }
+  .banner img { width: 36px; height: 36px; flex: none; }
+  .banner .label { flex: 1; font-weight: var(--fw-semibold); }
+  .banner .label .muted { font-weight: var(--fw-regular); font-size: var(--fs-xs); margin-top: 3px; }
   .sitelist { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .sitelist li { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 0; }
+  .sitelist li { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 0; font-size: var(--fs-sm); }
   .sitelist li span { flex: 1; }
   .sd-tools input[type=text] { flex: 1; width: auto; }
-  .sd-list { margin: 0; padding: 0 16px 12px; max-height: 320px; overflow: auto; }
-  .sd-list li { border-top: 1px solid var(--border); padding: 4px 0; }
+  .sd-list { margin: 0; padding: 0 20px 12px; max-height: 320px; overflow: auto; }
+  .sd-list li { border-top: 1px solid var(--row-line); padding: 4px 0; }
   .sd-list li:first-child { border-top: none; }
   .sd-list .n { color: var(--muted); font-size: var(--fs-xs); flex: none; min-width: 80px; text-align: right; }
-  .perm-site { padding: 12px 16px; border-top: 1px solid var(--border); }
+  .perm-site { padding: 12px 20px; border-top: 1px solid var(--row-line); }
+  .perm-site:first-child { border-top: none; }
   .perm-site .head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
   .perm-site .head b { flex: 1; font-weight: var(--fw-semibold); word-break: break-all; }
-  .perm-row { display: flex; align-items: center; gap: 12px; padding: 4px 0 4px 4px; }
+  .perm-row { display: flex; align-items: center; gap: 12px; padding: 4px 0 4px 4px; font-size: var(--fs-sm); }
   .perm-row .ic { color: var(--text-muted); display: flex; }
   .perm-row .name { flex: 1; }
-  .radios { display: flex; flex-direction: column; gap: 8px; }
-  .radios label { display: flex; align-items: center; gap: 8px; }
-  .checks { display: flex; flex-direction: column; gap: 10px; padding: 6px 16px 14px; }
+  .checks { display: flex; flex-direction: column; gap: 10px; padding: 16px 20px 6px; font-size: var(--fs-sm); }
   .checks label { display: flex; align-items: center; gap: 10px; }
-  .note { padding: 10px 16px; font-size: var(--fs-sm); color: var(--muted); }
-  .saved { color: var(--secondary); font-weight: var(--fw-semibold); font-size: var(--fs-xs); opacity: 0; transition: opacity var(--dur-fade); }
-  .saved.on { opacity: 1; }
+  .note { padding: 14px 20px; font-size: var(--fs-sm); color: var(--muted); }
+  .saved { position: fixed; top: var(--sp-4); right: var(--sp-5); z-index: 10; }
   .private-only { display: none; }
   html.private .private-only { display: block; }
-  nav.side { position: fixed; left: 24px; top: 92px; display: flex; flex-direction: column; gap: 2px; width: 200px; }
-  nav.side a { color: var(--text); text-decoration: none; padding: 7px 14px; border-radius: var(--r-pill); transition: background-color var(--dur-fast); }
-  nav.side a:hover { background: var(--hover); }
-  nav.side a.on { background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-semibold); }
-  @media (max-width: 1160px) { nav.side { display: none; } }
+  @media (max-width: 980px) { nav.side a { display: none; } .layout { flex-direction: column; align-items: center; gap: 0; }
+    nav.side { position: static; width: var(--settings-w); max-width: 100%; } main { padding-top: var(--sp-2); } }
 </style></head>
 <body>
-<header class="top"><h1>Settings</h1><span class="saved" id="saved">Saved</span></header>
-<nav class="side"><a href="#default">Default browser</a><a href="#startup">On startup</a><a href="#search">Search engine</a><a href="#appearance">Appearance</a>
-  <a href="#performance">Performance</a><a href="#rendering" id="engine-link" hidden>Engine</a><a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#languages">Spelling</a><a href="#passwords">Passwords and autofill</a><a href="#permissions">Site permissions</a><a href="#sitedata">Cookies and site data</a><a href="#privacy">Clear browsing data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
+<span class="toast saved" id="saved" role="status">Saved</span>
+<div class="layout">
+<nav class="side" aria-label="Settings sections"><h1>Settings</h1>
+  <a href="#general">General</a><a href="#search">Search</a><a href="#appearance">Appearance</a><a href="#tabs">Tabs</a>
+  <a href="#security">Privacy and security</a><a href="#blocker">Bead blocker</a><a href="#permissions">Site permissions</a>
+  <a href="#passwords">Passwords and autofill</a><a href="#downloads">Downloads</a><a href="#rendering" id="engine-link" hidden>Engines</a>
+  <a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
 <main>
   <div class="card private-only"><div class="note">This is a private window: changes made here apply only to this private session and are not saved.</div></div>
 
-  <div class="card" id="default">
-    <h2>Default browser</h2>
-    <div class="set">
-      <div class="label" id="default-label">Default browser<div class="muted" id="default-note"></div></div>
-      <button class="btn primary" id="make-default">Make default</button>
-    </div>
-  </div>
-
-  <div class="card" id="startup">
-    <h2>On startup and home</h2>
-    <div class="set">
-      <div class="label">Home page<div class="muted">Opened by the Home button and in new windows</div></div>
-      <div class="radios">
-        <label><input type="radio" name="home" value="newtab" id="home-newtab"> New tab page</label>
-        <label><input type="radio" name="home" value="custom" id="home-custom"> <input type="text" id="home-url" placeholder="Enter custom web address"></label>
+  <section id="general">
+    <div class="card" id="default">
+      <div class="banner">
+        <img src="/_rb/logo.svg" alt="">
+        <div class="label"><span id="default-title">Ferrix isn't your default browser</span><div class="muted" id="default-note"></div></div>
+        <button class="btn primary" id="make-default">Make default</button>
       </div>
     </div>
-    <div class="set">
-      <div class="label">Continue where you left off<div class="muted">Reopen the tabs from your last session at startup</div></div>
-      <input type="checkbox" class="toggle" id="restore">
+    <p class="label-above">On startup and home</p>
+    <div class="card" id="startup">
+      <div class="set">
+        <div class="label">Home page<div class="muted">Opens with the Home button and in new windows</div></div>
+        <div class="seg" id="home-seg" aria-label="Home page"><button data-value="newtab">New tab page</button><button data-value="custom">Custom address</button></div>
+      </div>
+      <div class="set sub" id="home-url-row" hidden>
+        <input type="text" id="home-url" placeholder="Enter a web address" aria-label="Custom home page address">
+      </div>
+      <div class="set">
+        <div class="label">Continue where you left off<div class="muted">Reopen your tabs from last time</div></div>
+        <input type="checkbox" class="toggle" id="restore">
+      </div>
     </div>
-  </div>
+    <p class="label-above">Spelling</p>
+    <div class="card" id="languages">
+      <div class="set">
+        <div class="label">Check spelling as you type<div class="muted">Underlines misspelled words and suggests corrections when you right-click. Uses the languages set up in Windows.</div></div>
+        <input type="checkbox" class="toggle" id="spell">
+      </div>
+    </div>
+  </section>
 
-  <div class="card" id="search">
-    <h2>Search engine</h2>
-    <div class="set">
-      <div class="label">Search engine used in the address bar</div>
-      <select id="engine"></select>
+  <section id="search">
+    <p class="label-above">Search</p>
+    <div class="card">
+      <div class="set">
+        <div class="label">Search engine in the address bar</div>
+        <select id="engine"></select>
+      </div>
+      <div class="set">
+        <div class="label">Search suggestions<div class="muted">Sends what you type (not web addresses) to your search engine</div></div>
+        <input type="checkbox" class="toggle" id="suggest">
+      </div>
     </div>
-    <div class="set">
-      <div class="label">Show search suggestions<div class="muted">Send what you type in the address bar to the search engine to get suggestions (not web addresses)</div></div>
-      <input type="checkbox" class="toggle" id="suggest">
-    </div>
-  </div>
+  </section>
 
-  <div class="card" id="appearance">
-    <h2>Appearance</h2>
-    <div class="set">
-      <div class="label">Theme</div>
-      <select id="theme"><option value="system">System default</option><option value="light">Light</option><option value="dark">Dark</option></select>
+  <section id="appearance">
+    <p class="label-above">Appearance</p>
+    <div class="card">
+      <div class="set">
+        <div class="label">Theme</div>
+        <div class="seg" id="theme-seg" aria-label="Theme"><button data-value="system">System</button><button data-value="light">Light</button><button data-value="dark">Dark</button></div>
+      </div>
+      <div class="set">
+        <div class="label">Show bookmarks bar<div class="muted">Ctrl+Shift+B</div></div>
+        <input type="checkbox" class="toggle" id="bmbar">
+      </div>
+      <div class="set">
+        <div class="label">Show Home button<div class="muted">In the toolbar, next to Reload. Alt+Home works either way.</div></div>
+        <input type="checkbox" class="toggle" id="homebtn">
+      </div>
     </div>
-    <div class="set">
-      <div class="label">Show bookmarks bar<div class="muted">Ctrl+Shift+B</div></div>
-      <input type="checkbox" class="toggle" id="bmbar">
-    </div>
-    <div class="set">
-      <div class="label">Tabs on the side<div class="muted">Show tabs in a sidebar on the left instead of above the page</div></div>
-      <input type="checkbox" class="toggle" id="vtabs">
-    </div>
-  </div>
+  </section>
 
-  <div class="card" id="performance">
-    <h2>Performance</h2>
-    <div class="set">
-      <div class="label">Memory saver<div class="muted">Puts tabs you haven't looked at for a while to sleep, so they use almost no memory or power. They wake up when you go back to them. Tabs playing sound or with text you typed into a form stay awake.</div></div>
-      <select id="memsaver"><option value="0">Off</option><option value="5">After 5 minutes</option><option value="15">After 15 minutes</option><option value="30">After 30 minutes</option><option value="60">After 1 hour</option><option value="120">After 2 hours</option></select>
+  <section id="tabs">
+    <p class="label-above">Tabs</p>
+    <div class="card" id="performance">
+      <div class="set">
+        <div class="label">Tabs on the side<div class="muted">Show tabs in a sidebar on the left instead of above the page</div></div>
+        <input type="checkbox" class="toggle" id="vtabs">
+      </div>
+      <div class="set">
+        <div class="label">Memory saver<div class="muted">Puts tabs you haven't looked at for a while to sleep. They wake up when you go back to them; tabs playing sound or with unsent form text stay awake.</div></div>
+        <select id="memsaver"><option value="0">Off</option><option value="5">After 5 minutes</option><option value="15">After 15 minutes</option><option value="30">After 30 minutes</option><option value="60">After 1 hour</option><option value="120">After 2 hours</option></select>
+      </div>
     </div>
-  </div>
+  </section>
 
-  <div class="card" id="rendering" hidden>
-    <h2>Engine</h2>
-    <div class="set">
-      <div class="label">Engine for new tabs<div class="muted">WebView2 shows every site. Servo is a new engine written in Rust: fast to start, but many sites don't work in it yet. You can switch a single tab from its right-click menu. <a href="ferrix://engines">About the engines</a></div></div>
-      <select id="default-engine"><option value="webview2">WebView2</option><option value="servo">Servo (experimental)</option></select>
+  <section id="security">
+    <p class="label-above">Privacy and security</p>
+    <div class="card">
+      <div class="set">
+        <div class="label">Always use secure connections<div class="muted">Open sites over HTTPS, and warn before opening a site that has no secure version</div></div>
+        <input type="checkbox" class="toggle" id="httpsonly">
+      </div>
+      <div class="set">
+        <div class="label">Ask sites not to track me<div class="muted">Sends "Do Not Track" and Global Privacy Control with every request. Sites decide whether to honor them.</div></div>
+        <input type="checkbox" class="toggle" id="dnt">
+      </div>
     </div>
-  </div>
+    <p class="label-above">Cookies and site data</p>
+    <div class="card" id="sitedata">
+      <div class="set">
+        <div class="label">Clear cookies and site data when you close all windows<div class="muted">You stay signed out of sites after you close Ferrix</div></div>
+        <input type="checkbox" class="toggle" id="clearexit">
+      </div>
+      <div class="set sd-tools">
+        <input type="text" id="sd-filter" placeholder="Search sites" aria-label="Search sites with cookies">
+        <span class="muted" id="sd-count"></span>
+        <button class="btn danger" id="sd-all">Delete all</button>
+      </div>
+      <ul class="sitelist sd-list" id="sd-list"></ul>
+    </div>
+    <p class="label-above">Clear browsing data</p>
+    <div class="card" id="privacy">
+      <div class="checks">
+        <label><input type="checkbox" id="c-history" checked> Browsing history</label>
+        <label><input type="checkbox" id="c-downloads" checked> Download history <span class="muted">(files are not deleted)</span></label>
+        <label><input type="checkbox" id="c-cookies" checked> Cookies, site data and cached files</label>
+        <label><input type="checkbox" id="c-passwords"> Saved passwords</label>
+        <label><input type="checkbox" id="c-autofill"> Autofill form data</label>
+      </div>
+      <div class="set" style="justify-content:flex-end; border-top: none"><span class="muted" id="cleared"></span><button class="btn danger" id="clear">Clear browsing data</button></div>
+    </div>
+  </section>
 
-  <div class="card" id="downloads">
-    <h2>Downloads</h2>
-    <div class="set">
-      <div class="label">Location<div class="muted">Folder where downloaded files are saved</div></div>
-      <input type="text" id="dldir">
+  <section id="blocker">
+    <p class="label-above">Bead blocker</p>
+    <div class="card">
+      <div class="set">
+        <div class="label">Block ads and trackers<div class="muted">Bead uses the EasyList and EasyPrivacy filter lists. Turn it off for a site with the Bead button in the toolbar.</div></div>
+        <input type="checkbox" class="toggle" id="blockads">
+      </div>
+      <div class="set sites" id="allowed-wrap">
+        <div class="label">Sites where Bead is off<div class="muted" id="allowed-empty">None</div>
+          <ul class="sitelist" id="allowed"></ul></div>
+      </div>
     </div>
-  </div>
+  </section>
 
-  <div class="card" id="security">
-    <h2>Privacy and security</h2>
-    <div class="set">
-      <div class="label">Always use secure connections<div class="muted">Open sites over HTTPS, and warn before opening a site that has no secure version</div></div>
-      <input type="checkbox" class="toggle" id="httpsonly">
+  <section id="permissions">
+    <p class="label-above">Site permissions</p>
+    <div class="card">
+      <div class="note" id="perm-empty">Sites ask before they use your camera, microphone, location, notifications or clipboard. Your answers appear here.</div>
+      <div id="perm-list"></div>
     </div>
-    <div class="set">
-      <div class="label">Ask sites not to track me<div class="muted">Sends the "Do Not Track" and Global Privacy Control signals with every request. Sites decide whether to honor them.</div></div>
-      <input type="checkbox" class="toggle" id="dnt">
+    <div class="card">
+      <div class="set sites">
+        <div class="label">Sites that may open pop-ups<div class="muted" id="popups-empty">None. Pop-ups that open without a click are blocked; the address bar shows them.</div>
+          <ul class="sitelist" id="popups"></ul></div>
+      </div>
     </div>
-    <div class="set">
-      <div class="label">Block ads and trackers<div class="muted">Uses the EasyList and EasyPrivacy filter lists. You can turn it off for a site from the icon in the address bar.</div></div>
-      <input type="checkbox" class="toggle" id="blockads">
-    </div>
-    <div class="set sites" id="allowed-wrap">
-      <div class="label">Sites where ads are allowed<div class="muted" id="allowed-empty">None</div>
-        <ul class="sitelist" id="allowed"></ul></div>
-    </div>
-    <div class="set sites">
-      <div class="label">Sites that may open pop-ups<div class="muted" id="popups-empty">None. Pop-ups that open without a click are blocked; the address bar shows them.</div>
-        <ul class="sitelist" id="popups"></ul></div>
-    </div>
-  </div>
+  </section>
 
-  <div class="card" id="languages">
-    <h2>Spelling</h2>
-    <div class="set">
-      <div class="label">Check spelling as you type<div class="muted">Underlines misspelled words in text fields and suggests corrections when you right-click. Uses the spell checker and languages set up in Windows.</div></div>
-      <input type="checkbox" class="toggle" id="spell">
+  <section id="passwords">
+    <p class="label-above">Passwords and autofill</p>
+    <div class="card">
+      <div class="set">
+        <div class="label">Offer to save passwords<div class="muted">Ferrix asks after you sign in, and fills the password in next time. Saved passwords stay on this computer.</div></div>
+        <input type="checkbox" class="toggle" id="savepw">
+      </div>
+      <div class="set">
+        <div class="label">Fill in forms<div class="muted">Suggests addresses and other details you typed in forms before</div></div>
+        <input type="checkbox" class="toggle" id="autofill">
+      </div>
+      <div class="set">
+        <div class="label">Delete saved passwords and form data<div class="muted">You can also choose them under Clear browsing data</div></div>
+        <button class="btn" id="pw-clear">Delete…</button>
+      </div>
     </div>
-  </div>
+  </section>
 
-  <div class="card" id="passwords">
-    <h2>Passwords and autofill</h2>
-    <div class="set">
-      <div class="label">Offer to save passwords<div class="muted">Ferrix asks after you sign in, and fills the password in next time. Saved passwords stay on this computer, in your Ferrix profile.</div></div>
-      <input type="checkbox" class="toggle" id="savepw">
+  <section id="downloads">
+    <p class="label-above">Downloads</p>
+    <div class="card">
+      <div class="set">
+        <div class="label">Location<div class="muted">Folder where downloaded files are saved</div></div>
+        <input type="text" id="dldir">
+      </div>
     </div>
-    <div class="set">
-      <div class="label">Fill in forms<div class="muted">Suggests addresses and other details you typed in forms before</div></div>
-      <input type="checkbox" class="toggle" id="autofill">
-    </div>
-    <div class="set">
-      <div class="label">Delete saved passwords and form data<div class="muted">You can also choose them under Clear browsing data</div></div>
-      <button class="btn" id="pw-clear">Delete…</button>
-    </div>
-  </div>
+  </section>
 
-  <div class="card" id="permissions">
-    <h2>Site permissions</h2>
-    <div class="note" id="perm-empty">Sites ask before they use your camera, microphone, location, notifications or clipboard. Your answers appear here.</div>
-    <div id="perm-list"></div>
-  </div>
-
-  <div class="card" id="sitedata">
-    <h2>Cookies and site data</h2>
-    <div class="set">
-      <div class="label">Clear cookies and site data when you close all windows<div class="muted">You stay signed out of sites after you close Ferrix</div></div>
-      <input type="checkbox" class="toggle" id="clearexit">
+  <section id="rendering" hidden>
+    <p class="label-above">Engines</p>
+    <div class="card">
+      <div class="set">
+        <div class="label">Engine for new tabs<div class="muted">WebView2 shows every site. Servo is a new engine written in Rust: fast to start, but many sites don't work in it yet. You can switch a single tab from its right-click menu. <a href="ferrix://engines">About the engines</a></div></div>
+        <select id="default-engine"><option value="webview2">WebView2</option><option value="servo">Servo (experimental)</option></select>
+      </div>
     </div>
-    <div class="set sd-tools">
-      <input type="text" id="sd-filter" placeholder="Search sites" aria-label="Search sites with cookies">
-      <span class="muted" id="sd-count"></span>
-      <button class="btn danger" id="sd-all">Delete all</button>
-    </div>
-    <ul class="sitelist sd-list" id="sd-list"></ul>
-  </div>
-
-  <div class="card" id="privacy">
-    <h2>Clear browsing data</h2>
-    <div class="checks">
-      <label><input type="checkbox" id="c-history" checked> Browsing history</label>
-      <label><input type="checkbox" id="c-downloads" checked> Download history <span class="muted">(files are not deleted)</span></label>
-      <label><input type="checkbox" id="c-cookies" checked> Cookies, site data and cached files</label>
-      <label><input type="checkbox" id="c-passwords"> Saved passwords</label>
-      <label><input type="checkbox" id="c-autofill"> Autofill form data</label>
-    </div>
-    <div class="set" style="justify-content:flex-end"><span class="muted" id="cleared"></span><button class="btn danger" id="clear">Clear browsing data</button></div>
-  </div>
+  </section>
 </main>
+</div>
 <script>
   const $ = (id) => document.getElementById(id);
   let loaded = false;
   const set = (key, value) => {
     rb.send({ cmd: "settings.set", key, value });
-    const s = $("saved"); s.classList.add("on"); clearTimeout(set.t); set.t = setTimeout(() => s.classList.remove("on"), 1200);
+    const s = $("saved"); s.classList.add("show"); clearTimeout(set.t); set.t = setTimeout(() => s.classList.remove("show"), 1200);
   };
 
   rb.on("settings", (m) => {
     $("engine").innerHTML = m.engines.map((e) => '<option value="' + e.id + '">' + rb.esc(e.name) + "</option>").join("");
     $("engine").value = m.searchEngine;
-    $("theme").value = m.themeSetting;
+    setTheme(m.themeSetting);
+    $("homebtn").checked = !!m.showHomeButton;
     $("bmbar").checked = m.showBookmarksBar;
     $("restore").checked = m.restoreSession;
     $("suggest").checked = m.searchSuggestions;
@@ -227,9 +277,9 @@
     $("rendering").hidden = !m.servoAvailable;
     $("engine-link").hidden = !m.servoAvailable;
     $("default-engine").value = m.defaultEngine || "webview2";
-    $("default-label").firstChild.textContent = m.defaultBrowser ? "Ferrix is your default browser" : "Ferrix is not your default browser";
+    $("default-title").textContent = m.defaultBrowser ? "Ferrix is your default browser" : "Ferrix isn't your default browser";
     $("default-note").textContent = m.defaultBrowser ? "Links from other apps open here"
-      : "Make Ferrix open links from other apps. Windows asks you to confirm in Settings.";
+      : "Windows will ask you to confirm in Settings.";
     $("make-default").hidden = !!m.defaultBrowser;
     const perms = m.permissions || [];
     $("perm-empty").hidden = perms.length > 0;
@@ -251,8 +301,8 @@
     $("vtabs").checked = !!m.verticalTabs;
     $("dldir").value = m.downloadDir;
     const isNewtab = m.homepage === "ferrix://newtab";
-    $("home-newtab").checked = isNewtab;
-    $("home-custom").checked = !isNewtab;
+    setHome(isNewtab ? "newtab" : "custom");
+    $("home-url-row").hidden = isNewtab;
     if (!isNewtab) $("home-url").value = m.homepage;
     loaded = true;
   });
@@ -289,7 +339,8 @@
   $("autofill").onchange = () => set("autofill", $("autofill").checked);
 
   $("engine").onchange = () => set("searchEngine", $("engine").value);
-  $("theme").onchange = () => set("theme", $("theme").value);
+  const setTheme = rb.segmented($("theme-seg"), (v) => set("theme", v));
+  $("homebtn").onchange = () => set("showHomeButton", $("homebtn").checked);
   $("bmbar").onchange = () => set("showBookmarksBar", $("bmbar").checked);
   $("vtabs").onchange = () => set("verticalTabs", $("vtabs").checked);
   $("restore").onchange = () => set("restoreSession", $("restore").checked);
@@ -315,10 +366,14 @@
   });
   $("suggest").onchange = () => set("searchSuggestions", $("suggest").checked);
   $("dldir").onchange = () => set("downloadDir", $("dldir").value);
-  $("home-newtab").onchange = () => set("homepage", "ferrix://newtab");
-  $("home-custom").onchange = () => { if ($("home-url").value.trim()) set("homepage", $("home-url").value); else $("home-url").focus(); };
-  $("home-url").addEventListener("change", () => { $("home-custom").checked = true; set("homepage", $("home-url").value || "ferrix://newtab"); });
-  $("home-url").addEventListener("focus", () => { $("home-custom").checked = true; });
+  // Home page: segmented New tab page / Custom address; the address field shows for "custom".
+  const setHome = rb.segmented($("home-seg"), (v) => {
+    $("home-url-row").hidden = v !== "custom";
+    if (v === "newtab") set("homepage", "ferrix://newtab");
+    else if ($("home-url").value.trim()) set("homepage", $("home-url").value);
+    else $("home-url").focus();
+  });
+  $("home-url").addEventListener("change", () => set("homepage", $("home-url").value || "ferrix://newtab"));
   $("clear").onclick = () => {
     rb.send({ cmd: "settings.clearData", history: $("c-history").checked, downloads: $("c-downloads").checked, cookies: $("c-cookies").checked,
       passwords: $("c-passwords").checked, autofill: $("c-autofill").checked });
@@ -339,7 +394,7 @@
       let cur = links[0];
       for (const a of links) {
         const sec = document.querySelector(a.getAttribute("href"));
-        if (sec && !a.hidden && sec.getBoundingClientRect().top < 140) cur = a;
+        if (sec && !a.hidden && sec.getBoundingClientRect().top < 120) cur = a;
       }
       if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 2) cur = links.filter((a) => !a.hidden).pop();
       links.forEach((a) => a.classList.toggle("on", a === cur));

@@ -27,7 +27,7 @@
 <div id="host"></div>
 <div id="state"><span class="ic"></span><div><div id="title"></div><div id="text"></div></div></div>
 <div id="actions"><button class="btn sm" id="revoke">Stop allowing this site</button></div>
-<div id="blocker"><span class="ic"></span><div class="txt"><div id="btitle">Block ads and trackers</div><div id="bcount"></div></div>
+<div id="blocker"><span class="ic"></span><div class="txt"><div id="btitle">Bead: block ads and trackers</div><div id="bcount"></div></div>
   <button class="switch" id="bswitch" role="switch" aria-labelledby="btitle"></button></div>
 <script>
 //@ICONS@
@@ -63,7 +63,7 @@
     const b = document.getElementById("blocker");
     b.classList.add("on");
     b.classList.toggle("off", !S.blocker.on);
-    b.querySelector(".ic").innerHTML = fxIcon("shield", 16);
+    b.querySelector(".ic").innerHTML = fxIcon("bead", 16);
     const n = S.blocker.blocked;
     document.getElementById("bcount").textContent = !S.blocker.on ? "Off for this site"
       : n === 0 ? "Nothing blocked on this page" : n === 1 ? "1 request blocked on this page" : n + " requests blocked on this page";

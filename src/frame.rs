@@ -2,23 +2,24 @@
 //!
 //! The standard title bar is removed (the browser UI draws the command bar in its place)
 //! while keeping the normal window style, so Windows still provides resize borders,
-//! the rounded corners and shadow, Aero snap and the **caption buttons**: minimize /
-//! maximize / close are drawn by DWM in the area extended into the client area and are
-//! hit-tested with `DwmDefWindowProc`, which makes the Windows 11 snap-layouts flyout
-//! on the maximize button work. The browser-UI webview is clipped (window region) so it
-//! never covers those buttons.
+//! the rounded corners and shadow and Aero snap. The **caption buttons** (minimize /
+//! maximize / close) are drawn by the browser UI itself (`#winbtns` in ui/shell.html), the
+//! full height of the command bar and on its backdrop, so they line up with the toolbar
+//! buttons: the window has no `WS_SYSMENU` style, which is what makes DWM draw its own
+//! (shorter, differently coloured) buttons. The system menu still opens on a right-click
+//! in the command bar (`show_system_menu`).
 //!
 //! The backdrop is Mica on Windows 11 (`DWMWA_SYSTEMBACKDROP_TYPE`); on older systems the
 //! attribute is rejected and the UI paints a solid background instead.
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMSBT_MAINWINDOW, DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_CAPTION_COLOR, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMSBT_MAINWINDOW, DWMWA_CAPTION_COLOR, DWMWA_SYSTEMBACKDROP_TYPE,
     DWMWA_USE_IMMERSIVE_DARK_MODE, DwmDefWindowProc, DwmExtendFrameIntoClientArea,
-    DwmGetWindowAttribute, DwmSetWindowAttribute,
+    DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    BLACK_BRUSH, ClientToScreen, CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject,
+    BLACK_BRUSH, CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject,
     FillRect, GetStockObject, HBRUSH, HDC, RGN_DIFF, ScreenToClient, SetWindowRgn,
 };
 use windows::Win32::UI::Controls::MARGINS;
@@ -26,6 +27,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetClientRect, GetSystemMenu, GetWindowLongW, GetWindowPlacement, GetWindowRect,
+    STYLESTRUCT, SetWindowLongW, WM_STYLECHANGING, WS_SYSMENU,
     HTCAPTION, HTCLIENT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, HWND_TOP, IsZoomed,
     NCCALCSIZE_PARAMS, PostMessageW, SM_CXPADDEDBORDER, SM_CYFRAME, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, TPM_RETURNCMD,
@@ -61,6 +63,10 @@ pub fn animations_enabled() -> bool {
 pub fn install(hwnd: HWND, dark: bool, private: bool) -> bool {
     unsafe {
         let _ = SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, 0);
+        // No DWM caption buttons: the UI draws its own (see the module docs). The subclass
+        // keeps the style off when the window library changes styles later.
+        let style = GetWindowLongW(hwnd, GWL_STYLE) as u32 & !WS_SYSMENU.0;
+        SetWindowLongW(hwnd, GWL_STYLE, style as i32);
         extend_frame(hwnd);
         set_theme(hwnd, dark, private);
         let backdrop = DWMSBT_MAINWINDOW;
@@ -153,39 +159,6 @@ pub fn resize_border(hwnd: HWND) -> i32 {
     unsafe {
         let dpi = GetDpiForWindow(hwnd);
         GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi)
-    }
-}
-
-/// The caption-button area (minimize/maximize/close) in client coordinates, physical px.
-pub fn caption_buttons(hwnd: HWND) -> Option<RECT> {
-    unsafe {
-        let mut r = RECT::default();
-        DwmGetWindowAttribute(
-            hwnd,
-            DWMWA_CAPTION_BUTTON_BOUNDS,
-            &mut r as *mut _ as *mut _,
-            std::mem::size_of::<RECT>() as u32,
-        )
-        .ok()?;
-        let mut wr = RECT::default();
-        GetWindowRect(hwnd, &mut wr).ok()?;
-        let mut origin = POINT::default();
-        if !ClientToScreen(hwnd, &mut origin).as_bool() {
-            return None;
-        }
-        let (dx, mut dy) = (origin.x - wr.left, origin.y - wr.top);
-        // When maximized DWM draws the buttons below the part of the window that hangs
-        // over the monitor edge, but still reports them at the top.
-        if IsZoomed(hwnd).as_bool() {
-            dy -= resize_border(hwnd);
-        }
-        let c = RECT {
-            left: r.left - dx,
-            top: r.top - dy,
-            right: r.right - dx,
-            bottom: r.bottom - dy,
-        };
-        (c.right > c.left && c.bottom > c.top).then_some(c)
     }
 }
 
@@ -308,6 +281,12 @@ unsafe extern "system" fn subclass_proc(
                 params.rgrc[0].top = top;
                 LRESULT(0)
             }
+            // Keep DWM's caption buttons off whatever style the window library sets.
+            WM_STYLECHANGING if wparam.0 as i32 == GWL_STYLE.0 => {
+                let s = &mut *(lparam.0 as *mut STYLESTRUCT);
+                s.styleNew &= !WS_SYSMENU.0;
+                DefSubclassProc(hwnd, msg, wparam, lparam)
+            }
             WM_NCHITTEST if has_caption(hwnd) => {
                 let mut lr = LRESULT(0);
                 if DwmDefWindowProc(hwnd, msg, wparam, lparam, &mut lr).as_bool() {
@@ -332,11 +311,9 @@ unsafe extern "system" fn subclass_proc(
                     IsZoomed(hwnd).as_bool(),
                 ) as isize)
             }
-            // The only part of the window itself that shows is the caption-button strip
-            // (everything else is covered by webviews). Paint it black: in a frame extended
-            // into the client area black is transparent, so the caption buttons DWM draws
-            // there (and the Mica backdrop) show. Without this the strip stays an opaque
-            // white box that hides the buttons.
+            // Everything is covered by webviews; paint what may show for a moment (while
+            // resizing) black: in a frame extended into the client area black is
+            // transparent, so the Mica backdrop shows instead of an opaque white box.
             WM_ERASEBKGND => {
                 let mut rc = RECT::default();
                 if GetClientRect(hwnd, &mut rc).is_ok() {

@@ -13,10 +13,10 @@ pub type TabId = u64;
 /// Command bar (title bar with navigation and the address bar).
 pub const COMMAND_H: f64 = 46.0;
 /// Tab shelf below the command bar (horizontal tabs).
-pub const SHELF_H: f64 = 38.0;
+pub const SHELF_H: f64 = 40.0;
 /// Width of the tab sidebar (vertical tabs).
 pub const SIDEBAR_W: f64 = 248.0;
-pub const BOOKMARKS_BAR_H: f64 = 32.0;
+pub const BOOKMARKS_BAR_H: f64 = 30.0;
 pub const FINDBAR_H: f64 = 44.0;
 
 pub const ZOOM_LEVELS: &[f64] = &[
@@ -255,21 +255,6 @@ impl BrowserWindow {
         }
     }
 
-    /// Caption-button area in logical px (`[x, y, w, h]` relative to the client area).
-    pub fn caption_rect(&self) -> Option<[f64; 4]> {
-        if self.fullscreen {
-            return None;
-        }
-        let r = crate::frame::caption_buttons(self.hwnd())?;
-        let s = self.window.scale_factor();
-        Some([
-            r.left as f64 / s,
-            r.top as f64 / s,
-            (r.right - r.left) as f64 / s,
-            (r.bottom - r.top) as f64 / s,
-        ])
-    }
-
     pub fn hwnd(&self) -> windows::Win32::Foundation::HWND {
         use tao::platform::windows::WindowExtWindows;
         windows::Win32::Foundation::HWND(self.window.hwnd() as _)
@@ -281,17 +266,8 @@ impl BrowserWindow {
         let _ = self.chrome.set_bounds(self.chrome_rect());
         let _ = self.chrome.set_visible(!self.fullscreen);
         let size = self.window.inner_size();
-        let hole = if self.fullscreen {
-            None
-        } else {
-            crate::frame::caption_buttons(self.hwnd())
-        };
-        crate::frame::clip_child(
-            self.chrome.hwnd(),
-            size.width as i32,
-            size.height as i32,
-            hole,
-        );
+        // The UI draws the window buttons itself, so it covers the whole client area.
+        crate::frame::clip_child(self.chrome.hwnd(), size.width as i32, size.height as i32, None);
         let rect = self.content_rect();
         for t in self.tabs.iter() {
             #[cfg(feature = "servo-engine")]
@@ -406,6 +382,7 @@ impl BrowserWindow {
                 json!({
                     "id": t.id,
                     "title": t.display_title(),
+                    "url": t.display_url(),
                     "favicon": t.favicon,
                     "loading": t.loading,
                     "pinned": t.pinned,

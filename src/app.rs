@@ -74,6 +74,8 @@ const OMNI_HTML: &str = include_str!("../ui/omnibox.html");
 /// Suggestion row height and the dropdown's vertical padding (ui/omnibox.html).
 const OMNI_ROW_H: f64 = 38.0;
 const OMNI_PAD: f64 = 6.0;
+/// Corner radius of the address bar suggestions panel (--r-panel).
+const OMNI_RADIUS: f64 = 14.0;
 const TAB_SEARCH_HTML: &str = include_str!("../ui/tabsearch.html");
 const TAB_SEARCH_W: f64 = 480.0;
 const TAB_SEARCH_H: f64 = 460.0;
@@ -433,6 +435,7 @@ impl App {
         blocker.set_privacy_signals(false, profile.settings.privacy_signals);
         blocker.set_privacy_signals(true, profile.settings.privacy_signals);
         blocker.load_bundled();
+        blocker.load_stats(profile.storage.load(crate::blocker::STATS_FILE));
         let clear_marker = data_dir.join("clear-site-data.pending");
         App {
             clear_at_start: clear_marker.exists(),
@@ -1943,6 +1946,11 @@ impl App {
     /// Save changed stores to disk.
     pub fn flush(&mut self) {
         self.profile.flush();
+        if let Some(days) = self.blocker.take_stats()
+            && let Err(e) = self.profile.storage.save(crate::blocker::STATS_FILE, &days)
+        {
+            eprintln!("[blocker] saving stats failed: {e}");
+        }
         if self.session_dirty {
             self.session_dirty = false;
             if self.windows.values().any(|w| !w.private) {
@@ -1952,7 +1960,7 @@ impl App {
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.profile.is_dirty() || self.session_dirty
+        self.profile.is_dirty() || self.session_dirty || self.blocker.stats_dirty()
     }
 
     /// Tabs of all open normal (non-private) windows.
@@ -2815,13 +2823,37 @@ impl App {
                 "index": w.find.index,
             },
             "frame": {
-                "caption": w.caption_rect(),
                 "mica": w.mica,
                 "maximized": w.window.is_maximized(),
                 "topInset": w.top_inset(),
                 "fullscreen": w.fullscreen,
             },
             "verticalTabs": w.vertical_tabs,
+            "showHome": profile.settings.show_home_button,
+            // WebView2 / Servo switch (builds with Servo only): the active tab's engine, and
+            // why the other one can't open this page (Ferrix pages, private windows).
+            "engineSwitch": crate::engine::EngineKind::Servo.available().then(|| {
+                use crate::engine::{EngineKind, engine_allowed};
+                let page = active.map(|t| t.error_url.as_deref().unwrap_or(&t.url)).unwrap_or("");
+                let current = active.map_or(EngineKind::WebView2, |t| t.engine.kind());
+                let other = if current == EngineKind::Servo { EngineKind::WebView2 } else { EngineKind::Servo };
+                let can = active.is_some() && engine_allowed(other, page, private);
+                json!({
+                    "current": current,
+                    "can": can,
+                    "reason": if can { "" } else if private { "Private windows always use WebView2" }
+                        else { "This page always uses WebView2" },
+                })
+            }),
+            // Bead (the blocker) pill: requests blocked on this page, or off for this site.
+            "bead": {
+                "on": self.blocker.enabled(private),
+                "site": active.and_then(|t| url_util::site_key(&t.url)).is_some(),
+                "allowed": active
+                    .and_then(|t| url_util::site_key(&t.url))
+                    .is_some_and(|s| self.blocker.site_allowed(private, &s)),
+                "blocked": active.map_or(0, |t| self.blocker.blocked_count(t.id)),
+            },
             "downloadsVisible": profile.downloads_seen || profile.downloads.active_count() > 0,
             "downloadsActive": profile.downloads.active_count(),
             "downloadsProgress": profile.downloads.toolbar_progress(),
@@ -2959,6 +2991,7 @@ impl App {
             "registeredWithWindows": crate::win_register::is_registered(),
             "permissions": self.profile(private).permissions.json(),
             "verticalTabs": s.vertical_tabs,
+            "showHomeButton": s.show_home_button,
             "downloadDir": self.download_dir.borrow().display().to_string(),
         })
     }
@@ -3128,6 +3161,7 @@ impl App {
                 *self.download_dir.borrow_mut() = dir.clone();
                 self.profile_mut(private).settings.download_dir = Some(dir.display().to_string());
             }
+            "showHomeButton" => self.profile_mut(private).settings.show_home_button = as_bool,
             "showBookmarksBar" => {
                 self.set_bookmarks_bar(as_bool);
                 return; // saves itself
@@ -4193,6 +4227,8 @@ impl App {
             "engineName": p.settings.search_engine.name(),
             "tiles": tiles,
             "hidden": p.settings.newtab_hidden.len(),
+            "blockerOn": p.settings.block_ads,
+            "blockedWeek": self.blocker.blocked_week(crate::blocker::today()),
         });
         self.send_to_tab(tab, msg);
     }
@@ -4303,6 +4339,7 @@ impl App {
         let dark = self.is_dark(wid);
         let remote = self.cached_remote(wid, text);
         let sugg = self.omni_suggest(private, text, &remote, complete);
+        let engine_name = self.profile(private).settings.search_engine.name();
         let rows: Vec<_> = sugg
             .rows
             .iter()
@@ -4332,6 +4369,7 @@ impl App {
         let state = json!({
             "rows": rows, "text": text.trim(),
             "dark": dark, "private": private,
+            "engineName": engine_name,
         });
         let sf = w.window.scale_factor();
         if w.omni.is_none() {
@@ -4361,7 +4399,7 @@ impl App {
                 o.hwnd(),
                 (width * sf).round() as i32,
                 (height * sf).round() as i32,
-                (10.0 * sf).round() as i32,
+                (OMNI_RADIUS * sf).round() as i32,
             );
             crate::frame::bring_to_top(o.hwnd());
             let _ = o.set_visible(true);
@@ -4652,6 +4690,38 @@ impl App {
             {
                 g.collapsed = false;
             }
+        }
+        self.after_change(wid);
+    }
+
+    /// A tab dropped after a drag in the tab strip: move it to `index` and into `group` (or
+    /// out of any group). Pinned tabs stay among the pinned ones and never join a group; a
+    /// drop that would split a group (the strip never sends one) is undone. A group the tab
+    /// joins opens if it was collapsed.
+    fn place_tab(&mut self, wid: WindowId, id: TabId, index: usize, group: Option<GroupId>) {
+        let Some(w) = self.windows.get_mut(&wid) else {
+            return;
+        };
+        let Some(from) = w.tab_index(id) else {
+            return;
+        };
+        let pinned = w.tabs.get(from).is_some_and(|t| t.pinned);
+        let group = group.filter(|g| !pinned && w.groups.iter().any(|x| x.id == *g));
+        let old_group = w.tabs.get(from).and_then(|t| t.group);
+        let to = crate::tabs::clamp_to_section(index, w.pinned_count(), w.tabs.len(), pinned);
+        w.tabs.move_tab(from, to);
+        if let Some(t) = w.tabs.get_mut(to) {
+            t.group = group;
+        }
+        if !crate::tab_groups::all_contiguous(&w.group_seq()) {
+            w.tabs.move_tab(to, from);
+            if let Some(t) = w.tabs.get_mut(from) {
+                t.group = old_group;
+            }
+        } else if group != old_group
+            && let Some(g) = group.and_then(|g| w.group_mut(g))
+        {
+            g.collapsed = false;
         }
         self.after_change(wid);
     }
@@ -5159,6 +5229,12 @@ impl App {
                     }
                 }
                 self.after_change(wid);
+            }
+            Msg::PlaceTab { id, index, group } => self.place_tab(wid, id, index, group),
+            Msg::SetTabEngine { engine } => {
+                if let Some(id) = self.windows.get(&wid).and_then(|w| w.active_tab()).map(|t| t.id) {
+                    self.switch_engine(wid, id, engine);
+                }
             }
             Msg::TabSearchQuery { query } => self.tab_search_results(wid, &query),
             Msg::TabSearchPick { id } => {

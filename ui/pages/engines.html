@@ -3,14 +3,15 @@
 <link rel="stylesheet" href="/_rb/theme.css"><link rel="stylesheet" href="/_rb/common.css">
 <script src="/_rb/icons.js"></script><script src="/_rb/common.js"></script>
 <style>
-  .engine-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-  .engine-head h2 { margin: 0; font-size: var(--fs-md); color: var(--text); }
-  .card > p { margin: 8px 18px 14px; line-height: 1.5; }
+  .engine-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 20px 0; }
+  .engine-head h2 { margin: 0; min-height: 0; padding: 0; border: none; font-size: var(--fs-md); color: var(--text); }
+  .card > p { margin: 8px 20px 14px; line-height: 1.5; }
   .card > p:first-child { margin-top: 14px; }
-  .card > ul { margin: 4px 18px 16px; }
+  .card > ul { margin: 12px 20px 16px; }
   .version { color: var(--text-muted); font-variant-numeric: tabular-nums; }
   table { width: 100%; border-collapse: collapse; margin-top: 8px; }
-  th, td { text-align: left; padding: 8px 18px; border-top: 1px solid var(--border); }
+  table { margin-top: 0; }
+  th, td { text-align: left; padding: 10px 20px; border-top: 1px solid var(--row-line); }
   th { font-weight: var(--fw-semibold); color: var(--text-muted); border-top: none; }
   td.yes { color: var(--secondary); }
   td.no { color: var(--text-muted); }
@@ -19,7 +20,7 @@
 </style></head>
 <body>
 <header class="top"><h1>Engines</h1></header>
-<main style="max-width:900px">
+<main>
   <div class="card">
     <p>Ferrix can draw web pages with two engines. Every tab uses one of them; the address bar shows a
       <span class="badge secondary">Servo</span> label when a tab uses Servo. To switch a tab, right-click it and choose

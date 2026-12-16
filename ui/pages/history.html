@@ -3,24 +3,24 @@
 <link rel="stylesheet" href="/_rb/theme.css"><link rel="stylesheet" href="/_rb/common.css">
 <script src="/_rb/icons.js"></script><script src="/_rb/common.js"></script>
 <style>
-  .day h2 { font-size: var(--fs-sm); }
-  .row .del { visibility: hidden; }
-  .row:hover .del { visibility: visible; }
-  .count { color: var(--muted); font-size: var(--fs-xs); margin-right: auto; align-self: center; }
+  /* Row: letter favicon, title, domain (muted), time; remove button on hover. */
+  .row .title { flex: 0 1 auto; max-width: 55%; }
+  .row .domain { flex: 1; min-width: 0; color: var(--text-muted); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .del { visibility: hidden; margin-right: -8px; }
+  .row:hover .del, .row .del:focus-visible { visibility: visible; }
+  .card h2 .count { margin-left: auto; font-weight: var(--fw-regular); }
 </style></head>
 <body>
 <header class="top">
   <h1>History</h1>
-  <div class="search">
-    <i data-icon="search"></i>
-    <input id="q" type="search" placeholder="Search history" autofocus>
-  </div>
+  <label class="search">
+    <i data-icon="search" data-size="16"></i>
+    <input id="q" type="search" placeholder="Search history" aria-label="Search history" autofocus>
+  </label>
+  <button class="btn danger" id="clear">Clear history…</button>
 </header>
 <main>
-  <div class="toolbar">
-    <span class="count" id="count"></span>
-    <button class="btn danger" id="clear">Clear browsing history</button>
-  </div>
+  <span id="count" hidden></span>
   <div class="card" id="closed-card" hidden><h2>Recently closed</h2><div id="closed"></div></div>
   <div id="list"></div>
 </main>
@@ -36,6 +36,7 @@
     const list = document.getElementById("list");
     document.getElementById("count").textContent =
       m.entries.length ? m.entries.length + (m.truncated ? "+" : "") + " result" + (m.entries.length === 1 ? "" : "s") : "";
+    document.getElementById("clear").disabled = !m.entries.length && !q.value;
     if (!m.entries.length) {
       list.innerHTML = '<div class="card">' + (q.value
         ? rb.empty("search", "No matches", "Nothing in your history matches \u201c" + q.value + "\u201d.")
@@ -47,17 +48,17 @@
       const d = new Date(e.lastVisit).toDateString();
       if (d !== day) {
         if (day !== null) html += "</div>";
-        html += '<div class="card day"><h2>' + rb.esc(rb.fmtDay(e.lastVisit)) + "</h2>";
+        // While searching, the first card header also says how many pages match.
+        const count = day === null && q.value ? '<span class="count">' + rb.esc(document.getElementById("count").textContent) + "</span>" : "";
+        html += '<div class="card day"><h2>' + rb.esc(rb.fmtDay(e.lastVisit)) + count + "</h2>";
         day = d;
       }
-      let host = "";
-      try { host = new URL(e.url).host; } catch (_) {}
-      html += '<div class="row" data-url="' + rb.esc(e.url) + '">' +
-        '<span class="time">' + rb.fmtTime(e.lastVisit) + "</span>" + rb.favicon(e.favicon) +
-        '<div class="main"><div class="title"><a href="' + rb.esc(e.url) + '" title="' + rb.esc(e.url) + '">' +
-        rb.esc(e.title || e.url) + '</a> <span class="sub" style="display:inline">' + rb.esc(host) + "</span></div></div>" +
-        '<span class="sub" title="Visits">' + (e.visitCount > 1 ? e.visitCount + " visits" : "") + "</span>" +
-        '<button class="icon del" title="Remove from history">' + fxIcon("close", 16) + '</button></div>';
+      const visits = e.visitCount > 1 ? " (" + e.visitCount + " visits)" : "";
+      html += '<div class="row" data-url="' + rb.esc(e.url) + '">' + rb.favicon(e.favicon, e.url, e.title) +
+        '<span class="title"><a href="' + rb.esc(e.url) + '" title="' + rb.esc(e.url + visits) + '">' + rb.esc(e.title || e.url) + "</a></span>" +
+        '<span class="domain">' + rb.esc(rb.host(e.url)) + "</span>" +
+        '<span class="time">' + rb.fmtTime(e.lastVisit) + "</span>" +
+        '<button class="icon del" title="Remove from history" aria-label="Remove ' + rb.esc(e.title || e.url) + ' from history">' + fxIcon("close", 16) + '</button></div>';
     }
     html += "</div>";
     list.innerHTML = html;
@@ -76,10 +77,10 @@
     const card = document.getElementById("closed-card");
     card.hidden = !m.items.length || !!q.value;
     document.getElementById("closed").innerHTML = m.items.map((t) =>
-      '<div class="row" data-closed="' + t.id + '">' +
-      '<span class="time">' + rb.fmtTime(t.closedAt) + "</span>" + rb.favicon(t.favicon) +
-      '<div class="main"><div class="title"><a href="#" class="reopen" title="Reopen ' + rb.esc(t.url) + '">' + rb.esc(t.title || t.url) +
-      '</a> <span class="sub" style="display:inline">' + rb.esc(t.url) + "</span></div></div></div>").join("");
+      '<div class="row" data-closed="' + t.id + '">' + rb.favicon(t.favicon, t.url, t.title) +
+      '<span class="title"><a href="#" class="reopen" title="Reopen ' + rb.esc(t.url) + '">' + rb.esc(t.title || t.url) + "</a></span>" +
+      '<span class="domain">' + rb.esc(rb.host(t.url)) + "</span>" +
+      '<span class="time">' + rb.fmtTime(t.closedAt) + "</span></div>").join("");
   });
   document.getElementById("closed").addEventListener("click", (e) => {
     const row = e.target.closest("[data-closed]");

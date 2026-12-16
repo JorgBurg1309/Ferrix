@@ -5,7 +5,7 @@
 
 use crate::url_util;
 use crate::window::TabId;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -52,6 +52,20 @@ pub struct Blocker {
     /// Send "Do Not Track" / Global Privacy Control signals (`[normal, private]`); the
     /// request hook that runs the blocker also adds their headers.
     privacy_signals: [AtomicBool; 2],
+    /// Requests blocked in normal windows per day (days since 1970, UTC), for the new tab
+    /// page's "Bead blocked N trackers this week". Private windows are not counted.
+    days: Mutex<BTreeMap<i64, u64>>,
+    days_dirty: AtomicBool,
+}
+
+/// File (in the profile folder) with the per-day blocked counts.
+pub const STATS_FILE: &str = "bead_stats.json";
+/// Days of counts kept on disk.
+const KEEP_DAYS: i64 = 14;
+
+/// Today as days since 1970 (UTC).
+pub fn today() -> i64 {
+    crate::storage::now_ms().div_euclid(86_400_000)
 }
 
 pub type SharedBlocker = Arc<Blocker>;
@@ -196,7 +210,47 @@ impl Blocker {
         if block && let Ok(mut b) = self.blocked.lock() {
             *b.entry(tab).or_default() += 1;
         }
+        if block && !private {
+            self.count_day(today());
+        }
         block
+    }
+
+    fn count_day(&self, day: i64) {
+        if let Ok(mut d) = self.days.lock() {
+            *d.entry(day).or_default() += 1;
+            d.retain(|k, _| *k > day - KEEP_DAYS);
+            self.days_dirty.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Restore the per-day counts saved by `take_stats`.
+    pub fn load_stats(&self, days: BTreeMap<i64, u64>) {
+        if let Ok(mut d) = self.days.lock() {
+            for (k, v) in days {
+                *d.entry(k).or_default() += v;
+            }
+        }
+    }
+
+    pub fn stats_dirty(&self) -> bool {
+        self.days_dirty.load(Ordering::Relaxed)
+    }
+
+    /// The per-day counts to save, when they changed since the last call.
+    pub fn take_stats(&self) -> Option<BTreeMap<i64, u64>> {
+        if !self.days_dirty.swap(false, Ordering::Relaxed) {
+            return None;
+        }
+        self.days.lock().ok().map(|d| d.clone())
+    }
+
+    /// Requests blocked in normal windows over the seven days up to `today`.
+    pub fn blocked_week(&self, today: i64) -> u64 {
+        self.days
+            .lock()
+            .map(|d| d.range(today - 6..=today).map(|(_, v)| v).sum())
+            .unwrap_or(0)
     }
 
     /// CSS that hides the ad elements EasyList names for this page's site (cosmetic
@@ -325,5 +379,22 @@ example.com##.ad-box
             "script"
         ));
         assert!(!b.should_block(false, 1, "https://news.test/style.css", "stylesheet"));
+    }
+
+    #[test]
+    fn counts_blocked_requests_per_day() {
+        let b = Blocker::with_rules("||ads.example^");
+        assert!(b.should_block(false, 1, "https://ads.example/x.js", "script"));
+        assert!(b.should_block(true, 1, "https://ads.example/x.js", "script"));
+        let day = today();
+        assert_eq!(b.blocked_week(day), 1, "private windows are not counted");
+        let saved = b.take_stats().unwrap();
+        assert!(b.take_stats().is_none(), "nothing new to save");
+        let c = Blocker::with_rules("");
+        let mut old = saved.clone();
+        old.insert(day - 7, 50); // outside the week
+        old.insert(day - 6, 2);
+        c.load_stats(old);
+        assert_eq!(c.blocked_week(day), 3);
     }
 }

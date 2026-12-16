@@ -4,18 +4,21 @@ const rb = {
   handlers: {},
   on(type, fn) { rb.handlers[type] = fn; },
   esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); },
-  globe: fxIcon("globe", 16, "fav muted"),
-  favicon(url) {
-    return url ? '<img class="fav" src="' + rb.esc(url) + '" onerror="this.outerHTML=rb.globe">' : rb.globe;
+  /** The site's icon, or its letter favicon (`size` px, default 20 in list rows). */
+  favicon(icon, pageUrl, title, size) {
+    return fxFav(icon && !/^http:\/\/ferrix\./.test(icon) ? icon : "", pageUrl, title, size || 20);
   },
+  /** Host of a URL without "www." (the muted domain in list rows). */
+  host(url) { try { const u = new URL(url); return u.host.replace(/^www\./, "") + (u.protocol === "file:" ? u.pathname : ""); } catch (_) { return url || ""; } },
   fmtTime(ms) { return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); },
   fmtDay(ms) {
     const d = new Date(ms), today = new Date();
     const y = new Date(); y.setDate(today.getDate() - 1);
     const same = (a, b) => a.toDateString() === b.toDateString();
-    const label = d.toLocaleDateString([], { weekday: "long", year: "numeric", month: "long", day: "numeric" });
-    if (same(d, today)) return "Today - " + label;
-    if (same(d, y)) return "Yesterday - " + label;
+    const label = d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long",
+      year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
+    if (same(d, today)) return "Today \u00b7 " + label;
+    if (same(d, y)) return "Yesterday \u00b7 " + label;
     return label;
   },
   /** Shared empty state: icon, title, hint (theme.css .empty-state). */
@@ -35,17 +38,15 @@ window.rbReceive = (msg) => {
   if (h) h(msg);
 };
 
-// Shared page chrome: icon placeholders, the Ferrix mark in the page header, and a
-// two-tone (copper + teal) tab icon for each internal page.
+// Shared page chrome: icon placeholders and a copper line tab icon for each internal page.
 (() => {
   const page = location.hostname.replace(/^ferrix\./, "");
   const names = { history: "history", bookmarks: "bookmarks", downloads: "download", settings: "settings", shortcuts: "keyboard", extensions: "extension", engines: "code" };
   if (names[page]) {
     // Brand colors come from theme.css (an icon data URL cannot use CSS variables).
     const css = getComputedStyle(document.documentElement);
-    const copper = css.getPropertyValue("--brand-copper").trim(), teal = css.getPropertyValue("--brand-teal").trim();
+    const copper = css.getPropertyValue("--accent").trim();
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="' + copper + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-      '<rect x="1" y="1" width="22" height="22" rx="6" fill="' + teal + '" stroke="none" opacity="0.16"/>' +
       FX_ICONS[names[page]] + "</svg>";
     const link = document.createElement("link");
     link.rel = "icon";
@@ -54,20 +55,10 @@ window.rbReceive = (msg) => {
   } else if (page === "newtab") {
     const link = document.createElement("link");
     link.rel = "icon";
-    link.href = "/_rb/logo.svg";
+    link.href = "/_rb/logo-small.svg";
     document.head.appendChild(link);
   }
-  const ready = () => {
-    fxIcons();
-    const h = document.querySelector("header.top");
-    if (h && !h.querySelector(".mark")) {
-      const m = document.createElement("img");
-      m.className = "mark";
-      m.src = "/_rb/logo.svg";
-      m.alt = "";
-      h.prepend(m);
-    }
-  };
+  const ready = () => fxIcons();
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", ready);
   else ready();
 })();
@@ -103,3 +94,128 @@ window.rbReceive = (msg) => {
   const run = () => label(document);
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
 })();
+
+// Custom selects (DESIGN.md §13): every <select> gets a .select button with a chevron that opens
+// a .listbox; the select stays in the page (hidden) and keeps the value and the change event.
+(() => {
+  const CHEV = fxIcon("down", 14);
+  const desc = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
+  let open = null; // { sel, btn, box, active }
+  const label = (sel) => { const o = sel.options[sel.selectedIndex]; return o ? o.textContent : ""; };
+  const sync = (sel) => {
+    const btn = sel._fxBtn;
+    if (!btn) return;
+    btn.querySelector(".v").textContent = label(sel);
+    btn.disabled = sel.disabled;
+    btn.hidden = sel.hidden;
+    for (const a of ["aria-label", "aria-labelledby", "aria-describedby", "title"]) {
+      if (sel.hasAttribute(a)) btn.setAttribute(a, sel.getAttribute(a));
+    }
+  };
+  function close(focus) {
+    if (!open) return;
+    open.box.remove();
+    open.btn.setAttribute("aria-expanded", "false");
+    if (focus) open.btn.focus();
+    open = null;
+  }
+  function choose(i) {
+    const { sel } = open;
+    close(true);
+    if (sel.selectedIndex === i) return;
+    sel.selectedIndex = i;
+    sync(sel);
+    sel.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function setActive(i) {
+    const opts = open.box.children;
+    if (!opts.length) return;
+    open.active = (i + opts.length) % opts.length;
+    [...opts].forEach((o, j) => o.classList.toggle("active", j === open.active));
+    open.btn.setAttribute("aria-activedescendant", opts[open.active].id);
+    opts[open.active].scrollIntoView({ block: "nearest" });
+  }
+  function show(sel) {
+    close();
+    const btn = sel._fxBtn;
+    const box = document.createElement("div");
+    box.className = "listbox";
+    box.id = "fx-lb";
+    box.setAttribute("role", "listbox");
+    box.innerHTML = [...sel.options].map((o, i) => '<div role="option" id="fx-lb-' + i + '" data-i="' + i + '" aria-selected="' + (i === sel.selectedIndex) + '">' +
+      rb.esc(o.textContent) + (i === sel.selectedIndex ? fxIcon("check", 16) : "") + "</div>").join("");
+    document.body.appendChild(box);
+    const r = btn.getBoundingClientRect();
+    box.style.minWidth = r.width + "px";
+    const below = window.innerHeight - r.bottom > box.offsetHeight + 8;
+    box.style.left = Math.min(r.left, window.innerWidth - box.offsetWidth - 8) + window.scrollX + "px";
+    box.style.top = (below ? r.bottom + 4 : r.top - box.offsetHeight - 4) + window.scrollY + "px";
+    btn.setAttribute("aria-expanded", "true");
+    btn.setAttribute("aria-controls", "fx-lb");
+    open = { sel, btn, box, active: sel.selectedIndex };
+    setActive(Math.max(0, sel.selectedIndex));
+    box.addEventListener("mousedown", (e) => e.preventDefault());
+    box.addEventListener("click", (e) => { const o = e.target.closest("[role=option]"); if (o) choose(Number(o.dataset.i)); });
+  }
+  function enhance(sel) {
+    if (sel._fxBtn || sel.multiple || sel.dataset.native != null) return;
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "select";
+    btn.setAttribute("aria-haspopup", "listbox");
+    btn.setAttribute("aria-expanded", "false");
+    btn.innerHTML = '<span class="v"></span>' + CHEV;
+    sel._fxBtn = btn;
+    sel.classList.add("fx-native");
+    sel.tabIndex = -1;
+    sel.after(btn);
+    // Value set from script: keep the button's text in step.
+    Object.defineProperty(sel, "value", { get() { return desc.get.call(this); }, set(v) { desc.set.call(this, v); sync(this); } });
+    new MutationObserver(() => sync(sel)).observe(sel, { childList: true, subtree: true, attributes: true });
+    btn.addEventListener("click", () => (open && open.sel === sel ? close(true) : show(sel)));
+    btn.addEventListener("blur", () => setTimeout(() => { if (open && open.sel === sel) close(); }, 0));
+    btn.addEventListener("keydown", (e) => {
+      if (!open || open.sel !== sel) {
+        if (["ArrowDown", "ArrowUp", "Enter", " "].includes(e.key)) { e.preventDefault(); show(sel); }
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setActive(open.active + (e.key === "ArrowDown" ? 1 : -1)); }
+      else if (e.key === "Home" || e.key === "End") { e.preventDefault(); setActive(e.key === "Home" ? 0 : -1); }
+      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(open.active); }
+      else if (e.key === "Escape") { e.preventDefault(); close(true); }
+      else if (e.key === "Tab") close();
+    });
+    sync(sel);
+  }
+  const scan = (root) => root.querySelectorAll && root.querySelectorAll("select").forEach(enhance);
+  const run = () => {
+    scan(document);
+    new MutationObserver((ms) => ms.forEach((m) => m.addedNodes.forEach((n) => {
+      if (n.nodeType !== 1) return;
+      if (n.tagName === "SELECT") enhance(n); else scan(n);
+    }))).observe(document.body, { childList: true, subtree: true });
+    window.addEventListener("resize", () => close());
+    window.addEventListener("scroll", () => close(), { passive: true });
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
+})();
+
+/** Segmented control from a container of buttons with data-value: arrow keys move the choice.
+ *  `onChange(value)` runs on a pick; returns a setter for the current value. */
+rb.segmented = (el, onChange) => {
+  const btns = [...el.querySelectorAll("button[data-value]")];
+  el.setAttribute("role", "radiogroup");
+  const set = (v) => btns.forEach((b) => { const on = b.dataset.value === String(v); b.setAttribute("role", "radio"); b.setAttribute("aria-checked", on); b.tabIndex = on ? 0 : -1; });
+  btns.forEach((b, i) => {
+    b.type = "button";
+    b.addEventListener("click", () => { set(b.dataset.value); onChange(b.dataset.value); });
+    b.addEventListener("keydown", (e) => {
+      const d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+      if (!d) return;
+      e.preventDefault();
+      const n = btns[(i + d + btns.length) % btns.length];
+      n.focus(); n.click();
+    });
+  });
+  return set;
+};

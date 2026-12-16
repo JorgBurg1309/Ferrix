@@ -33,6 +33,18 @@ pub enum Msg {
         id: u64,
         index: usize,
     },
+    /// A tab dropped after a drag in the tab strip: its new index and its group there
+    /// (`None`: no group), as the strip showed it when the pointer was let go.
+    PlaceTab {
+        id: u64,
+        index: usize,
+        #[serde(default)]
+        group: Option<crate::tab_groups::GroupId>,
+    },
+    /// The engine switch in the command bar: show the active tab's page in `engine`.
+    SetTabEngine {
+        engine: crate::engine::EngineKind,
+    },
     DetachTab {
         id: u64,
         screen_x: f64,
@@ -485,6 +497,31 @@ mod tests {
         assert_eq!(m, Msg::HistoryQuery { query: "x".into() });
         let (m, _) = Msg::parse(r#"{"cmd":"moveTab","id":3,"index":0}"#).unwrap();
         assert_eq!(m, Msg::MoveTab { id: 3, index: 0 });
+        let (m, _) = Msg::parse(r#"{"cmd":"placeTab","id":3,"index":4,"group":2}"#).unwrap();
+        assert_eq!(
+            m,
+            Msg::PlaceTab {
+                id: 3,
+                index: 4,
+                group: Some(2)
+            }
+        );
+        let (m, _) = Msg::parse(r#"{"cmd":"placeTab","id":3,"index":4,"group":null}"#).unwrap();
+        assert_eq!(
+            m,
+            Msg::PlaceTab {
+                id: 3,
+                index: 4,
+                group: None
+            }
+        );
+        let (m, _) = Msg::parse(r#"{"cmd":"setTabEngine","engine":"servo"}"#).unwrap();
+        assert_eq!(
+            m,
+            Msg::SetTabEngine {
+                engine: crate::engine::EngineKind::Servo
+            }
+        );
         let (m, _) =
             Msg::parse(r#"{"cmd":"pageInfo","url":"https://a/","title":"A","favicon":null}"#)
                 .unwrap();
