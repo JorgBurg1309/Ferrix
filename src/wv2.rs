@@ -737,3 +737,93 @@ pub fn clear_browsing_data(
         eprintln!("[clear] clearing browsing data failed: {e}");
     }
 }
+
+/// Open the engine's print dialog (with preview; also works for PDF files).
+/// Returns false when the runtime is too old for it.
+pub fn show_print_ui(webview: &WebView) -> bool {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER, ICoreWebView2_16,
+    };
+    unsafe {
+        match webview.webview().cast::<ICoreWebView2_16>() {
+            Ok(w16) => w16
+                .ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER)
+                .is_ok(),
+            Err(_) => false,
+        }
+    }
+}
+
+/// Open the "Save as" dialog for the page (web page or PDF). Returns false when the runtime is
+/// too old for it.
+pub fn show_save_as(webview: &WebView, tab: crate::window::TabId) -> bool {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_SAVE_AS_UI_RESULT_SUCCESS, ICoreWebView2_25,
+    };
+    use webview2_com::ShowSaveAsUICompletedHandler;
+    unsafe {
+        let Ok(w25) = webview.webview().cast::<ICoreWebView2_25>() else {
+            return false;
+        };
+        w25.ShowSaveAsUI(&ShowSaveAsUICompletedHandler::create(Box::new(
+            move |_, result| {
+                eprintln!("[save-as] result {}", result.0);
+                if result != COREWEBVIEW2_SAVE_AS_UI_RESULT_SUCCESS {
+                    crate::download_hook::cancel_save_as(tab);
+                }
+                Ok(())
+            },
+        )))
+        .is_ok()
+    }
+}
+
+/// Watch for Save As (Ctrl+S, the page menu, the app menu) in this tab so the download hook keeps
+/// the path picked in the dialog. Test hook: with `RB_SAVE_AS_DIR` set, it saves into that folder
+/// without a dialog (file name from the page title, a complete page for web pages, the file itself
+/// for PDFs).
+pub fn attach_save_as(webview: &WebView, tab: crate::window::TabId) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_SAVE_AS_KIND_COMPLETE, COREWEBVIEW2_SAVE_AS_KIND_DEFAULT, ICoreWebView2_25,
+    };
+    use webview2_com::SaveAsUIShowingEventHandler;
+    let test_dir = std::env::var_os("RB_SAVE_AS_DIR")
+        .map(|d| std::path::PathBuf::from(d.to_string_lossy().replace('/', "\\")));
+    unsafe {
+        let Ok(w25) = webview.webview().cast::<ICoreWebView2_25>() else {
+            return;
+        };
+        let mut token = 0i64;
+        let _ = w25.add_SaveAsUIShowing(
+            &SaveAsUIShowingEventHandler::create(Box::new(move |sender, args| {
+                crate::download_hook::expect_save_as(tab);
+                let (Some(args), Some(dir)) = (args, test_dir.as_ref()) else {
+                    return Ok(());
+                };
+                let mut mime = PWSTR::null();
+                args.ContentMimeType(&mut mime)?;
+                let mime = take_pwstr(mime);
+                let mut title = String::from("page");
+                if let Some(core) = sender {
+                    let mut t = PWSTR::null();
+                    if core.DocumentTitle(&mut t).is_ok() {
+                        title = take_pwstr(t);
+                    }
+                }
+                let pdf = mime == "application/pdf";
+                let path = dir.join(crate::save_page::file_name(&title, pdf));
+                eprintln!("[save-as] {mime} -> {}", path.display());
+                args.SetSuppressDefaultDialog(true)?;
+                args.SetAllowReplace(true)?;
+                args.SetKind(if pdf {
+                    COREWEBVIEW2_SAVE_AS_KIND_DEFAULT
+                } else {
+                    COREWEBVIEW2_SAVE_AS_KIND_COMPLETE
+                })?;
+                args.SetSaveAsFilePath(&windows::core::HSTRING::from(path.as_os_str()))?;
+                Ok(())
+            })),
+            &mut token,
+        );
+    }
+}

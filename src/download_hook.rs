@@ -57,6 +57,7 @@ pub enum DownloadEvent {
 thread_local! {
     static OPS: RefCell<HashMap<u64, ICoreWebView2DownloadOperation>> = RefCell::new(HashMap::new());
     static NEXT_ID: Cell<u64> = const { Cell::new(1) };
+    static SAVE_AS: RefCell<crate::save_page::PendingSaves<TabId>> = RefCell::new(Default::default());
 }
 
 fn total_of(op: &ICoreWebView2DownloadOperation) -> Option<u64> {
@@ -97,6 +98,16 @@ fn reason_text(r: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON) -> String {
 
 /// Attach the download handler to a content webview.
 /// `choose_path` maps WebView2's suggested path to the final path.
+/// A Save As dialog opened in `tab`: the next download it starts keeps the chosen path.
+pub fn expect_save_as(tab: TabId) {
+    SAVE_AS.with(|s| s.borrow_mut().mark(tab, Instant::now()));
+}
+
+/// The Save As dialog in `tab` was cancelled.
+pub fn cancel_save_as(tab: TabId) {
+    SAVE_AS.with(|s| s.borrow_mut().clear(&tab));
+}
+
 pub fn attach(
     webview: &wry::WebView,
     tab: TabId,
@@ -117,8 +128,15 @@ pub fn attach(
             let url = take_pwstr(uri);
             let mut suggested = PWSTR::null();
             args.ResultFilePath(&mut suggested)?;
-            let path = choose_path(PathBuf::from(take_pwstr(suggested)));
-            args.SetResultFilePath(&HSTRING::from(path.as_os_str()))?;
+            let suggested = PathBuf::from(take_pwstr(suggested));
+            // Save As: the user already picked the path in the dialog.
+            let path = if SAVE_AS.with(|s| s.borrow_mut().take(&tab, Instant::now())) {
+                suggested
+            } else {
+                let path = choose_path(suggested);
+                args.SetResultFilePath(&HSTRING::from(path.as_os_str()))?;
+                path
+            };
             // Suppress the built-in download flyout; we show our own UI.
             args.SetHandled(true)?;
 

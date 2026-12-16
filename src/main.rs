@@ -21,6 +21,7 @@ mod popups;
 mod privacy_signals;
 mod profile;
 mod reader;
+mod save_page;
 mod session;
 mod settings;
 mod site_data;

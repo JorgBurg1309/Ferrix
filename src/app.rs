@@ -1159,6 +1159,7 @@ impl App {
         if let Err(e) = crate::wv2::attach_audio(&webview, tab, self.proxy.clone()) {
             eprintln!("[app] audio hook failed: {e}");
         }
+        crate::wv2::attach_save_as(&webview, tab);
         Some(webview)
     }
 
@@ -4804,7 +4805,18 @@ impl App {
             }
             "print" => {
                 if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
-                    let _ = t.webview.print();
+                    if crate::wv2::show_print_ui(&t.webview) {
+                        eprintln!("[print] print preview shown");
+                    } else {
+                        let _ = t.webview.print();
+                    }
+                }
+            }
+            "savePage" => {
+                if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab())
+                    && !crate::wv2::show_save_as(&t.webview, t.id)
+                {
+                    eprintln!("[app] save as needs a newer WebView2 runtime");
                 }
             }
             "viewSource" => {
