@@ -267,7 +267,12 @@ impl BrowserWindow {
         let _ = self.chrome.set_visible(!self.fullscreen);
         let size = self.window.inner_size();
         // The UI draws the window buttons itself, so it covers the whole client area.
-        crate::frame::clip_child(self.chrome.hwnd(), size.width as i32, size.height as i32, None);
+        crate::frame::clip_child(
+            self.chrome.hwnd(),
+            size.width as i32,
+            size.height as i32,
+            None,
+        );
         let rect = self.content_rect();
         for t in self.tabs.iter() {
             #[cfg(feature = "servo-engine")]

@@ -613,10 +613,9 @@ impl App {
         if let Some((x, y)) = pos {
             builder = builder.with_position(tao::dpi::LogicalPosition::new(x, y));
         }
-        if bounds.is_some() {
-            // Shown after it has been moved to its saved place (below).
-            builder = builder.with_visible(false);
-        }
+        // Shown only once the custom frame is on (below): a window shown at once flashes a
+        // standard title bar and the default frame color before the frame and Mica apply.
+        builder = builder.with_visible(false);
         let window = builder
             .build(target)
             .map_err(|e| eprintln!("[app] window creation failed: {e}"))
@@ -634,11 +633,11 @@ impl App {
                 (w * sf) as i32,
                 (h * sf) as i32,
             );
-            window.set_visible(true);
         }
         if maximized {
             window.set_maximized(true);
         }
+        window.set_visible(true);
 
         let proxy = self.proxy.clone();
         let theme = self.wry_theme();
@@ -2939,7 +2938,7 @@ impl App {
         for wid in wids {
             let dark = self.is_dark(wid);
             let w = &self.windows[&wid];
-            crate::frame::set_theme(w.hwnd(), dark, w.private);
+            crate::frame::set_theme(w.hwnd(), dark, w.private, w.mica);
             let _ = w.chrome.set_theme(theme);
             let tabs: Vec<TabId> = w.tabs.iter().map(|t| t.id).collect();
             for t in w.tabs.iter() {
@@ -5232,7 +5231,12 @@ impl App {
             }
             Msg::PlaceTab { id, index, group } => self.place_tab(wid, id, index, group),
             Msg::SetTabEngine { engine } => {
-                if let Some(id) = self.windows.get(&wid).and_then(|w| w.active_tab()).map(|t| t.id) {
+                if let Some(id) = self
+                    .windows
+                    .get(&wid)
+                    .and_then(|w| w.active_tab())
+                    .map(|t| t.id)
+                {
                     self.switch_engine(wid, id, engine);
                 }
             }

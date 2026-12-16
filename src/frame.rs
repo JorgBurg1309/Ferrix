@@ -19,20 +19,20 @@ use windows::Win32::Graphics::Dwm::{
     DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    BLACK_BRUSH, CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject,
-    FillRect, GetStockObject, HBRUSH, HDC, RGN_DIFF, ScreenToClient, SetWindowRgn,
+    BLACK_BRUSH, CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, FillRect,
+    GetStockObject, HBRUSH, HDC, RGN_DIFF, ScreenToClient, SetWindowRgn,
 };
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetClientRect, GetSystemMenu, GetWindowLongW, GetWindowPlacement, GetWindowRect,
-    STYLESTRUCT, SetWindowLongW, WM_STYLECHANGING, WS_SYSMENU,
     HTCAPTION, HTCLIENT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, HWND_TOP, IsZoomed,
-    NCCALCSIZE_PARAMS, PostMessageW, SM_CXPADDEDBORDER, SM_CYFRAME, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, TrackPopupMenu, WINDOWPLACEMENT, WM_ACTIVATE, WM_CLOSE, WM_ERASEBKGND,
-    WM_NCCALCSIZE, WM_NCHITTEST, WM_SIZE, WM_SYSCOMMAND, WS_CAPTION,
+    NCCALCSIZE_PARAMS, PostMessageW, SM_CXPADDEDBORDER, SM_CYFRAME, STYLESTRUCT, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongW, SetWindowPos,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOWPLACEMENT, WM_ACTIVATE, WM_CLOSE,
+    WM_ERASEBKGND, WM_NCCALCSIZE, WM_NCHITTEST, WM_SIZE, WM_STYLECHANGING, WM_SYSCOMMAND,
+    WS_CAPTION, WS_SYSMENU,
 };
 use windows::core::BOOL;
 
@@ -68,7 +68,6 @@ pub fn install(hwnd: HWND, dark: bool, private: bool) -> bool {
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32 & !WS_SYSMENU.0;
         SetWindowLongW(hwnd, GWL_STYLE, style as i32);
         extend_frame(hwnd);
-        set_theme(hwnd, dark, private);
         let backdrop = DWMSBT_MAINWINDOW;
         // RB_NO_MICA=1 forces the solid fallback (Windows 10 look; also used for
         // screenshots, since PrintWindow cannot capture the Mica backdrop).
@@ -80,6 +79,8 @@ pub fn install(hwnd: HWND, dark: bool, private: bool) -> bool {
                 std::mem::size_of_val(&backdrop) as u32,
             )
             .is_ok();
+        // After the backdrop: the caption color depends on whether Mica is on.
+        set_theme(hwnd, dark, private, mica);
         let _ = SetWindowPos(
             hwnd,
             None,
@@ -110,18 +111,30 @@ pub fn set_outer_bounds(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) {
     }
 }
 
+/// `DWMWA_CAPTION_COLOR` value: DWM's default over Mica, the UI backdrop otherwise.
+pub fn caption_colorref(dark: bool, private: bool, mica: bool) -> u32 {
+    const DWMWA_COLOR_DEFAULT: u32 = 0xFFFF_FFFF;
+    if mica {
+        DWMWA_COLOR_DEFAULT
+    } else {
+        backdrop_colorref(dark, private)
+    }
+}
+
 /// Backdrop color of the window UI (`--bg` in ui/theme.css) as `0x00BBGGRR`.
 pub fn backdrop_colorref(dark: bool, private: bool) -> u32 {
     let (r, g, b) = crate::window::backdrop_rgb(dark, private);
     (b as u32) << 16 | (g as u32) << 8 | r as u32
 }
 
-/// Caption buttons and frame follow the browser theme: dark or light button glyphs, and
-/// the strip behind the buttons gets the UI's own backdrop color (DWM fills it with the
-/// caption color), so it blends into the command bar instead of showing as a box.
-pub fn set_theme(hwnd: HWND, dark: bool, private: bool) {
+/// The frame follows the browser theme (dark or light). DWM still paints the band where the
+/// standard title bar would be (the top ~30 px) with the caption color, even with the caption
+/// removed: over Mica that band must keep the default color, which DWM fills with Mica like
+/// the rest of the window; a solid color there showed as a strip of a different shade above
+/// the command bar. Without Mica the UI paints `--bg` everywhere, and the band gets the same.
+pub fn set_theme(hwnd: HWND, dark: bool, private: bool, mica: bool) {
     let v = BOOL::from(dark || private);
-    let color = backdrop_colorref(dark, private);
+    let color = caption_colorref(dark, private, mica);
     unsafe {
         let _ = DwmSetWindowAttribute(
             hwnd,
@@ -344,6 +357,9 @@ mod tests {
         assert_eq!(backdrop_colorref(false, false), 0x00E5EAEE);
         assert_eq!(backdrop_colorref(true, false), 0x001B1916);
         assert_eq!(backdrop_colorref(false, true), 0x00221E0E);
+        // Over Mica the title-bar band keeps DWM's default (Mica), never a solid color.
+        assert_eq!(caption_colorref(true, false, true), 0xFFFF_FFFF);
+        assert_eq!(caption_colorref(true, false, false), 0x001B1916);
     }
 
     #[test]

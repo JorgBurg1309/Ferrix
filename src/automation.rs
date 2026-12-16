@@ -116,7 +116,7 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                     ));
                     continue;
                 }
-                "shot" | "screen" => {
+                "shot" | "screen" | "screen-inactive" => {
                     // `shot name` → shots/name.png; `shot dir/name` → dir/name.png
                     let out = if arg.contains('/') {
                         format!("{arg}.png")
@@ -128,17 +128,21 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                     } else {
                         "tools/screen.ps1"
                     };
-                    let st = std::process::Command::new("powershell")
-                        .args([
-                            "-NoProfile",
-                            "-ExecutionPolicy",
-                            "Bypass",
-                            "-File",
-                            tool,
-                            "-Out",
-                            &out,
-                        ])
-                        .output();
+                    let mut ps = std::process::Command::new("powershell");
+                    ps.args([
+                        "-NoProfile",
+                        "-ExecutionPolicy",
+                        "Bypass",
+                        "-File",
+                        tool,
+                        "-Out",
+                        &out,
+                    ]);
+                    // `screen-inactive`: another window has the focus during the capture.
+                    if cmd == "screen-inactive" {
+                        ps.arg("-Inactive");
+                    }
+                    let st = ps.output();
                     log(&format!(
                         "shot {out}: {}",
                         st.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())

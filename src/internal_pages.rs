@@ -137,7 +137,11 @@ mod tests {
             let s = inline_svg(svg);
             assert!(s.starts_with("<svg") && s.ends_with("</svg>"), "{s}");
             assert!(!s.contains("metadata") && !s.contains("c2pa") && !s.contains("<title"));
-            assert!(s.contains("clip-path") && s.len() < 1200, "{} bytes", s.len());
+            assert!(
+                s.contains("clip-path") && s.len() < 1200,
+                "{} bytes",
+                s.len()
+            );
         }
         let shell = compose("<div><!--@LOGO_SMALL@--></div>");
         assert!(shell.contains("ferrix-orb-s") && !shell.contains("@LOGO"));
