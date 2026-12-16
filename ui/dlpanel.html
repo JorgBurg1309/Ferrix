@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+/*@THEME@*/
+</style>
+<style>
+  html { background: var(--surface); }
+  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
+  body { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
+    padding: 12px 8px 8px; box-sizing: border-box; animation: fx-pop 140ms var(--ease); font-size: 13px;
+    display: flex; flex-direction: column; }
+  @keyframes fx-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { body { animation: none; } .bar.indet > div { animation: none; } }
+  h1 { font-size: 14px; font-weight: 600; margin: 0 8px 8px; }
+  #list { flex: 1; overflow: hidden; }
+  .dl { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 8px; border-radius: var(--r-btn); }
+  .dl:hover, .dl:focus-within { background: var(--hover); }
+  .ficon { width: 32px; height: 32px; flex: none; border-radius: 8px; background: var(--secondary-soft); color: var(--secondary);
+    font-size: 10px; font-weight: 700; text-transform: uppercase; display: flex; align-items: center; justify-content: center; }
+  .info { flex: 1; min-width: 0; }
+  .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+  .dl.openable .name { cursor: pointer; }
+  .dl.gone .name { text-decoration: line-through; color: var(--text-muted); }
+  .status { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .status.err { color: var(--danger); }
+  .bar { height: 3px; border-radius: 2px; background: var(--border); margin-top: 5px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--accent); border-radius: 2px; transition: width 250ms var(--ease); }
+  .bar.indet > div { width: 30% !important; animation: fx-indet 1.2s linear infinite; }
+  @keyframes fx-indet { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
+  .acts { display: flex; gap: 2px; flex: none; }
+  .ib { width: 30px; height: 30px; border: none; border-radius: var(--r-pill); background: transparent; color: var(--text-muted);
+    display: flex; align-items: center; justify-content: center; }
+  .ib:hover { background: var(--hover-strong, var(--hover)); color: var(--text); }
+  .ib:focus-visible, .name:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .empty { color: var(--text-muted); padding: 18px 8px; text-align: center; }
+  .foot { border-top: 1px solid var(--border); margin: 6px -8px 0; padding: 8px 8px 0; display: flex; }
+  .link { flex: 1; height: 32px; border: none; background: transparent; color: var(--text); font: inherit; text-align: left;
+    padding: 0 8px; border-radius: var(--r-btn); display: flex; align-items: center; gap: 10px; }
+  .link:hover { background: var(--hover); }
+  .link:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+</style></head>
+<body role="dialog" aria-labelledby="t">
+<h1 id="t">Downloads</h1>
+<div id="list" role="list"></div>
+<div class="foot"><button class="link" id="all"><span data-i="external"></span>Show all downloads</button></div>
+<script>
+//@ICONS@
+</script>
+<script>
+  const post = (m) => window.ipc.postMessage(JSON.stringify(m));
+  const S = __STATE__;
+  document.documentElement.classList.toggle("dark", !!S.dark && !S.private);
+  document.documentElement.classList.toggle("private", !!S.private);
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const list = document.getElementById("list");
+  document.querySelector("[data-i=external]").outerHTML = fxIcon("download", 16);
+
+  function fmtBytes(n) {
+    if (n == null) return "";
+    const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; let v = n;
+    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+    return i ? v.toFixed(1) + " " + u[i] : n + " B";
+  }
+  const ext = (name) => { const i = name.lastIndexOf("."); return i > 0 ? name.slice(i + 1, i + 5) : "file"; };
+  const btn = (act, icon, label) => '<button class="ib" data-act="' + act + '" title="' + label + '" aria-label="' + label + '">' + fxIcon(icon, 16) + "</button>";
+
+  function row(d) {
+    const active = d.state === "inprogress" || d.state === "paused";
+    const done = d.state === "completed" && d.exists;
+    const gone = d.state === "completed" && !d.exists;
+    let status, acts = "";
+    if (active) {
+      const pct = d.totalBytes ? Math.min(100, Math.round(d.receivedBytes * 100 / d.totalBytes)) : null;
+      status = (d.state === "paused" ? "Paused, " : "") + fmtBytes(d.receivedBytes) + (d.totalBytes ? " of " + fmtBytes(d.totalBytes) : "");
+      status = '<div class="status">' + status + '</div><div class="bar' + (pct == null && d.state !== "paused" ? " indet" : "") +
+        '"><div style="width:' + (pct || 0) + '%"></div></div>';
+      acts = (d.state === "paused" ? btn("resume", "play", "Resume") : btn("pause", "pause", "Pause")) + btn("cancel", "close", "Cancel");
+    } else if (d.state === "completed") {
+      status = '<div class="status">' + (gone ? "Deleted" : fmtBytes(d.totalBytes || d.receivedBytes) + " · Done") + "</div>";
+      if (done) acts = btn("show", "folder", "Show in folder");
+    } else {
+      status = '<div class="status err">' + (d.state === "cancelled" ? "Cancelled" : "Failed" + (d.error ? ": " + esc(d.error) : "")) + "</div>";
+    }
+    return '<div class="dl' + (done ? " openable" : "") + (gone ? " gone" : "") + '" role="listitem" data-id="' + d.id + '">' +
+      '<div class="ficon">' + esc(ext(d.filename)) + "</div>" +
+      '<div class="info"><div class="name"' + (done ? ' data-act="open" tabindex="0" role="button" title="Open ' + esc(d.filename) + '"' : ' title="' + esc(d.filename) + '"') + ">" +
+      esc(d.filename) + "</div>" + status + "</div>" +
+      '<div class="acts">' + acts + "</div></div>";
+  }
+
+  window.dlState = (items) => {
+    list.innerHTML = items.length ? items.map(row).join("") : '<div class="empty">Files you download appear here</div>';
+  };
+  dlState(S.items);
+
+  list.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    const id = Number(b.closest(".dl").dataset.id);
+    post({ cmd: "downloads." + b.dataset.act, id });
+    if (b.dataset.act === "open" || b.dataset.act === "show") post({ cmd: "menuClose" });
+  });
+  list.addEventListener("keydown", (e) => {
+    if ((e.key === "Enter" || e.key === " ") && e.target.matches(".name[data-act]")) { e.preventDefault(); e.target.click(); }
+  });
+  document.getElementById("all").onclick = () => post({ cmd: "menuAction", action: "downloads", keep: false });
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape") post({ cmd: "menuClose" }); });
+  window.addEventListener("blur", () => post({ cmd: "menuClose" }));
+  (list.querySelector("[data-act]") || document.getElementById("all")).focus();
+</script>
+</body></html>

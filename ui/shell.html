@@ -78,6 +78,15 @@
     background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 600; line-height: 15px; text-align: center;
     padding: 0 4px; display: none; }
   #dl-btn.active .badge { display: block; }
+  /* Progress ring around the downloads icon while something downloads. */
+  #dl-btn .ring { position: absolute; inset: 3px; border-radius: 50%; pointer-events: none; display: none;
+    background: conic-gradient(var(--accent) calc(var(--p, 0) * 1turn), var(--border) 0);
+    -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px));
+            mask: radial-gradient(farthest-side, transparent calc(100% - 2.5px), #000 calc(100% - 2px)); }
+  #dl-btn.active .ring { display: block; }
+  #dl-btn.indet .ring { background: conic-gradient(var(--accent) 0 0.25turn, var(--border) 0); animation: fx-spin 1s linear infinite; }
+  @keyframes fx-spin { to { transform: rotate(1turn); } }
+  @media (prefers-reduced-motion: reduce) { #dl-btn.indet .ring { animation: none; } }
   /* Fallback window buttons (only when Windows does not draw caption buttons). */
   #winbtns { display: none; height: 100%; }
   :root.own-caption #winbtns { display: flex; }
@@ -227,7 +236,7 @@
     <div id="private-badge"><i data-icon="private" data-size="16"></i>Private</div>
     <button class="ibtn" id="ts-btn" aria-label="Search tabs" aria-haspopup="dialog" title="Search tabs (Ctrl+Shift+A)"><i data-icon="tabSearch"></i></button>
     <div id="notice" role="status" aria-live="polite"></div>
-    <button class="ibtn" id="dl-btn" aria-label="Downloads" title="Downloads (Ctrl+J)"><i data-icon="download"></i><span class="badge" id="dl-badge"></span></button>
+    <button class="ibtn" id="dl-btn" aria-label="Downloads" title="Downloads (Ctrl+J)"><span class="ring" id="dl-ring"></span><i data-icon="download"></i><span class="badge" id="dl-badge"></span></button>
     <button class="ibtn" id="menu" aria-label="Menu" aria-haspopup="menu" title="Menu (Alt+F)"><i data-icon="menu"></i></button>
     <div id="winbtns">
       <button id="win-min" aria-label="Minimize" tabindex="-1"><i data-icon="minimize" data-size="16"></i></button>
@@ -454,6 +463,7 @@
       $("dl-btn").classList.toggle("show", !!s.downloadsVisible);
       $("dl-btn").classList.toggle("active", (s.downloadsActive || 0) > 0);
       $("dl-badge").textContent = s.downloadsActive || "";
+      rb.dlProgress(s.downloadsProgress);
       const p = $("progress");
       if (s.loading) { if (p.className !== "on") p.className = "on"; } else if (p.className === "on") { p.className = "done"; }
       if (s.find) {
@@ -486,6 +496,13 @@
     },
   };
   // Where a permission prompt goes: under the site icon, like the site info popup.
+  // Downloads button ring: dp = null (idle), 0..1, or -1 (size unknown).
+  rb.dlProgress = (dp) => {
+    $("dl-btn").classList.toggle("indet", dp === -1);
+    $("dl-ring").style.setProperty("--p", dp > 0 ? dp : 0);
+    $("dl-btn").setAttribute("aria-label", dp == null ? "Downloads" : dp >= 0 ? "Downloads, " + Math.round(dp * 100) + "% done" : "Downloads, in progress");
+  };
+
   // A short status message in the toolbar (e.g. "Screenshot saved"), gone after a few seconds.
   let noticeTimer = 0;
   rb.notice = (text) => {
@@ -509,7 +526,7 @@
   $("reload").onclick = () => post({ cmd: state && state.loading ? "stop" : "reload" });
   $("home").onclick = () => post({ cmd: "home" });
   $("star").onclick = () => post({ cmd: "shortcut", name: "bookmark" });
-  $("dl-btn").onclick = () => post({ cmd: "shortcut", name: "downloads" });
+  $("dl-btn").onclick = () => { const r = $("dl-btn").getBoundingClientRect(); post({ cmd: "downloadsPanel", x: r.right, y: r.bottom + 4 }); };
   $("ts-btn").onclick = () => post({ cmd: "shortcut", name: "searchTabs" });
   $("menu").onclick = () => { const r = $("menu").getBoundingClientRect(); post({ cmd: "menu", x: r.right, y: r.bottom + 4 }); };
   $("newtab").onclick = () => post({ cmd: "newTab" });

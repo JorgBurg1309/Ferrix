@@ -126,6 +126,28 @@ impl Downloads {
         id
     }
 
+    /// Progress for the toolbar button: None when nothing downloads; otherwise the share done of
+    /// all running downloads with a known size (0..=1), or -1 when no running one has a size.
+    pub fn toolbar_progress(&self) -> Option<f64> {
+        let active: Vec<&Download> = self.items.iter().filter(|d| d.state.is_active()).collect();
+        if active.is_empty() {
+            return None;
+        }
+        let (done, total) = active
+            .iter()
+            .filter_map(|d| {
+                d.total_bytes
+                    .filter(|&t| t > 0)
+                    .map(|t| (d.received_bytes.min(t), t))
+            })
+            .fold((0u64, 0u64), |(a, b), (r, t)| (a + r, b + t));
+        Some(if total == 0 {
+            -1.0
+        } else {
+            done as f64 / total as f64
+        })
+    }
+
     /// Register a file Ferrix wrote itself (a screenshot) as a finished download.
     pub fn add_completed(&mut self, url: &str, path: &Path, size: u64, now: i64) -> u64 {
         let id = self.start(url, path, Some(size), now);
@@ -283,6 +305,27 @@ mod tests {
     use super::*;
     use crate::storage::test_util::TempDir;
     use std::collections::HashSet;
+
+    #[test]
+    fn toolbar_progress() {
+        let mut d = Downloads::default();
+        assert_eq!(d.toolbar_progress(), None);
+        let a = d.start("https://x/a", Path::new("C:/dl/a"), Some(100), 1);
+        let b = d.start("https://x/b", Path::new("C:/dl/b"), Some(300), 1);
+        d.progress(a, 100, None);
+        d.progress(b, 0, None);
+        assert_eq!(d.toolbar_progress(), Some(0.25));
+        // Unknown sizes do not count; paused ones do.
+        let c = d.start("https://x/c", Path::new("C:/dl/c"), None, 1);
+        d.progress(c, 5000, None);
+        d.set_paused(b, true);
+        assert_eq!(d.toolbar_progress(), Some(0.25));
+        d.finish(a, DownloadState::Completed, None, None, 2);
+        d.finish(b, DownloadState::Cancelled, None, None, 2);
+        assert_eq!(d.toolbar_progress(), Some(-1.0));
+        d.finish(c, DownloadState::Completed, None, None, 3);
+        assert_eq!(d.toolbar_progress(), None);
+    }
 
     #[test]
     fn completed_entries() {

@@ -92,6 +92,11 @@ pub enum Msg {
         x: f64,
         y: f64,
     },
+    /// The downloads button: show the downloads panel under it.
+    DownloadsPanel {
+        x: f64,
+        y: f64,
+    },
     SiteInfo {
         x: f64,
         y: f64,

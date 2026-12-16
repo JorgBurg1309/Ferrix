@@ -57,6 +57,13 @@ const PERMISSION_HTML: &str = include_str!("../ui/permission.html");
 const PERMISSION_W: f64 = 340.0;
 const PERMISSION_H: f64 = 132.0;
 const POPUPS_INFO_HTML: &str = include_str!("../ui/popups.html");
+const DL_PANEL_HTML: &str = include_str!("../ui/dlpanel.html");
+const DL_PANEL_W: f64 = 360.0;
+/// Title, footer and padding of the downloads panel; each row adds `DL_PANEL_ROW_H`.
+const DL_PANEL_H: f64 = 96.0;
+const DL_PANEL_ROW_H: f64 = 56.0;
+/// Downloads shown in the panel (newest first).
+const DL_PANEL_MAX: usize = 5;
 const POPUPS_INFO_W: f64 = 340.0;
 /// Pop-ups panel without its list rows.
 const POPUPS_INFO_H: f64 = 124.0;
@@ -220,6 +227,8 @@ pub struct App {
     next_group_id: GroupId,
     /// The window whose popup is the tab search (and the one where it closed last).
     tab_search_open: Option<WindowId>,
+    /// The window whose downloads panel is open.
+    dl_panel_open: Option<WindowId>,
     tab_search_closed: Option<WindowId>,
     /// Hosts whose invalid certificate the user accepted (this session).
     decisions: crate::nav_errors::SharedDecisions,
@@ -372,6 +381,7 @@ impl App {
             next_tab_id: 1,
             next_group_id: 0,
             tab_search_open: None,
+            dl_panel_open: None,
             suggest_gen: Default::default(),
             decisions,
             cert_bad: HashMap::new(),
@@ -897,6 +907,9 @@ impl App {
     ) {
         self.hide_hovercard(wid);
         self.hide_omni(wid);
+        if self.dl_panel_open == Some(wid) {
+            self.dl_panel_open = None;
+        }
         let Some(w) = self.windows.get(&wid) else {
             return;
         };
@@ -1000,6 +1013,9 @@ impl App {
         {
             w.popup_closed_at = Some(std::time::Instant::now());
             self.tab_search_closed = None;
+            if self.dl_panel_open == Some(wid) {
+                self.dl_panel_open = None;
+            }
             if self.tab_search_open == Some(wid) {
                 self.tab_search_open = None;
                 self.tab_search_closed = Some(wid);
@@ -1490,6 +1506,7 @@ impl App {
 
     /// Update ferrix://downloads pages (one item, or the whole list).
     fn refresh_downloads(&mut self, private: bool, item: Option<u64>) {
+        self.update_downloads_panel(private);
         let msg = match item.and_then(|id| self.profile(private).downloads.get(id)) {
             Some(d) => json!({"type": "downloadUpdate", "item": Self::download_json(d)}),
             None => self.downloads_json(private),
@@ -1659,12 +1676,14 @@ impl App {
                         .downloads
                         .progress(id, received, total);
                     self.refresh_downloads(private, Some(id));
+                    self.push_download_progress(private);
                 }
             }
             DownloadEvent::Paused { id: op, paused } => {
                 if let Some(&DownloadOp { private, id, .. }) = self.download_ops.get(&op) {
                     self.profile_mut(private).downloads.set_paused(id, paused);
                     self.refresh_downloads(private, Some(id));
+                    self.push_download_progress(private);
                 }
             }
             DownloadEvent::Finished {
@@ -2079,6 +2098,78 @@ impl App {
         self.show_permission_prompt(wid);
     }
 
+    /// The newest downloads for the downloads panel.
+    fn dl_panel_items(&self, private: bool) -> Vec<serde_json::Value> {
+        self.profile(private)
+            .downloads
+            .items()
+            .iter()
+            .take(DL_PANEL_MAX)
+            .map(Self::download_json)
+            .collect()
+    }
+
+    /// The downloads panel under the toolbar button (right edge at `x`).
+    fn open_downloads_panel(&mut self, wid: WindowId, x: f64, y: f64) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        if w.popup.is_some() {
+            self.close_menu(wid);
+            return;
+        }
+        // The click on the button blurred (and closed) the open panel just before this message.
+        if w.popup_closed_at
+            .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(300))
+        {
+            return;
+        }
+        let private = w.private;
+        let items = self.dl_panel_items(private);
+        let rows = items.len().max(1) as f64;
+        let state = json!({"items": items, "dark": self.is_dark(wid), "private": private});
+        let html =
+            crate::internal_pages::compose(DL_PANEL_HTML).replace("__STATE__", &state.to_string());
+        self.open_popup(
+            wid,
+            html,
+            x,
+            y,
+            DL_PANEL_W,
+            DL_PANEL_H + DL_PANEL_ROW_H * rows,
+            true,
+        );
+        self.dl_panel_open = Some(wid);
+    }
+
+    /// Update the progress ring on the downloads buttons (cheaper than a full state push).
+    fn push_download_progress(&mut self, private: bool) {
+        let js = js_call(
+            "rb.dlProgress",
+            &json!(self.profile(private).downloads.toolbar_progress()),
+        );
+        for wid in self.windows_of(private) {
+            if let Some(w) = self.windows.get_mut(&wid) {
+                w.chrome_js(js.clone());
+            }
+        }
+    }
+
+    /// Keep an open downloads panel current.
+    fn update_downloads_panel(&self, private: bool) {
+        let Some(wid) = self.dl_panel_open else {
+            return;
+        };
+        if let Some(p) = self
+            .windows
+            .get(&wid)
+            .filter(|w| w.private == private)
+            .and_then(|w| w.popup.as_ref())
+        {
+            let _ = p.evaluate_script(&js_call("dlState", &json!(self.dl_panel_items(private))));
+        }
+    }
+
     /// The "pop-ups blocked" panel under the address bar indicator.
     fn open_popups_info(&mut self, wid: WindowId, x: f64, y: f64) {
         let Some(w) = self.windows.get(&wid) else {
@@ -2266,6 +2357,7 @@ impl App {
             "verticalTabs": w.vertical_tabs,
             "downloadsVisible": profile.downloads_seen || profile.downloads.active_count() > 0,
             "downloadsActive": profile.downloads.active_count(),
+            "downloadsProgress": profile.downloads.toolbar_progress(),
         });
         let js = js_call("rb.setState", &state);
         if let Some(w) = self.windows.get_mut(&wid) {
@@ -2724,7 +2816,12 @@ impl App {
                     | Msg::TabSearchQuery { .. }
                     | Msg::TabSearchPick { .. }
                     | Msg::TabSearchClose { .. }
-                    | Msg::OmniPick { .. }),
+                    | Msg::OmniPick { .. }
+                    | Msg::DownloadsOpen { .. }
+                    | Msg::DownloadsShow { .. }
+                    | Msg::DownloadsCancel { .. }
+                    | Msg::DownloadsPause { .. }
+                    | Msg::DownloadsResume { .. }),
                     _,
                 )) => self.handle_msg(target, window, None, m),
                 _ => {}
@@ -4420,6 +4517,7 @@ impl App {
             Msg::OmniHide => self.hide_omni(wid),
             Msg::SiteInfo { x, y } => self.open_site_info(wid, x, y),
             Msg::PopupsInfo { x, y } => self.open_popups_info(wid, x, y),
+            Msg::DownloadsPanel { x, y } => self.open_downloads_panel(wid, x, y),
             Msg::PermissionAnchor { x, y } => self.open_permission_prompt(wid, x, y),
             Msg::Readerable { value } => {
                 if let Some(t) = from_tab.and_then(|id| self.windows.get_mut(&wid)?.tab_mut(id)) {
