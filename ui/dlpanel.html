@@ -106,6 +106,17 @@
   document.getElementById("all").onclick = () => post({ cmd: "menuAction", action: "downloads", keep: false });
   window.addEventListener("keydown", (e) => { if (e.key === "Escape") post({ cmd: "menuClose" }); });
   window.addEventListener("blur", () => post({ cmd: "menuClose" }));
-  (list.querySelector("[data-act]") || document.getElementById("all")).focus();
+  // Take the keyboard without drawing a focus ring on a file (the panel is usually opened with the
+  // mouse); Tab / arrow keys then move to the files.
+  document.body.tabIndex = -1;
+  document.body.style.outline = "none";
+  document.body.focus();
+  window.addEventListener("keydown", (e) => {
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && document.activeElement === document.body) {
+      const all = [...document.querySelectorAll(".name[data-act], .ib, #all")];
+      const el = e.key === "ArrowDown" ? all[0] : all[all.length - 1];
+      if (el) { el.focus(); e.preventDefault(); }
+    }
+  });
 </script>
 </body></html>
