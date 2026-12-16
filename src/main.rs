@@ -31,6 +31,8 @@ mod profile;
 mod reader;
 mod save_page;
 mod screenshot;
+#[cfg(feature = "servo-engine")]
+mod servo_engine;
 mod session;
 mod settings;
 mod single_instance;
@@ -42,6 +44,8 @@ mod tab_search;
 mod tabs;
 mod url_util;
 mod win_dialogs;
+#[cfg(any(test, feature = "servo-engine"))]
+mod win_keys;
 mod win_register;
 mod window;
 mod wv2;
@@ -127,6 +131,11 @@ fn main() {
                 app.flush();
                 app.cleanup_private_data(true);
                 storage::flush_writes();
+                #[cfg(feature = "servo-engine")]
+                {
+                    app.drop_all_tabs();
+                    servo_engine::shutdown();
+                }
             }
             _ => {}
         }

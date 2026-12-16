@@ -28,6 +28,7 @@
 <div class="sep"></div>
 <div class="item" role="menuitem" tabindex="-1" data-v="reload"><i data-icon="reload"></i><span class="label">Reload</span><span class="key">Ctrl+R</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-v="duplicate"><i data-icon="copy"></i><span class="label">Duplicate</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="reopenServo" id="engine" hidden><i data-icon="reload"></i><span class="label">Reopen in Servo (experimental)</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-v="pin" id="pin"><i data-icon="pin"></i><span class="label">Pin</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-v="mute" id="mute"><i data-icon="volumeOff"></i><span class="label">Mute tab</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-v="moveToNewWindow" id="move"><i data-icon="window"></i><span class="label">Move to new window</span></div>
@@ -60,6 +61,19 @@
   document.getElementById("others").classList.toggle("disabled", !S.hasOthers);
   document.getElementById("right").classList.toggle("disabled", !S.hasRight);
   document.getElementById("move").classList.toggle("disabled", !S.multi);
+  // Engines (phase 3): reopen the page in the other engine; features an engine lacks are greyed.
+  if (S.otherEngine) {
+    const e = document.getElementById("engine");
+    e.hidden = false;
+    if (S.otherEngine === "webview2") set("engine", "reopenWebView2", "reload", "Reopen in WebView2");
+  }
+  if (S.muteUnsupported) {
+    const m = document.getElementById("mute");
+    m.classList.add("disabled");
+    m.setAttribute("aria-disabled", "true");
+    m.title = S.muteUnsupported;
+    m.style.pointerEvents = "auto";
+  }
   window.menuState = () => {};
   document.addEventListener("click", (e) => {
     const el = e.target.closest("[data-v]");

@@ -85,6 +85,12 @@ const MENU_CLOSED_ROW_H: f64 = 32.0;
 /// Section header + separator above the recently closed rows.
 const MENU_CLOSED_HEAD_H: f64 = 37.0;
 
+/// A Servo page's request for a pop-up tab (nothing without Servo).
+#[cfg(feature = "servo-engine")]
+pub type OpenerRequest = servo::CreateNewWebViewRequest;
+#[cfg(not(feature = "servo-engine"))]
+pub type OpenerRequest = std::convert::Infallible;
+
 /// Events posted from webview callbacks to the event loop.
 #[derive(Debug)]
 pub enum UserEvent {
@@ -222,6 +228,42 @@ pub enum UserEvent {
     },
     Download(DownloadEvent),
     Automation(automation::Command),
+    /// Servo has work for the UI thread.
+    #[cfg(feature = "servo-engine")]
+    ServoWake,
+    /// A Servo page asked for a new tab (pop-up); its request waits in the opener tab.
+    #[cfg(feature = "servo-engine")]
+    ServoNewWebView {
+        tab: TabId,
+    },
+    /// The page's address or history changed (engines without per-event callbacks).
+    #[cfg(feature = "servo-engine")]
+    EngineChanged {
+        tab: TabId,
+    },
+    /// The page has a (new) icon.
+    #[cfg(feature = "servo-engine")]
+    EngineFavicon {
+        tab: TabId,
+        data: String,
+    },
+    /// The engine stopped working for this tab.
+    #[cfg(feature = "servo-engine")]
+    EngineCrashed {
+        tab: TabId,
+        reason: String,
+    },
+    /// A browser shortcut pressed in a page the engine does not run our scripts in.
+    #[cfg(feature = "servo-engine")]
+    EngineShortcut {
+        tab: TabId,
+        name: String,
+    },
+    /// The user clicked into such a page.
+    #[cfg(feature = "servo-engine")]
+    EngineClicked {
+        tab: TabId,
+    },
 }
 
 /// A running download and where it lives.
@@ -1304,15 +1346,82 @@ impl App {
         index: Option<usize>,
         activate: bool,
     ) -> Option<TabId> {
+        let kind = self.engine_for(url);
+        self.create_tab_with(wid, url, index, activate, kind, None)
+    }
+
+    /// The engine for a new tab: internal pages always use WebView2 (they talk to the browser
+    /// over WebView2's message channel); everything else the default engine.
+    fn engine_for(&self, url: &str) -> crate::engine::EngineKind {
+        let _ = url;
+        crate::engine::EngineKind::WebView2
+    }
+
+    /// Build a tab's engine (and its page).
+    #[cfg_attr(not(feature = "servo-engine"), allow(unused_variables))]
+    fn build_engine(
+        &mut self,
+        wid: WindowId,
+        tab: TabId,
+        url: &str,
+        activate: bool,
+        kind: crate::engine::EngineKind,
+        opener: Option<OpenerRequest>,
+    ) -> Option<Box<dyn crate::engine::Engine>> {
+        #[cfg(feature = "servo-engine")]
+        if kind == crate::engine::EngineKind::Servo {
+            use crate::engine::Engine;
+            let w = self.windows.get(&wid)?;
+            let start = match opener {
+                Some(req) => crate::servo_engine::Start::Opener(req),
+                None => crate::servo_engine::Start::Url(url),
+            };
+            let dark = self.is_dark(wid);
+            let result = crate::servo_engine::ServoTab::create(
+                w.window.hwnd(),
+                tab,
+                w.private,
+                start,
+                w.window.scale_factor(),
+                dark,
+                &self.proxy,
+                self.blocker.clone(),
+            );
+            match result {
+                Ok(st) => {
+                    st.set_bounds(w.content_rect());
+                    st.set_visible(activate);
+                    return Some(Box::new(st));
+                }
+                Err(e) => {
+                    // Fall back to WebView2 rather than failing to open the tab.
+                    eprintln!("[servo] could not open a Servo tab ({e}); using WebView2");
+                }
+            }
+        }
+        let webview = self.build_content_webview(wid, tab, url, activate)?;
+        Some(Box::new(webview))
+    }
+
+    /// Create a tab rendered by `kind` (`opener`: a Servo pop-up request it is the answer to).
+    pub fn create_tab_with(
+        &mut self,
+        wid: WindowId,
+        url: &str,
+        index: Option<usize>,
+        activate: bool,
+        kind: crate::engine::EngineKind,
+        opener: Option<OpenerRequest>,
+    ) -> Option<TabId> {
         let id = self.next_tab_id;
         self.next_tab_id += 1;
-        let webview = self.build_content_webview(wid, id, url, activate)?;
+        let engine = self.build_engine(wid, id, url, activate, kind, opener)?;
         let w = self.windows.get_mut(&wid)?;
         // New tabs never go into the pinned section.
         let index = index.map(|i| i.max(w.pinned_count()));
         let tab = Tab {
             id,
-            engine: Box::new(webview),
+            engine,
             url: url.to_string(),
             title: String::new(),
             favicon: None,
@@ -1888,6 +1997,82 @@ impl App {
                 }
             }
         });
+    }
+
+    /// Show a tab's page in another engine (same tab: place, group and pin stay).
+    fn switch_engine(&mut self, wid: WindowId, id: TabId, kind: crate::engine::EngineKind) {
+        let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(id)) else {
+            return;
+        };
+        let url = t.error_url.clone().unwrap_or_else(|| t.url.clone());
+        if t.engine.kind() == kind
+            || !kind.available()
+            || !crate::engine::engine_can_open(kind, &url)
+        {
+            return;
+        }
+        let active = self.windows[&wid].active_tab().map(|t| t.id) == Some(id);
+        let Some(engine) = self.build_engine(wid, id, &url, active, kind, None) else {
+            return;
+        };
+        if let Some(w) = self.windows.get_mut(&wid) {
+            if let Some(t) = w.tab_mut(id) {
+                t.engine = engine;
+                t.loading = true;
+                t.error_url = None;
+                t.cert_error = false;
+                t.readerable = false;
+                t.reader = false;
+                t.zoom = 1.0;
+                t.favicon = None;
+                t.thumb = None;
+                t.has_document = false;
+            }
+            w.layout();
+            w.sync_visibility();
+        }
+        eprintln!("[engine] tab {id} now uses {}", kind.label());
+        self.after_change(wid);
+        if active && let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(id)) {
+            t.engine.focus();
+        }
+    }
+
+    /// Close every remaining tab and window (before the engines shut down at exit).
+    #[cfg(feature = "servo-engine")]
+    pub fn drop_all_tabs(&mut self) {
+        self.parked.clear();
+        self.windows.clear();
+    }
+
+    /// A Servo page opened a pop-up: give it a Servo tab next to the opener.
+    #[cfg(feature = "servo-engine")]
+    fn open_servo_popup(&mut self, opener: TabId) {
+        let Some(wid) = self.window_of_tab(opener) else {
+            return;
+        };
+        let Some(req) = self.windows[&wid]
+            .tab(opener)
+            .and_then(|t| t.engine.servo())
+            .and_then(|s| s.take_new_webview_request())
+        else {
+            return;
+        };
+        let index = self.windows[&wid].tab_index(opener).map(|i| i + 1);
+        self.create_tab_with(
+            wid,
+            "about:blank",
+            index,
+            true,
+            crate::engine::EngineKind::Servo,
+            Some(req),
+        );
+    }
+
+    /// The engine of a tab stopped working: say so in the tab (phase 3, S3.11).
+    #[cfg(feature = "servo-engine")]
+    fn on_engine_crashed(&mut self, tab: TabId, reason: &str) {
+        eprintln!("[engine] tab {tab} crashed: {reason}");
     }
 
     fn memory_tick(&mut self) {
@@ -3170,6 +3355,51 @@ impl App {
                 }
             }
             UserEvent::MemoryTick => self.memory_tick(),
+            #[cfg(feature = "servo-engine")]
+            UserEvent::ServoWake => crate::servo_engine::spin(),
+            #[cfg(feature = "servo-engine")]
+            UserEvent::ServoNewWebView { tab } => self.open_servo_popup(tab),
+            #[cfg(feature = "servo-engine")]
+            UserEvent::EngineChanged { tab } => {
+                if let Some(wid) = self.window_of_tab(tab) {
+                    if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) {
+                        t.refresh_nav_state();
+                        if let Some(u) = t.engine.url()
+                            && t.error_url.is_none()
+                            && !u.starts_with("data:")
+                        {
+                            t.url = u;
+                        }
+                    }
+                    self.after_change(wid);
+                }
+            }
+            #[cfg(feature = "servo-engine")]
+            UserEvent::EngineFavicon { tab, data } => {
+                if let Some(wid) = self.window_of_tab(tab) {
+                    if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) {
+                        t.favicon = Some(data);
+                    }
+                    self.update_bookmark_favicon(wid, tab);
+                    self.push_state(wid);
+                }
+            }
+            #[cfg(feature = "servo-engine")]
+            UserEvent::EngineCrashed { tab, reason } => self.on_engine_crashed(tab, &reason),
+            #[cfg(feature = "servo-engine")]
+            UserEvent::EngineShortcut { tab, name } => {
+                if let Some(wid) = self.window_of_tab(tab) {
+                    self.shortcut(target, wid, &name);
+                }
+            }
+            #[cfg(feature = "servo-engine")]
+            UserEvent::EngineClicked { tab } => {
+                if let Some(wid) = self.window_of_tab(tab) {
+                    self.close_menu(wid);
+                    self.hide_omni(wid);
+                    self.hide_hovercard(wid);
+                }
+            }
             UserEvent::TabSuspended { tab, ok } => {
                 if let Some(wid) = self.window_of_tab(tab)
                     && let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab))
@@ -3383,6 +3613,15 @@ impl App {
                     .set_outer_position(tao::dpi::LogicalPosition::new(x, y));
             }
             C::Log(t) => automation::log(&format!("---- {t}")),
+            #[cfg(feature = "servo-engine")]
+            C::OverlayServo(png) => {
+                if let Some(s) = self.windows[&wid]
+                    .active_tab()
+                    .and_then(|t| t.engine.servo())
+                {
+                    s.overlay_into_screenshot(png);
+                }
+            }
             C::Quit => {
                 let ids: Vec<_> = self.windows.keys().copied().collect();
                 for id in ids {
@@ -3620,6 +3859,8 @@ impl App {
                 self.push_state(wid);
             }
             "close" => self.close_tab(wid, id),
+            "reopenServo" => self.switch_engine(wid, id, crate::engine::EngineKind::Servo),
+            "reopenWebView2" => self.switch_engine(wid, id, crate::engine::EngineKind::WebView2),
             "closeOthers" | "closeRight" => {
                 // Pinned tabs are kept, as they are meant to stay open.
                 let ids: Vec<TabId> = self.windows[&wid]
@@ -4430,6 +4671,16 @@ impl App {
             return;
         };
         let t = w.tabs.get(idx).expect("index from tab_index");
+        // The engine this tab's page can be reopened in (web pages only, if Servo is built in).
+        let other_engine = {
+            use crate::engine::EngineKind;
+            let other = match t.engine.kind() {
+                EngineKind::WebView2 => EngineKind::Servo,
+                EngineKind::Servo => EngineKind::WebView2,
+            };
+            let page = t.error_url.as_deref().unwrap_or(&t.url);
+            (other.available() && crate::engine::engine_can_open(other, page)).then_some(other)
+        };
         let state = json!({
             "id": id,
             "pinned": t.pinned,
@@ -4442,6 +4693,8 @@ impl App {
             "groups": w.groups.iter().map(|g| g.json()).collect::<Vec<_>>(),
             "dark": self.is_dark(wid),
             "private": w.private,
+            "otherEngine": other_engine,
+            "muteUnsupported": crate::engine::unsupported_reason(t.engine.kind(), t.engine.caps().mute),
         });
         let html =
             crate::internal_pages::compose(TAB_MENU_HTML).replace("__STATE__", &state.to_string());
@@ -4453,7 +4706,7 @@ impl App {
             .count()
             .min(6)
             + usize::from(t.group.is_some());
-        let h = TAB_MENU_H + 32.0 * rows as f64;
+        let h = TAB_MENU_H + 32.0 * (rows + usize::from(other_engine.is_some())) as f64;
         self.close_menu(wid);
         self.open_popup(wid, html, x, y, TAB_MENU_W, h, false);
     }

@@ -282,6 +282,10 @@ impl BrowserWindow {
         );
         let rect = self.content_rect();
         for t in self.tabs.iter() {
+            #[cfg(feature = "servo-engine")]
+            if let Some(s) = t.engine.servo() {
+                s.set_scale(self.window.scale_factor());
+            }
             t.engine.set_bounds(rect);
         }
     }

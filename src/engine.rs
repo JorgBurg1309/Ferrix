@@ -37,7 +37,6 @@ impl EngineKind {
     }
 
     /// Whether this build can create tabs of this kind.
-    #[allow(dead_code)] // TODO(S3.9): used by the default-engine setting; remove this allow then.
     pub fn available(self) -> bool {
         match self {
             EngineKind::WebView2 => true,
@@ -86,6 +85,22 @@ impl Caps {
     };
 }
 
+/// Whether an engine can show this page. Ferrix's own pages (ferrix://, real form
+/// `http://ferrix.*/`) and `view-source:` need WebView2; Servo shows web pages and files.
+pub fn engine_can_open(kind: EngineKind, url: &str) -> bool {
+    match kind {
+        EngineKind::WebView2 => true,
+        EngineKind::Servo => {
+            !crate::url_util::is_internal(url)
+                && (url.starts_with("http://")
+                    || url.starts_with("https://")
+                    || url.starts_with("file:")
+                    || url.starts_with("data:")
+                    || url == "about:blank")
+        }
+    }
+}
+
 /// Whether a browser action (shortcut / menu action name) works with these engine features.
 /// Actions not listed work with every engine.
 pub fn action_supported(action: &str, caps: &Caps) -> bool {
@@ -111,6 +126,11 @@ pub trait Engine {
     fn caps(&self) -> Caps;
     /// The WebView2 webview, for features only WebView2 has (DevTools, print, extensions...).
     fn wv2(&self) -> Option<&WebView> {
+        None
+    }
+    /// The Servo tab, for what only Servo tabs need (pop-up requests, display scale).
+    #[cfg(feature = "servo-engine")]
+    fn servo(&self) -> Option<&crate::servo_engine::ServoTab> {
         None
     }
 
@@ -288,6 +308,28 @@ mod tests {
         }
         assert!(action_supported("reload", &none));
         assert!(action_supported("find", &none));
+    }
+
+    #[test]
+    fn what_servo_can_open() {
+        assert!(engine_can_open(EngineKind::Servo, "https://example.com/"));
+        assert!(engine_can_open(
+            EngineKind::Servo,
+            "http://127.0.0.1:8765/page"
+        ));
+        assert!(!engine_can_open(
+            EngineKind::Servo,
+            "http://ferrix.settings/"
+        ));
+        assert!(!engine_can_open(
+            EngineKind::Servo,
+            "view-source:https://example.com/"
+        ));
+        assert!(!engine_can_open(EngineKind::Servo, "edge://flags"));
+        assert!(engine_can_open(
+            EngineKind::WebView2,
+            "http://ferrix.settings/"
+        ));
     }
 
     #[test]

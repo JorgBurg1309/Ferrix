@@ -42,6 +42,9 @@ pub enum Command {
     /// Move the focused window to a logical screen position.
     MoveWindow(f64, f64),
     Log(String),
+    /// Paste the active Servo page into the screenshot just taken (Servo builds).
+    #[cfg(feature = "servo-engine")]
+    OverlayServo(String),
     Quit,
 }
 
@@ -130,6 +133,11 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                         st.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
                             .unwrap_or_else(|e| e.to_string())
                     ));
+                    #[cfg(feature = "servo-engine")]
+                    if cmd == "shot" {
+                        let _ = proxy.send_event(UserEvent::Automation(Command::OverlayServo(out)));
+                        std::thread::sleep(std::time::Duration::from_millis(1500));
+                    }
                     continue;
                 }
                 "chrome" => Command::Chrome(arg),
