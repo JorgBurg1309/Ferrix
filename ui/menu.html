@@ -15,6 +15,10 @@
     color: var(--text); transition: background-color 120ms ease-out; }
   .item .fx-icon { color: var(--text-muted); }
   .item:hover, .item:focus-visible { background: var(--hover); outline: none; }
+  /* Not available in the active tab's engine: greyed out, the reason is the tooltip. */
+  .item.off { color: var(--text-muted); }
+  .item.off .fx-icon, .item.off .key { opacity: 0.55; }
+  .item.off:hover { background: transparent; }
   .item:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
   .item .label { flex: 1; }
   .item .key { color: var(--text-muted); font-size: 12px; }
@@ -98,6 +102,13 @@
     document.getElementById("bm-item").setAttribute("aria-checked", !!s.bookmarksBar);
     document.getElementById("vt-check").checked = !!s.verticalTabs;
     document.getElementById("vt-item").setAttribute("aria-checked", !!s.verticalTabs);
+    const off = new Set(s.unsupported || []);
+    document.querySelectorAll(".item[data-a]").forEach((e) => {
+      const no = off.has(e.dataset.a);
+      e.classList.toggle("off", no);
+      if (no) { e.setAttribute("aria-disabled", "true"); e.title = s.unsupportedReason || ""; }
+      else { e.removeAttribute("aria-disabled"); if (!e.dataset.a.startsWith("reopenClosed")) e.removeAttribute("title"); }
+    });
     document.querySelectorAll("#theme-seg .ibtn").forEach((b) => {
       b.classList.toggle("on", b.dataset.theme === s.theme);
       b.setAttribute("aria-checked", b.dataset.theme === s.theme);
@@ -129,6 +140,7 @@
   reportHeight();
   document.addEventListener("click", (e) => {
     const el = e.target.closest("[data-a]");
+    if (el && el.classList.contains("off")) { e.preventDefault(); return; }
     if (el) { e.preventDefault(); post({ cmd: "menuAction", action: el.dataset.a, keep: !!el.dataset.keep }); }
   });
   // Keyboard: arrows move between items (real focus, so the focus ring shows), Enter runs.

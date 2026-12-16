@@ -11,6 +11,7 @@ mod closed_tabs;
 mod contrast;
 mod download_hook;
 mod downloads;
+mod engine;
 mod extensions;
 mod frame;
 mod history;

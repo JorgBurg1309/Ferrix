@@ -754,7 +754,7 @@ impl App {
         tab.group = None;
         let source_empty = w.tabs.is_empty();
         let dw = self.windows.get_mut(&to).expect("checked above");
-        let _ = tab.webview.reparent(dw.window.hwnd());
+        tab.engine.reparent(dw.window.hwnd());
         let index = index.min(dw.tabs.len());
         dw.tabs.insert(index, tab);
         dw.layout();
@@ -816,7 +816,7 @@ impl App {
             return;
         };
         let nw = self.windows.get_mut(&nid).expect("window just built");
-        let _ = tab.webview.reparent(nw.window.hwnd());
+        tab.engine.reparent(nw.window.hwnd());
         nw.tabs.insert(0, tab);
         nw.layout();
         self.activate_index(nid, 0);
@@ -892,8 +892,8 @@ impl App {
         if let Some((hid, host)) = self.windows.iter().next() {
             let hwnd = host.window.hwnd();
             for t in keep {
-                let _ = t.webview.reparent(hwnd);
-                let _ = t.webview.set_visible(false);
+                t.engine.reparent(hwnd);
+                t.engine.set_visible(false);
                 self.parked.push((*hid, t));
             }
         } else {
@@ -918,6 +918,16 @@ impl App {
             "verticalTabs": w.vertical_tabs,
             "theme": self.profile.settings.theme.id(),
             "closed": self.closed_json(w.private, MENU_CLOSED_MAX),
+            // Items the active tab's engine cannot do are greyed out with this reason.
+            "unsupported": w.active_tab().map(|t| {
+                let caps = t.engine.caps();
+                ["devtools", "print", "savePage", "viewSource", "pictureInPicture"]
+                    .into_iter()
+                    .filter(|a| !crate::engine::action_supported(a, &caps))
+                    .collect::<Vec<_>>()
+            }),
+            "unsupportedReason": w.active_tab()
+                .and_then(|t| crate::engine::unsupported_reason(t.engine.kind(), false)),
         })
     }
 
@@ -1073,7 +1083,7 @@ impl App {
     /// Give the keyboard back to the active page (after a popup that belongs to it).
     fn focus_page(&self, wid: WindowId) {
         if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
-            let _ = t.webview.focus();
+            t.engine.focus();
         }
     }
 
@@ -1302,7 +1312,7 @@ impl App {
         let index = index.map(|i| i.max(w.pinned_count()));
         let tab = Tab {
             id,
-            webview,
+            engine: Box::new(webview),
             url: url.to_string(),
             title: String::new(),
             favicon: None,
@@ -1349,9 +1359,7 @@ impl App {
         if w.find.open && w.tabs.active_index() != idx {
             // The find bar belongs to the tab it was opened on.
             if let Some(t) = w.active_tab() {
-                let _ = t
-                    .webview
-                    .evaluate_script("window.__rbFindClear && __rbFindClear()");
+                t.engine.eval("window.__rbFindClear && __rbFindClear()");
             }
             w.find = FindState::default();
             w.layout();
@@ -1369,7 +1377,7 @@ impl App {
             let _ = w.chrome.focus();
             w.chrome_js("rb.focusAddress()".into());
         } else if let Some(t) = w.active_tab() {
-            let _ = t.webview.focus();
+            t.engine.focus();
         }
         self.after_change(wid);
     }
@@ -1407,7 +1415,7 @@ impl App {
             }
             if self.download_ops.values().any(|o| o.tab == id) {
                 // Keep the webview alive (hidden) so its downloads can finish.
-                let _ = t.webview.set_visible(false);
+                t.engine.set_visible(false);
                 self.parked.push((wid, t));
             }
         }
@@ -1758,7 +1766,7 @@ impl App {
                         self.close_tab(wid, tab);
                     } else if let Some(t) = w.tab_mut(tab) {
                         // The page stays; undo the optimistic address-bar URL.
-                        if let Ok(u) = t.webview.url() {
+                        if let Some(u) = t.engine.url() {
                             t.url = u;
                         }
                         t.loading = false;
@@ -1901,11 +1909,11 @@ impl App {
                     form_dirty: t.form_dirty,
                     loading: t.loading,
                     devtools: false,
-                    trivial: !t.has_document,
+                    trivial: !t.has_document || !t.engine.caps().suspend,
                 };
                 if crate::memory_saver::should_suspend(&state, timeout, now)
                     // Checked last: it looks through the top-level windows.
-                    && crate::wv2::devtools_window(&t.webview).is_none()
+                    && !t.engine.devtools_open()
                 {
                     todo.push(t.id);
                 }
@@ -1918,8 +1926,9 @@ impl App {
             else {
                 continue;
             };
+            let Some(wv) = t.engine.wv2() else { continue };
             let proxy = self.proxy.clone();
-            crate::wv2::try_suspend(&t.webview, move |ok| {
+            crate::wv2::try_suspend(wv, move |ok| {
                 let _ = proxy.send_event(UserEvent::TabSuspended { tab: id, ok });
             });
         }
@@ -2412,7 +2421,11 @@ impl App {
             return;
         };
         let proxy = self.proxy.clone();
-        crate::wv2::list_extensions(&t.webview, move |list| {
+        let Some(wv) = t.engine.wv2() else {
+            let _ = proxy.send_event(UserEvent::ExtensionsListed { tab, list: None });
+            return;
+        };
+        crate::wv2::list_extensions(wv, move |list| {
             let _ = proxy.send_event(UserEvent::ExtensionsListed { tab, list });
         });
     }
@@ -2461,7 +2474,8 @@ impl App {
         };
         let proxy = self.proxy.clone();
         let p2 = path.clone();
-        crate::wv2::add_extension(&t.webview, &path, move |result| {
+        let Some(wv) = t.engine.wv2() else { return };
+        crate::wv2::add_extension(wv, &path, move |result| {
             let _ = proxy.send_event(UserEvent::ExtensionAdded {
                 tab,
                 path: p2,
@@ -2476,7 +2490,8 @@ impl App {
             return;
         };
         let proxy = self.proxy.clone();
-        crate::wv2::list_cookie_domains(&t.webview, move |domains| {
+        let Some(wv) = t.engine.wv2() else { return };
+        crate::wv2::list_cookie_domains(wv, move |domains| {
             let sites = crate::site_data::group(&domains);
             let _ = proxy.send_event(UserEvent::SiteDataList { tab, sites });
         });
@@ -2512,8 +2527,10 @@ impl App {
         let block = self.blocker.site_allowed(private, &site);
         self.set_site_blocking(private, &site, block);
         // Bypass the cache: cached ad scripts would not pass the blocker.
-        if let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab)) {
-            crate::wv2::reload_ignoring_cache(&t.webview);
+        if let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab))
+            && let Some(wv) = t.engine.wv2()
+        {
+            crate::wv2::reload_ignoring_cache(wv);
         }
     }
 
@@ -2605,9 +2622,8 @@ impl App {
             obj.insert("theme".into(), json!(self.page_theme(wid)));
         }
         if let Some(t) = w.tabs.iter().find(|t| t.id == tab) {
-            let _ = t
-                .webview
-                .evaluate_script(&format!("window.rbReceive && window.rbReceive({msg})"));
+            t.engine
+                .eval(&format!("window.rbReceive && window.rbReceive({msg})"));
         }
     }
 
@@ -2678,9 +2694,8 @@ impl App {
             let _ = w.chrome.set_theme(theme);
             let tabs: Vec<TabId> = w.tabs.iter().map(|t| t.id).collect();
             for t in w.tabs.iter() {
-                let _ = t.webview.set_theme(theme);
-                let _ = t
-                    .webview
+                t.engine.set_theme(theme);
+                t.engine
                     .set_background_color(self.page_background(wid, &t.url));
             }
             self.push_state(wid);
@@ -2776,7 +2791,9 @@ impl App {
                 let (pw, af) = (st.save_passwords, st.autofill);
                 for w in self.windows.values().filter(|w| w.private == private) {
                     for t in w.tabs.iter() {
-                        crate::wv2::set_autofill(&t.webview, pw, af);
+                        if let Some(wv) = t.engine.wv2() {
+                            crate::wv2::set_autofill(wv, pw, af);
+                        }
                     }
                 }
             }
@@ -2802,8 +2819,10 @@ impl App {
                 let js = crate::spellcheck::script(as_bool);
                 for w in self.windows.values().filter(|w| w.private == private) {
                     for t in w.tabs.iter() {
-                        crate::wv2::add_document_script(&t.webview, &js);
-                        let _ = t.webview.evaluate_script(&js);
+                        if let Some(wv) = t.engine.wv2() {
+                            crate::wv2::add_document_script(wv, &js);
+                        }
+                        t.engine.eval(&js);
                     }
                 }
             }
@@ -2819,7 +2838,9 @@ impl App {
                 for w in self.windows.values() {
                     if w.private == private || (both && w.private) {
                         for t in w.tabs.iter() {
-                            crate::wv2::add_document_script(&t.webview, &js);
+                            if let Some(wv) = t.engine.wv2() {
+                                crate::wv2::add_document_script(wv, &js);
+                            }
                         }
                     }
                 }
@@ -2917,7 +2938,9 @@ impl App {
         // for the whole WebView2 profile.
         if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
             let kinds = crate::wv2::clear_kinds(cookies, passwords, autofill);
-            crate::wv2::clear_browsing_data(&t.webview, kinds, || {});
+            if let Some(wv) = t.engine.wv2() {
+                crate::wv2::clear_browsing_data(wv, kinds, || {});
+            }
         }
         for (on, name) in [
             (cookies, "cookies and cache"),
@@ -2954,8 +2977,8 @@ impl App {
         t.view_source = false;
         t.loading = true;
         t.error_pending = false;
-        let _ = t.webview.load_url(url);
-        let _ = t.webview.focus();
+        t.engine.load_url(url);
+        t.engine.focus();
         self.after_change(wid);
     }
 
@@ -3152,8 +3175,9 @@ impl App {
                     && let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab))
                 {
                     // It may have been shown again meanwhile (which wakes it up).
-                    t.suspended =
-                        ok && t.hidden_since.is_some() && crate::wv2::is_suspended(&t.webview);
+                    t.suspended = ok
+                        && t.hidden_since.is_some()
+                        && t.engine.wv2().is_some_and(crate::wv2::is_suspended);
                     eprintln!("[memory-saver] tab {} suspended: {}", tab, t.suspended);
                     self.push_state(wid);
                 }
@@ -3317,9 +3341,10 @@ impl App {
             C::Page(js) => {
                 if let Some(t) = self.windows[&wid].active_tab() {
                     let label = js.clone();
-                    let _ = t.webview.evaluate_script_with_callback(&js, move |r| {
-                        automation::log(&format!("page {label} => {r}"));
-                    });
+                    t.engine.eval_with_result(
+                        &js,
+                        Box::new(move |r| automation::log(&format!("page {label} => {r}"))),
+                    );
                 }
             }
             C::Shortcut(name) => self.shortcut(target, wid, &name),
@@ -3337,14 +3362,18 @@ impl App {
                     let button = if right { "right" } else { "left" };
                     for kind in ["mousePressed", "mouseReleased"] {
                         let p = json!({"type": kind, "x": x, "y": y, "button": button, "clickCount": 1});
-                        crate::wv2::cdp(&t.webview, "Input.dispatchMouseEvent", &p.to_string());
+                        if let Some(wv) = t.engine.wv2() {
+                            crate::wv2::cdp(wv, "Input.dispatchMouseEvent", &p.to_string());
+                        }
                     }
                 }
             }
             C::Type(text) => {
                 if let Some(t) = self.windows[&wid].active_tab() {
                     let p = json!({"text": text});
-                    crate::wv2::cdp(&t.webview, "Input.insertText", &p.to_string());
+                    if let Some(wv) = t.engine.wv2() {
+                        crate::wv2::cdp(wv, "Input.insertText", &p.to_string());
+                    }
                 }
             }
             C::MoveWindow(x, y) => {
@@ -3394,7 +3423,8 @@ impl App {
                         "canBack": t.can_back, "canForward": t.can_forward,
                         "pinned": t.pinned, "muted": t.muted, "audible": t.audible,
                         "suspended": t.suspended, "formDirty": t.form_dirty,
-                        "devtools": crate::wv2::devtools_window(&t.webview).is_some(),
+                        "devtools": t.engine.devtools_open(),
+                        "engine": t.engine.kind(),
                     })).collect::<Vec<_>>(),
                 })
             })
@@ -3448,7 +3478,7 @@ impl App {
                 .get(&wid)
                 .and_then(|w| w.tabs.iter().find(|t| t.id == tab))
             {
-                let _ = t.webview.set_background_color(bg);
+                t.engine.set_background_color(bg);
             }
         }
         let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) else {
@@ -3534,7 +3564,7 @@ impl App {
             "reload" => {
                 if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(id)) {
                     t.loading = true;
-                    let _ = t.webview.reload();
+                    t.engine.reload();
                 }
                 self.after_change(wid);
             }
@@ -3582,7 +3612,9 @@ impl App {
                     _ => !muted,
                 };
                 if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(id)) {
-                    crate::wv2::set_muted(&t.webview, m);
+                    if let Some(wv) = t.engine.wv2() {
+                        crate::wv2::set_muted(wv, m);
+                    }
                     t.muted = m;
                 }
                 self.push_state(wid);
@@ -3620,7 +3652,7 @@ impl App {
     }
 
     /// Capture a tab's page (asynchronously) as its hover-card picture.
-    fn capture_thumb(&self, tab: TabId, webview: &WebView) {
+    fn capture_thumb(&self, tab: TabId, engine: &dyn crate::engine::Engine) {
         if self
             .windows
             .values()
@@ -3630,12 +3662,11 @@ impl App {
             return;
         }
         let proxy = self.proxy.clone();
-        crate::wv2::capture_preview(webview, false, move |bytes| {
-            if let Some(b) = bytes {
-                let data = format!("data:image/jpeg;base64,{}", crate::wv2::base64(&b));
+        engine.thumbnail(Box::new(move |data| {
+            if let Some(data) = data {
                 let _ = proxy.send_event(UserEvent::Thumbnail { tab, data });
             }
-        });
+        }));
     }
 
     /// Capture a tab's picture when it is the active (visible) tab of its window.
@@ -3646,7 +3677,7 @@ impl App {
             .and_then(|w| w.active_tab())
             .filter(|t| t.id == tab && !t.loading)
         {
-            self.capture_thumb(t.id, &t.webview);
+            self.capture_thumb(t.id, t.engine.as_ref());
         }
     }
 
@@ -4552,7 +4583,7 @@ impl App {
             "pictureInPicture" => {
                 if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
                     let js = crate::pip::toggle_script(Some((req.x, req.y)));
-                    let _ = t.webview.evaluate_script(&js);
+                    t.engine.eval(&js);
                 }
             }
             "searchSelection" => {
@@ -4589,7 +4620,7 @@ impl App {
             return;
         }
         t.upgraded = Some((to.clone(), from));
-        let _ = t.webview.load_url(&to);
+        t.engine.load_url(&to);
         t.url = to;
         t.loading = true;
         t.error_pending = false;
@@ -4629,7 +4660,7 @@ impl App {
         t.title = title;
         t.favicon = None;
         t.loading = false;
-        let _ = t.webview.load_html(&html);
+        t.engine.load_html(&html);
         self.after_change(wid);
     }
 
@@ -4664,19 +4695,19 @@ impl App {
                 self.navigate_active(wid, &url, new_tab);
             }
             Msg::Back => self.with_active(wid, |t| {
-                let _ = t.webview.go_back();
+                t.engine.go_back();
             }),
             Msg::Forward => self.with_active(wid, |t| {
-                let _ = t.webview.go_forward();
+                t.engine.go_forward();
             }),
             Msg::Reload => self.with_active(wid, |t| {
                 t.loading = true;
-                let _ = t.webview.reload();
+                t.engine.reload();
             }),
             Msg::Stop => {
                 self.with_active(wid, |t| {
                     t.quiet_at = Some(std::time::Instant::now());
-                    let _ = t.webview.evaluate_script("window.stop()");
+                    t.engine.stop();
                     t.loading = false;
                 });
                 self.after_change(wid);
@@ -4842,7 +4873,7 @@ impl App {
                         "(()=>{{const s=document.createElement('style');s.dataset.ferrix='hide';s.textContent={};(document.head||document.documentElement).appendChild(s)}})()",
                         json!(css)
                     );
-                    let _ = t.webview.evaluate_script(&js);
+                    t.engine.eval(&js);
                 }
             }
             Msg::HttpProceed { url } => {
@@ -4931,7 +4962,7 @@ impl App {
             }
             Msg::FocusContent => {
                 if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
-                    let _ = t.webview.focus();
+                    t.engine.focus();
                 }
             }
             Msg::PageInfo {
@@ -5197,7 +5228,8 @@ impl App {
                     && let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab))
                 {
                     let proxy = self.proxy.clone();
-                    crate::wv2::change_extension(&t.webview, &id, enable, move |ok| {
+                    let Some(wv) = t.engine.wv2() else { return };
+                    crate::wv2::change_extension(wv, &id, enable, move |ok| {
                         let _ = proxy.send_event(UserEvent::ExtensionChanged { tab, ok });
                     });
                 }
@@ -5237,7 +5269,9 @@ impl App {
                 if let Some(tab) = from_tab
                     && let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab))
                 {
-                    crate::wv2::delete_site_data(&t.webview, &site, &visited);
+                    if let Some(wv) = t.engine.wv2() {
+                        crate::wv2::delete_site_data(wv, &site, &visited);
+                    }
                     // The list again, once the deletions went through.
                     let proxy = self.proxy.clone();
                     std::thread::spawn(move || {
@@ -5279,6 +5313,19 @@ impl App {
         wid: WindowId,
         name: &str,
     ) {
+        // Features the active tab's engine does not have: say so instead of doing nothing.
+        if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab())
+            && !crate::engine::action_supported(name, &t.engine.caps())
+        {
+            let kind = t.engine.kind();
+            if let (Some(w), Some(text)) = (
+                self.windows.get_mut(&wid),
+                crate::engine::unsupported_reason(kind, false),
+            ) {
+                w.chrome_js(js_call("rb.notice", &json!(text)));
+            }
+            return;
+        }
         match name {
             "newTab" => self.handle_msg(target, wid, None, Msg::NewTab),
             "closeTab" => {
@@ -5334,8 +5381,10 @@ impl App {
             }
             "reload" => self.handle_msg(target, wid, None, Msg::Reload),
             "hardReload" => {
-                if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
-                    crate::wv2::reload_ignoring_cache(&t.webview);
+                if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab())
+                    && let Some(wv) = t.engine.wv2()
+                {
+                    crate::wv2::reload_ignoring_cache(wv);
                 }
             }
             "back" => self.handle_msg(target, wid, None, Msg::Back),
@@ -5361,7 +5410,7 @@ impl App {
                 };
                 self.with_active(wid, |t| {
                     t.zoom = step_zoom(t.zoom, dir);
-                    let _ = t.webview.zoom(t.zoom);
+                    t.engine.set_zoom(t.zoom);
                 });
                 self.after_change(wid);
             }
@@ -5417,29 +5466,36 @@ impl App {
                 self.set_vertical_tabs(on);
             }
             "devtools" => {
-                if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
-                    crate::wv2::toggle_devtools(&t.webview);
+                if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab())
+                    && let Some(wv) = t.engine.wv2()
+                {
+                    crate::wv2::toggle_devtools(wv);
                 }
             }
             "print" => {
-                if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
-                    if crate::wv2::show_print_ui(&t.webview) {
+                if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab())
+                    && let Some(wv) = t.engine.wv2()
+                {
+                    if crate::wv2::show_print_ui(wv) {
                         eprintln!("[print] print preview shown");
                     } else {
-                        let _ = t.webview.print();
+                        let _ = wv.print();
                     }
                 }
             }
             "savePage" => {
                 if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab())
-                    && !crate::wv2::show_save_as(&t.webview, t.id)
+                    && !t
+                        .engine
+                        .wv2()
+                        .is_some_and(|wv| crate::wv2::show_save_as(wv, t.id))
                 {
                     eprintln!("[app] save as needs a newer WebView2 runtime");
                 }
             }
             "pictureInPicture" => {
                 if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
-                    let _ = t.webview.evaluate_script(&crate::pip::toggle_script(None));
+                    t.engine.eval(&crate::pip::toggle_script(None));
                 }
             }
             "screenshot" | "screenshotVisible" | "screenshotFull" => {
@@ -5448,9 +5504,12 @@ impl App {
                     (area, self.windows.get(&wid).and_then(|w| w.active_tab()))
                 {
                     let (tab, proxy) = (t.id, self.proxy.clone());
-                    crate::wv2::capture_page(&t.webview, area, move |png| {
-                        let _ = proxy.send_event(UserEvent::Screenshot { tab, png });
-                    });
+                    t.engine.screenshot(
+                        area,
+                        Box::new(move |png| {
+                            let _ = proxy.send_event(UserEvent::Screenshot { tab, png });
+                        }),
+                    );
                 }
             }
             "viewSource" => {
@@ -5475,7 +5534,7 @@ impl App {
                     } else {
                         crate::reader::toggle_script(&self.token, &prefs)
                     };
-                    let _ = t.webview.evaluate_script(&js);
+                    t.engine.eval(&js);
                 }
             }
             other => eprintln!("[app] shortcut not implemented yet: {other}"),
@@ -5519,7 +5578,7 @@ impl App {
                 "window.__rbFind && __rbFind({}, {forward}, {incremental})",
                 json!(query)
             );
-            let _ = t.webview.evaluate_script(&js);
+            t.engine.eval(&js);
         }
         self.push_state(wid);
     }
@@ -5536,10 +5595,8 @@ impl App {
         w.find.index = 0;
         w.layout();
         if let Some(t) = w.active_tab() {
-            let _ = t
-                .webview
-                .evaluate_script("window.__rbFindClear && __rbFindClear()");
-            let _ = t.webview.focus();
+            t.engine.eval("window.__rbFindClear && __rbFindClear()");
+            t.engine.focus();
         }
         self.push_state(wid);
     }
@@ -5556,7 +5613,7 @@ impl App {
         });
         w.layout();
         if let Some(t) = w.active_tab() {
-            let _ = t.webview.focus();
+            t.engine.focus();
         }
     }
 }

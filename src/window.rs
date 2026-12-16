@@ -46,7 +46,8 @@ pub fn step_zoom(current: f64, dir: i32) -> f64 {
 
 pub struct Tab {
     pub id: TabId,
-    pub webview: WebView,
+    /// The engine rendering this tab (WebView2, or Servo with the `servo-engine` feature).
+    pub engine: Box<dyn crate::engine::Engine>,
     /// Real URL of the current page (internal pages as `http://ferrix.x/`).
     pub url: String,
     pub title: String,
@@ -122,8 +123,8 @@ impl Tab {
     }
 
     pub fn refresh_nav_state(&mut self) {
-        self.can_back = self.webview.can_go_back().unwrap_or(false);
-        self.can_forward = self.webview.can_go_forward().unwrap_or(false);
+        self.can_back = self.engine.can_go_back();
+        self.can_forward = self.engine.can_go_forward();
     }
 }
 
@@ -281,7 +282,7 @@ impl BrowserWindow {
         );
         let rect = self.content_rect();
         for t in self.tabs.iter() {
-            let _ = t.webview.set_bounds(rect);
+            t.engine.set_bounds(rect);
         }
     }
 
@@ -319,15 +320,19 @@ impl BrowserWindow {
         let minimized = self.window.is_minimized();
         for t in self.tabs.iter_mut() {
             let visible = Some(t.id) == active && !minimized;
-            let _ = t.webview.set_visible(visible);
+            t.engine.set_visible(visible);
             if visible {
-                if t.hidden_since.take().is_some() {
-                    crate::wv2::set_memory_low(&t.webview, false);
+                if t.hidden_since.take().is_some()
+                    && let Some(wv) = t.engine.wv2()
+                {
+                    crate::wv2::set_memory_low(wv, false);
                 }
                 t.suspended = false;
             } else if t.hidden_since.is_none() {
                 t.hidden_since = Some(std::time::Instant::now());
-                crate::wv2::set_memory_low(&t.webview, true);
+                if let Some(wv) = t.engine.wv2() {
+                    crate::wv2::set_memory_low(wv, true);
+                }
             }
         }
     }

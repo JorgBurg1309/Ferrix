@@ -1,0 +1,301 @@
+//! The rendering engine of a tab (phase 3, S1). The browser UI drives every tab through [`Engine`];
+//! WebView2 (`wry::WebView`, the default) and Servo (feature `servo-engine`) implement it.
+//!
+//! Engine events (load started/finished, title, address, new-window requests, downloads) come back as
+//! `UserEvent`s through the event loop proxy, the same for both engines, so the app handles them once.
+//! Features only one engine has are listed in [`Caps`]; the UI greys them out for the other engine
+//! (`unsupported_reason`) instead of failing.
+
+use wry::{Rect, WebView};
+
+/// Which engine renders a tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EngineKind {
+    #[default]
+    WebView2,
+    Servo,
+}
+
+impl EngineKind {
+    /// Name shown to the user.
+    pub fn label(self) -> &'static str {
+        match self {
+            EngineKind::WebView2 => "WebView2",
+            EngineKind::Servo => "Servo",
+        }
+    }
+
+    /// Parse a setting / message value; unknown values are WebView2.
+    #[allow(dead_code)] // TODO(S3.9): used by the default-engine setting; remove this allow then.
+    pub fn parse(s: &str) -> EngineKind {
+        if s.eq_ignore_ascii_case("servo") {
+            EngineKind::Servo
+        } else {
+            EngineKind::WebView2
+        }
+    }
+
+    /// Whether this build can create tabs of this kind.
+    #[allow(dead_code)] // TODO(S3.9): used by the default-engine setting; remove this allow then.
+    pub fn available(self) -> bool {
+        match self {
+            EngineKind::WebView2 => true,
+            EngineKind::Servo => cfg!(feature = "servo-engine"),
+        }
+    }
+}
+
+/// What an engine can do beyond the basics every engine has (navigate, history, reload/stop,
+/// zoom, find, scripts, screenshots).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Caps {
+    pub devtools: bool,
+    pub print: bool,
+    pub save_as: bool,
+    pub view_source: bool,
+    pub pip: bool,
+    pub mute: bool,
+    pub extensions: bool,
+    pub reader: bool,
+    pub ad_blocker: bool,
+    pub downloads: bool,
+    pub permissions: bool,
+    pub passwords: bool,
+    pub suspend: bool,
+    pub private_mode: bool,
+}
+
+impl Caps {
+    pub const WEBVIEW2: Caps = Caps {
+        devtools: true,
+        print: true,
+        save_as: true,
+        view_source: true,
+        pip: true,
+        mute: true,
+        extensions: true,
+        reader: true,
+        ad_blocker: true,
+        downloads: true,
+        permissions: true,
+        passwords: true,
+        suspend: true,
+        private_mode: true,
+    };
+}
+
+/// Whether a browser action (shortcut / menu action name) works with these engine features.
+/// Actions not listed work with every engine.
+pub fn action_supported(action: &str, caps: &Caps) -> bool {
+    match action {
+        "devtools" => caps.devtools,
+        "print" => caps.print,
+        "savePage" => caps.save_as,
+        "viewSource" => caps.view_source,
+        "pictureInPicture" => caps.pip,
+        "toggleReader" => caps.reader,
+        _ => true,
+    }
+}
+
+/// Why a feature is greyed out for an engine (tooltip text), or None if it works.
+pub fn unsupported_reason(kind: EngineKind, supported: bool) -> Option<String> {
+    (!supported).then(|| format!("Not available in {} tabs yet", kind.label()))
+}
+
+/// A tab's rendering engine, as the browser UI sees it.
+pub trait Engine {
+    fn kind(&self) -> EngineKind;
+    fn caps(&self) -> Caps;
+    /// The WebView2 webview, for features only WebView2 has (DevTools, print, extensions...).
+    fn wv2(&self) -> Option<&WebView> {
+        None
+    }
+
+    fn load_url(&self, url: &str);
+    /// Show an HTML document (error pages); the address stays what the app says it is.
+    fn load_html(&self, html: &str);
+    fn go_back(&self);
+    fn go_forward(&self);
+    fn reload(&self);
+    fn stop(&self);
+    fn can_go_back(&self) -> bool;
+    fn can_go_forward(&self) -> bool;
+    /// The engine's current address (may differ from `Tab::url` for internal and error pages).
+    fn url(&self) -> Option<String>;
+
+    fn set_zoom(&self, zoom: f64);
+    fn set_bounds(&self, rect: Rect);
+    fn set_visible(&self, visible: bool);
+    fn focus(&self);
+    /// Move the page into another browser window.
+    fn reparent(&self, hwnd: isize);
+    /// Page background shown before the first paint (RGBA).
+    fn set_background_color(&self, rgba: (u8, u8, u8, u8));
+    fn set_theme(&self, theme: wry::Theme);
+
+    /// Run JavaScript in the page; the result is ignored.
+    fn eval(&self, js: &str);
+    /// Run JavaScript and get its JSON result (or an error text).
+    fn eval_with_result(&self, js: &str, done: Box<dyn FnOnce(String) + Send + 'static>);
+
+    /// A PNG picture of the visible page or the whole page (None: it failed).
+    fn screenshot(&self, area: crate::screenshot::Area, done: Box<dyn FnOnce(Option<Vec<u8>>)>);
+    /// A small picture of the visible page as a `data:` URL, for the tab hover card.
+    fn thumbnail(&self, done: Box<dyn FnOnce(Option<String>)>);
+    /// The developer tools window of this page is open.
+    fn devtools_open(&self) -> bool {
+        false
+    }
+}
+
+/// WebView2 through wry, plus webview2-com for what wry does not expose (src/wv2.rs).
+impl Engine for WebView {
+    fn kind(&self) -> EngineKind {
+        EngineKind::WebView2
+    }
+    fn caps(&self) -> Caps {
+        Caps::WEBVIEW2
+    }
+    fn wv2(&self) -> Option<&WebView> {
+        Some(self)
+    }
+    fn load_url(&self, url: &str) {
+        let _ = WebView::load_url(self, url);
+    }
+    fn load_html(&self, html: &str) {
+        let _ = WebView::load_html(self, html);
+    }
+    fn go_back(&self) {
+        let _ = WebView::go_back(self);
+    }
+    fn go_forward(&self) {
+        let _ = WebView::go_forward(self);
+    }
+    fn reload(&self) {
+        let _ = WebView::reload(self);
+    }
+    fn stop(&self) {
+        let _ = self.evaluate_script("window.stop()");
+    }
+    fn can_go_back(&self) -> bool {
+        WebView::can_go_back(self).unwrap_or(false)
+    }
+    fn can_go_forward(&self) -> bool {
+        WebView::can_go_forward(self).unwrap_or(false)
+    }
+    fn url(&self) -> Option<String> {
+        WebView::url(self).ok()
+    }
+    fn set_zoom(&self, zoom: f64) {
+        let _ = self.zoom(zoom);
+    }
+    fn set_bounds(&self, rect: Rect) {
+        let _ = WebView::set_bounds(self, rect);
+    }
+    fn set_visible(&self, visible: bool) {
+        let _ = WebView::set_visible(self, visible);
+    }
+    fn focus(&self) {
+        let _ = WebView::focus(self);
+    }
+    fn reparent(&self, hwnd: isize) {
+        use wry::WebViewExtWindows;
+        let _ = WebViewExtWindows::reparent(self, hwnd);
+    }
+    fn set_background_color(&self, rgba: (u8, u8, u8, u8)) {
+        let _ = WebView::set_background_color(self, rgba);
+    }
+    fn set_theme(&self, theme: wry::Theme) {
+        use wry::WebViewExtWindows;
+        let _ = WebViewExtWindows::set_theme(self, theme);
+    }
+    fn eval(&self, js: &str) {
+        let _ = self.evaluate_script(js);
+    }
+    fn eval_with_result(&self, js: &str, done: Box<dyn FnOnce(String) + Send + 'static>) {
+        let done = std::sync::Mutex::new(Some(done));
+        let _ = self.evaluate_script_with_callback(js, move |r| {
+            if let Some(f) = done.lock().ok().and_then(|mut d| d.take()) {
+                f(r);
+            }
+        });
+    }
+    fn screenshot(&self, area: crate::screenshot::Area, done: Box<dyn FnOnce(Option<Vec<u8>>)>) {
+        crate::wv2::capture_page(self, area, done);
+    }
+    fn thumbnail(&self, done: Box<dyn FnOnce(Option<String>)>) {
+        crate::wv2::capture_preview(self, false, move |bytes| {
+            done(bytes.map(|b| format!("data:image/jpeg;base64,{}", crate::wv2::base64(&b))));
+        });
+    }
+    fn devtools_open(&self) -> bool {
+        crate::wv2::devtools_window(self).is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_and_label() {
+        assert_eq!(EngineKind::parse("servo"), EngineKind::Servo);
+        assert_eq!(EngineKind::parse("Servo"), EngineKind::Servo);
+        assert_eq!(EngineKind::parse("webview2"), EngineKind::WebView2);
+        assert_eq!(EngineKind::parse("anything"), EngineKind::WebView2);
+        assert_eq!(EngineKind::Servo.label(), "Servo");
+        assert!(EngineKind::WebView2.available());
+        assert_eq!(
+            EngineKind::Servo.available(),
+            cfg!(feature = "servo-engine")
+        );
+    }
+
+    #[test]
+    fn serde_names() {
+        assert_eq!(
+            serde_json::to_string(&EngineKind::Servo).unwrap(),
+            "\"servo\""
+        );
+        let k: EngineKind = serde_json::from_str("\"webview2\"").unwrap();
+        assert_eq!(k, EngineKind::WebView2);
+    }
+
+    #[test]
+    fn actions_follow_caps() {
+        let none = Caps {
+            devtools: false,
+            print: false,
+            save_as: false,
+            view_source: false,
+            pip: false,
+            reader: false,
+            ..Caps::WEBVIEW2
+        };
+        for a in [
+            "devtools",
+            "print",
+            "savePage",
+            "viewSource",
+            "pictureInPicture",
+            "toggleReader",
+        ] {
+            assert!(action_supported(a, &Caps::WEBVIEW2), "{a}");
+            assert!(!action_supported(a, &none), "{a}");
+        }
+        assert!(action_supported("reload", &none));
+        assert!(action_supported("find", &none));
+    }
+
+    #[test]
+    fn reasons() {
+        assert_eq!(unsupported_reason(EngineKind::Servo, true), None);
+        assert_eq!(
+            unsupported_reason(EngineKind::Servo, false).as_deref(),
+            Some("Not available in Servo tabs yet")
+        );
+    }
+}
