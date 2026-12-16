@@ -2,3 +2,4 @@ target/
 /shots/
 /testdata/
 /dist/
+tools/__pycache__/

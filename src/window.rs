@@ -182,6 +182,18 @@ pub struct BrowserWindow {
     pub page_menu: Option<crate::page_menu::Request>,
 }
 
+/// The window UI's backdrop color (`--bg` in ui/theme.css) for solid (non-Mica) windows
+/// and the caption-button strip.
+pub fn backdrop_rgb(dark: bool, private: bool) -> (u8, u8, u8) {
+    if private {
+        (0x0E, 0x1E, 0x22)
+    } else if dark {
+        (0x16, 0x19, 0x1B)
+    } else {
+        (0xEE, 0xEA, 0xE5)
+    }
+}
+
 impl BrowserWindow {
     pub fn chrome_height(&self) -> f64 {
         if self.fullscreen {

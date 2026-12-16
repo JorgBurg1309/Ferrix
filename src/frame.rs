@@ -13,35 +13,35 @@
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMSBT_MAINWINDOW, DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMSBT_MAINWINDOW, DWMWA_CAPTION_BUTTON_BOUNDS, DWMWA_CAPTION_COLOR, DWMWA_SYSTEMBACKDROP_TYPE,
     DWMWA_USE_IMMERSIVE_DARK_MODE, DwmDefWindowProc, DwmExtendFrameIntoClientArea,
     DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    ClientToScreen, CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, RGN_DIFF,
-    ScreenToClient, SetWindowRgn,
+    BLACK_BRUSH, ClientToScreen, CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject,
+    FillRect, GetStockObject, HBRUSH, HDC, RGN_DIFF, ScreenToClient, SetWindowRgn,
 };
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_STYLE, GetSystemMenu, GetWindowLongW, GetWindowPlacement, GetWindowRect, HTCAPTION,
-    HTCLIENT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, HWND_TOP, IsZoomed, NCCALCSIZE_PARAMS,
-    PostMessageW, SM_CXPADDEDBORDER, SM_CYFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu,
-    WINDOWPLACEMENT, WM_ACTIVATE, WM_CLOSE, WM_NCCALCSIZE, WM_NCHITTEST, WM_SIZE, WM_SYSCOMMAND,
-    WS_CAPTION,
+    GWL_STYLE, GetClientRect, GetSystemMenu, GetWindowLongW, GetWindowPlacement, GetWindowRect,
+    HTCAPTION, HTCLIENT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, HWND_TOP, IsZoomed,
+    NCCALCSIZE_PARAMS, PostMessageW, SM_CXPADDEDBORDER, SM_CYFRAME, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, TPM_RETURNCMD,
+    TPM_RIGHTBUTTON, TrackPopupMenu, WINDOWPLACEMENT, WM_ACTIVATE, WM_CLOSE, WM_ERASEBKGND,
+    WM_NCCALCSIZE, WM_NCHITTEST, WM_SIZE, WM_SYSCOMMAND, WS_CAPTION,
 };
 use windows::core::BOOL;
 
 const SUBCLASS_ID: usize = 0xFE_77_1C;
 
 /// Install the custom frame on a top-level window. Returns whether Mica is active.
-pub fn install(hwnd: HWND, dark: bool) -> bool {
+pub fn install(hwnd: HWND, dark: bool, private: bool) -> bool {
     unsafe {
         let _ = SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, 0);
         extend_frame(hwnd);
-        set_dark(hwnd, dark);
+        set_theme(hwnd, dark, private);
         let backdrop = DWMSBT_MAINWINDOW;
         // RB_NO_MICA=1 forces the solid fallback (Windows 10 look; also used for
         // screenshots, since PrintWindow cannot capture the Mica backdrop).
@@ -83,15 +83,30 @@ pub fn set_outer_bounds(hwnd: HWND, x: i32, y: i32, w: i32, h: i32) {
     }
 }
 
-/// Dark caption buttons / frame (follows the browser theme).
-pub fn set_dark(hwnd: HWND, dark: bool) {
-    let v = BOOL::from(dark);
+/// Backdrop color of the window UI (`--bg` in ui/theme.css) as `0x00BBGGRR`.
+pub fn backdrop_colorref(dark: bool, private: bool) -> u32 {
+    let (r, g, b) = crate::window::backdrop_rgb(dark, private);
+    (b as u32) << 16 | (g as u32) << 8 | r as u32
+}
+
+/// Caption buttons and frame follow the browser theme: dark or light button glyphs, and
+/// the strip behind the buttons gets the UI's own backdrop color (DWM fills it with the
+/// caption color), so it blends into the command bar instead of showing as a box.
+pub fn set_theme(hwnd: HWND, dark: bool, private: bool) {
+    let v = BOOL::from(dark || private);
+    let color = backdrop_colorref(dark, private);
     unsafe {
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_USE_IMMERSIVE_DARK_MODE,
             &v as *const _ as *const _,
             std::mem::size_of::<BOOL>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CAPTION_COLOR,
+            &color as *const _ as *const _,
+            std::mem::size_of::<u32>() as u32,
         );
     }
 }
@@ -296,6 +311,22 @@ unsafe extern "system" fn subclass_proc(
                     IsZoomed(hwnd).as_bool(),
                 ) as isize)
             }
+            // The only part of the window itself that shows is the caption-button strip
+            // (everything else is covered by webviews). Paint it black: in a frame extended
+            // into the client area black is transparent, so the caption buttons DWM draws
+            // there (and the Mica backdrop) show. Without this the strip stays an opaque
+            // white box that hides the buttons.
+            WM_ERASEBKGND => {
+                let mut rc = RECT::default();
+                if GetClientRect(hwnd, &mut rc).is_ok() {
+                    FillRect(
+                        HDC(wparam.0 as *mut _),
+                        &rc,
+                        HBRUSH(GetStockObject(BLACK_BRUSH).0),
+                    );
+                }
+                LRESULT(1)
+            }
             WM_ACTIVATE | WM_SIZE => {
                 extend_frame(hwnd);
                 DefSubclassProc(hwnd, msg, wparam, lparam)
@@ -308,6 +339,14 @@ unsafe extern "system" fn subclass_proc(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn caption_color_is_the_theme_backdrop() {
+        // ui/theme.css --bg: light #EEEAE5, dark #16191B, private #0E1E22 (COLORREF is BGR)
+        assert_eq!(backdrop_colorref(false, false), 0x00E5EAEE);
+        assert_eq!(backdrop_colorref(true, false), 0x001B1916);
+        assert_eq!(backdrop_colorref(false, true), 0x00221E0E);
+    }
 
     #[test]
     fn hit_test_of_uncovered_area() {

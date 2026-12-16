@@ -621,7 +621,7 @@ impl App {
         let wid = window.id();
         crate::perf::mark(crate::perf::Mark::Window);
         let dark = private || self.dark_for(private, &window);
-        let mica = crate::frame::install(HWND(window.hwnd() as _), dark);
+        let mica = crate::frame::install(HWND(window.hwnd() as _), dark, private);
         if let Some([x, y, w, h]) = bounds {
             let sf = window.scale_factor();
             crate::frame::set_outer_bounds(
@@ -667,10 +667,9 @@ impl App {
         .with_transparent(mica)
         .with_background_color(if mica {
             (0, 0, 0, 0)
-        } else if dark {
-            (22, 25, 27, 255)
         } else {
-            (238, 234, 229, 255)
+            let (r, g, b) = crate::window::backdrop_rgb(dark, private);
+            (r, g, b, 255)
         })
         .build_as_child(&window)
         .map_err(|e| eprintln!("[app] chrome webview failed: {e}"))
@@ -2887,12 +2886,9 @@ impl App {
     fn page_background(&self, wid: WindowId, url: &str) -> (u8, u8, u8, u8) {
         if !url_util::is_internal(url) {
             (255, 255, 255, 255)
-        } else if self.is_private(wid) {
-            (14, 30, 34, 255)
-        } else if self.is_dark(wid) {
-            (22, 25, 27, 255)
         } else {
-            (238, 234, 229, 255)
+            let (r, g, b) = crate::window::backdrop_rgb(self.is_dark(wid), self.is_private(wid));
+            (r, g, b, 255)
         }
     }
 
@@ -2911,7 +2907,7 @@ impl App {
         for wid in wids {
             let dark = self.is_dark(wid);
             let w = &self.windows[&wid];
-            crate::frame::set_dark(w.hwnd(), dark || w.private);
+            crate::frame::set_theme(w.hwnd(), dark, w.private);
             let _ = w.chrome.set_theme(theme);
             let tabs: Vec<TabId> = w.tabs.iter().map(|t| t.id).collect();
             for t in w.tabs.iter() {
