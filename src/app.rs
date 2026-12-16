@@ -2351,6 +2351,8 @@ impl App {
             "savePasswords": s.save_passwords,
             "autofill": s.autofill,
             "spellCheck": s.spell_check,
+            "defaultBrowser": crate::win_register::is_default(),
+            "registeredWithWindows": crate::win_register::is_registered(),
             "permissions": self.profile(private).permissions.json(),
             "verticalTabs": s.vertical_tabs,
             "downloadDir": self.download_dir.borrow().display().to_string(),
@@ -2407,6 +2409,14 @@ impl App {
                         crate::wv2::set_autofill(&t.webview, pw, af);
                     }
                 }
+            }
+            "makeDefault" => {
+                // Register (again: the program may have moved), then let the user pick Ferrix in
+                // Windows Settings; Windows does not let programs set the default themselves.
+                if !crate::win_register::register() {
+                    eprintln!("[default] registering with Windows failed");
+                }
+                crate::win_register::open_default_apps();
             }
             "spellCheck" => {
                 self.profile_mut(private).settings.spell_check = as_bool;

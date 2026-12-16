@@ -38,10 +38,18 @@
 </style></head>
 <body>
 <header class="top"><h1>Settings</h1><span class="saved" id="saved">Saved</span></header>
-<nav class="side"><a href="#startup">On startup</a><a href="#search">Search engine</a><a href="#appearance">Appearance</a>
+<nav class="side"><a href="#default">Default browser</a><a href="#startup">On startup</a><a href="#search">Search engine</a><a href="#appearance">Appearance</a>
   <a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#languages">Spelling</a><a href="#passwords">Passwords and autofill</a><a href="#permissions">Site permissions</a><a href="#sitedata">Cookies and site data</a><a href="#privacy">Clear data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
 <main>
   <div class="card private-only"><div class="note">This is a private window: changes made here apply only to this private session and are not saved.</div></div>
+
+  <div class="card" id="default">
+    <h2>Default browser</h2>
+    <div class="set">
+      <div class="label" id="default-label">Default browser<div class="muted" id="default-note"></div></div>
+      <button class="btn primary" id="make-default">Make default</button>
+    </div>
+  </div>
 
   <div class="card" id="startup">
     <h2>On startup and home</h2>
@@ -198,6 +206,10 @@
     $("savepw").checked = m.savePasswords !== false;
     $("autofill").checked = m.autofill !== false;
     $("spell").checked = m.spellCheck !== false;
+    $("default-label").firstChild.textContent = m.defaultBrowser ? "Ferrix is your default browser" : "Ferrix is not your default browser";
+    $("default-note").textContent = m.defaultBrowser ? "Links from other apps open here"
+      : "Make Ferrix open links from other apps. Windows asks you to confirm in Settings.";
+    $("make-default").hidden = !!m.defaultBrowser;
     const perms = m.permissions || [];
     $("perm-empty").hidden = perms.length > 0;
     $("perm-list").innerHTML = perms.map((s) => '<div class="perm-site" data-origin="' + rb.esc(s.origin) + '"><div class="head"><b>' +
@@ -246,6 +258,9 @@
   $("sd-all").onclick = () => rb.send({ cmd: "settings.clearData", history: false, downloads: false, cookies: true });
   $("clearexit").onchange = () => set("clearOnExit", $("clearexit").checked);
   $("dnt").onchange = () => set("privacySignals", $("dnt").checked);
+  $("make-default").onclick = () => set("makeDefault", true);
+  // Coming back from Windows Settings: show whether Ferrix is the default now.
+  window.addEventListener("focus", () => rb.send({ cmd: "settings.get" }));
   $("spell").onchange = () => set("spellCheck", $("spell").checked);
   $("savepw").onchange = () => set("savePasswords", $("savepw").checked);
   $("autofill").onchange = () => set("autofill", $("autofill").checked);

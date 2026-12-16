@@ -34,6 +34,7 @@ mod tab_groups;
 mod tab_search;
 mod tabs;
 mod url_util;
+mod win_register;
 mod window;
 mod wv2;
 
@@ -43,6 +44,17 @@ use tao::event::{Event, StartCause, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder};
 
 fn main() {
+    // Installer hooks: register with Windows as a browser, or remove that, then exit.
+    if let Some(flag) = std::env::args()
+        .nth(1)
+        .filter(|a| a == "--register" || a == "--unregister")
+    {
+        if flag == "--register" {
+            std::process::exit(if win_register::register() { 0 } else { 1 });
+        }
+        win_register::unregister();
+        return;
+    }
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     app::cleanup_stale_private_dirs();
     let mut app = App::new(event_loop.create_proxy(), storage::default_data_dir());
