@@ -79,6 +79,9 @@ pub struct Tab {
     pub view_source: bool,
     /// Pop-ups the page tried to open (blocked), newest last.
     pub blocked_popups: Vec<String>,
+    /// The page looks like an article / shows the reader view.
+    pub readerable: bool,
+    pub reader: bool,
     /// Pinned tabs sit compactly at the start of the strip.
     pub pinned: bool,
     pub muted: bool,

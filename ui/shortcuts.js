@@ -41,7 +41,7 @@
     "Ctrl+F": "find", "F3": "findNext", "Ctrl+G": "findNext", "Shift+F3": "findPrev", "Ctrl+Shift+G": "findPrev",
     "Ctrl+=": "zoomIn", "Ctrl+Shift+=": "zoomIn", "Ctrl++": "zoomIn", "Ctrl+Shift++": "zoomIn",
     "Ctrl+-": "zoomOut", "Ctrl+Shift+-": "zoomOut", "Ctrl+0": "zoomReset",
-    "F11": "fullscreen",
+    "F11": "fullscreen", "F9": "toggleReader",
     "Ctrl+H": "history", "Ctrl+J": "downloads", "Ctrl+D": "bookmark", "Ctrl+Shift+B": "toggleBookmarksBar",
     "Ctrl+Shift+O": "bookmarks", "Ctrl+N": "newWindow", "Ctrl+Shift+N": "newPrivateWindow",
     "F12": "devtools", "Ctrl+Shift+I": "devtools", "Ctrl+P": "print", "Ctrl+U": "viewSource", "Ctrl+Shift+Delete": "clearData",

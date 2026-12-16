@@ -66,6 +66,8 @@ pub struct Settings {
     pub save_passwords: bool,
     /// Fill in addresses and other form data the user typed before.
     pub autofill: bool,
+    /// Reader view text size, theme and font.
+    pub reader: crate::reader::ReaderPrefs,
 }
 
 impl Default for Settings {
@@ -87,6 +89,7 @@ impl Default for Settings {
             privacy_signals: false,
             save_passwords: true,
             autofill: true,
+            reader: Default::default(),
             clear_on_exit: false,
         }
     }

@@ -1197,6 +1197,8 @@ impl App {
             quiet_at: None,
             view_source: url.starts_with("view-source:"),
             blocked_popups: Vec::new(),
+            readerable: false,
+            reader: false,
             pinned: false,
             muted: false,
             audible: false,
@@ -2140,6 +2142,8 @@ impl App {
             "loading": active.is_some_and(|t| t.loading),
             "zoom": active.map(|t| t.zoom).unwrap_or(1.0),
             "popupsBlocked": active.map_or(0, |t| t.blocked_popups.len()),
+            "readerable": active.is_some_and(|t| (t.readerable || t.reader) && crate::reader::available_for(&t.url)),
+            "reader": active.is_some_and(|t| t.reader),
             "bookmarked": active.is_some_and(|t| profile.bookmarks.is_bookmarked(&t.url)),
             "bookmarks": profile.bookmarks.items().iter().map(|b| json!({
                 "id": b.id, "title": b.title, "url": url_util::real_to_display(&b.url), "favicon": b.favicon,
@@ -2750,6 +2754,8 @@ impl App {
                         t.loading = true;
                         // A new page: its pop-ups are its own.
                         t.blocked_popups.clear();
+                        t.readerable = false;
+                        t.reader = false;
                     }
                     self.after_change(wid);
                 }
@@ -4286,6 +4292,27 @@ impl App {
             Msg::SiteInfo { x, y } => self.open_site_info(wid, x, y),
             Msg::PopupsInfo { x, y } => self.open_popups_info(wid, x, y),
             Msg::PermissionAnchor { x, y } => self.open_permission_prompt(wid, x, y),
+            Msg::Readerable { value } => {
+                if let Some(t) = from_tab.and_then(|id| self.windows.get_mut(&wid)?.tab_mut(id)) {
+                    t.readerable = value;
+                }
+                self.after_change(wid);
+            }
+            Msg::ReaderState { open, failed } => {
+                if let Some(t) = from_tab.and_then(|id| self.windows.get_mut(&wid)?.tab_mut(id)) {
+                    t.reader = open;
+                    if failed {
+                        t.readerable = false;
+                    }
+                }
+                self.after_change(wid);
+            }
+            Msg::ReaderPrefs { size, theme, font } => {
+                let private = self.is_private(wid);
+                self.profile_mut(private).settings.reader =
+                    crate::reader::ReaderPrefs::from_page(size, &theme, &font);
+                self.profile(private).save_settings();
+            }
             Msg::HidingCss => {
                 let private = self.is_private(wid);
                 let Some(t) = from_tab.and_then(|id| self.windows.get(&wid)?.tab(id)) else {
@@ -4789,6 +4816,20 @@ impl App {
                 if let Some(src) = url.as_deref().and_then(url_util::view_source_url) {
                     let at = self.windows.get(&wid).map(|w| w.tabs.active_index() + 1);
                     self.create_tab(wid, &src, at, true);
+                }
+            }
+            "toggleReader" => {
+                let private = self.is_private(wid);
+                let prefs = self.profile(private).settings.reader.clone();
+                if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab())
+                    && crate::reader::available_for(&t.url)
+                {
+                    let js = if t.reader {
+                        crate::reader::CLOSE_SCRIPT.to_string()
+                    } else {
+                        crate::reader::toggle_script(&self.token, &prefs)
+                    };
+                    let _ = t.webview.evaluate_script(&js);
                 }
             }
             other => eprintln!("[app] shortcut not implemented yet: {other}"),

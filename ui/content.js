@@ -44,5 +44,21 @@
       }
     }, { passive: false, capture: true });
 
+    // Does the page look like an article? (Paragraph text outside navigation; the same
+    // idea as other browsers' reader check.) Checked after load and once more later.
+    const readerCheck = () => {
+      if (!/^https?:$/.test(location.protocol)) return;
+      let score = 0;
+      for (const p of document.querySelectorAll("p, pre, article div")) {
+        if (p.closest("nav,aside,footer,header,form,[role=navigation]")) continue;
+        if (p.tagName === "DIV" && p.querySelector("p, div")) continue;
+        const len = (p.textContent || "").trim().length;
+        if (len < 140) continue;
+        score += Math.sqrt(len - 140);
+        if (score > 20) { send({ cmd: "readerable", value: true }); return; }
+      }
+    };
+    window.addEventListener("load", () => { setTimeout(readerCheck, 300); setTimeout(readerCheck, 2500); });
+
     /*@@FIND@@*/
   }

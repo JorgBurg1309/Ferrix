@@ -20,6 +20,7 @@ mod permissions;
 mod popups;
 mod privacy_signals;
 mod profile;
+mod reader;
 mod session;
 mod settings;
 mod site_data;

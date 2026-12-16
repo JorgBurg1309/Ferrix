@@ -102,6 +102,23 @@ pub enum Msg {
     },
     /// A page starts: asks for the CSS that hides its ads (answered for the tab's own URL).
     HidingCss,
+    /// The page looks like an article (reader view can show it).
+    Readerable {
+        #[serde(default)]
+        value: bool,
+    },
+    /// The reader view opened or closed in the page (`failed`: no article was found).
+    ReaderState {
+        open: bool,
+        #[serde(default)]
+        failed: bool,
+    },
+    /// The reader view's text size, theme or font changed.
+    ReaderPrefs {
+        size: i64,
+        theme: String,
+        font: String,
+    },
     /// From the HTTPS-only page: open `url` over plain http after all.
     HttpProceed {
         url: String,
@@ -321,6 +338,9 @@ impl Msg {
                 | Msg::CertProceed { .. }
                 | Msg::HttpProceed { .. }
                 | Msg::HidingCss
+                | Msg::Readerable { .. }
+                | Msg::ReaderState { .. }
+                | Msg::ReaderPrefs { .. }
         )
     }
 

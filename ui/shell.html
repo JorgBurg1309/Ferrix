@@ -50,6 +50,9 @@
   #zoom-ind.show { display: block; }
   #popup-ind { display: none; width: 28px; height: 28px; border-radius: var(--r-pill); color: var(--warning); }
   #popup-ind.show { display: flex; }
+  #reader-btn { display: none; width: 28px; height: 28px; border-radius: var(--r-pill); }
+  #reader-btn.show { display: flex; }
+  #reader-btn.on { color: var(--accent); }
   #star { width: 28px; height: 28px; border-radius: var(--r-pill); }
   #star.on { color: var(--accent); }
   #star.on svg { fill: currentColor; }
@@ -207,6 +210,7 @@
     <span id="sec" role="button" aria-live="polite"></span>
     <input id="address" spellcheck="false" autocomplete="off" aria-label="Address and search bar" placeholder="Search or type a web address">
     <button class="ibtn" id="popup-ind" title="Pop-ups blocked" aria-label="Pop-ups blocked"><i data-icon="popupBlocked"></i></button>
+    <button class="ibtn" id="reader-btn" title="Reader view (F9)" aria-label="Reader view" aria-pressed="false"><i data-icon="reader"></i></button>
     <button id="zoom-ind" title="Reset zoom (Ctrl+0)" aria-label="Reset zoom"></button>
     <button class="ibtn" id="star" aria-label="Bookmark this tab" title="Bookmark this tab (Ctrl+D)"><i data-icon="star"></i></button>
     <div id="progress"></div>
@@ -369,6 +373,7 @@
     post({ cmd: "siteInfo", x: Math.max(4, r.left - 8), y: $("omnibox").getBoundingClientRect().bottom + 6 });
   }
   $("sec").addEventListener("click", openSiteInfo);
+  $("reader-btn").addEventListener("click", () => post({ cmd: "shortcut", name: "toggleReader" }));
   $("popup-ind").addEventListener("click", () => {
     const r = $("popup-ind").getBoundingClientRect();
     post({ cmd: "popupsInfo", x: r.right + 8, y: $("omnibox").getBoundingClientRect().bottom + 6 });
@@ -430,6 +435,10 @@
       const z = Math.round((s.zoom || 1) * 100);
       $("zoom-ind").textContent = z + "%";
       $("zoom-ind").classList.toggle("show", z !== 100);
+      $("reader-btn").classList.toggle("show", !!s.readerable);
+      $("reader-btn").classList.toggle("on", !!s.reader);
+      $("reader-btn").setAttribute("aria-pressed", !!s.reader);
+      $("reader-btn").title = s.reader ? "Close reader view (F9)" : "Reader view (F9)";
       const np = s.popupsBlocked || 0;
       $("popup-ind").classList.toggle("show", np > 0);
       $("popup-ind").title = np === 1 ? "Pop-up blocked" : np + " pop-ups blocked";
