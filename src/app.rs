@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use tao::dpi::LogicalSize;
 use tao::event_loop::{EventLoopProxy, EventLoopWindowTarget};
-use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
+use tao::platform::windows::WindowExtWindows;
 use tao::window::{Fullscreen, WindowBuilder, WindowId};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
 use windows::Win32::Foundation::HWND;
@@ -608,9 +608,8 @@ impl App {
                 "Ferrix"
             })
             .with_inner_size(LogicalSize::new(1280.0, 820.0))
-            .with_min_inner_size(LogicalSize::new(480.0, 300.0))
-            .with_window_icon(crate::window::app_icon())
-            .with_taskbar_icon(crate::window::app_icon_big());
+            // The window icons are set by `frame::install` (exact sizes for the DPI).
+            .with_min_inner_size(LogicalSize::new(480.0, 300.0));
         if let Some((x, y)) = pos {
             builder = builder.with_position(tao::dpi::LogicalPosition::new(x, y));
         }

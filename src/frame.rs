@@ -68,6 +68,7 @@ pub fn install(hwnd: HWND, dark: bool, private: bool) -> bool {
         let style = GetWindowLongW(hwnd, GWL_STYLE) as u32 & !WS_SYSMENU.0;
         SetWindowLongW(hwnd, GWL_STYLE, style as i32);
         extend_frame(hwnd);
+        set_icons(hwnd);
         let backdrop = DWMSBT_MAINWINDOW;
         // RB_NO_MICA=1 forces the solid fallback (Windows 10 look; also used for
         // screenshots, since PrintWindow cannot capture the Mica backdrop).
@@ -91,6 +92,60 @@ pub fn install(hwnd: HWND, dark: bool, private: bool) -> bool {
             SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
         );
         mica
+    }
+}
+
+/// Sizes (px) of the small icon (title bar, taskbar thumbnail) and the big icon (Alt+Tab,
+/// taskbar) at a DPI: what Windows draws them at, so no scaling is needed.
+pub fn icon_sizes(dpi: u32) -> (i32, i32) {
+    use windows::Win32::UI::WindowsAndMessaging::{SM_CXICON, SM_CXSMICON};
+    unsafe {
+        (
+            GetSystemMetricsForDpi(SM_CXSMICON, dpi),
+            GetSystemMetricsForDpi(SM_CXICON, dpi),
+        )
+    }
+}
+
+/// Give the window the app icon (resource 1, assets/logo/ferrix.ico) at exactly the sizes
+/// Windows draws for its current DPI: 16/32 px at 100 %, 20/40 at 125 %, 24/48 at 150 %,
+/// 32/64 at 200 % (all in the .ico). Letting Windows scale one fixed size (the old 32 and
+/// 256 px icons) made the title-bar, taskbar and Alt+Tab icons blurry or jagged. Called
+/// again when the DPI changes (another monitor or scale); the icons it replaces are its own.
+pub fn set_icons(hwnd: HWND) {
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        DestroyIcon, HICON, ICON_BIG, ICON_SMALL, IMAGE_ICON, LR_DEFAULTCOLOR, LoadImageW,
+        SendMessageW, WM_SETICON,
+    };
+    unsafe {
+        let Ok(module) = GetModuleHandleW(None) else {
+            return;
+        };
+        let (small, big) = icon_sizes(GetDpiForWindow(hwnd));
+        for (which, size) in [(ICON_SMALL, small), (ICON_BIG, big)] {
+            // MAKEINTRESOURCE(1)
+            let name = windows::core::PCWSTR(1 as _);
+            let Ok(icon) = LoadImageW(
+                Some(module.into()),
+                name,
+                IMAGE_ICON,
+                size,
+                size,
+                LR_DEFAULTCOLOR,
+            ) else {
+                continue;
+            };
+            let old = SendMessageW(
+                hwnd,
+                WM_SETICON,
+                Some(WPARAM(which as usize)),
+                Some(LPARAM(icon.0 as isize)),
+            );
+            if old.0 != 0 {
+                let _ = DestroyIcon(HICON(old.0 as _));
+            }
+        }
     }
 }
 
@@ -338,6 +393,11 @@ unsafe extern "system" fn subclass_proc(
                 }
                 LRESULT(1)
             }
+            // Another monitor or display scale: icons at the new exact sizes.
+            windows::Win32::UI::WindowsAndMessaging::WM_DPICHANGED => {
+                set_icons(hwnd);
+                DefSubclassProc(hwnd, msg, wparam, lparam)
+            }
             WM_ACTIVATE | WM_SIZE => {
                 extend_frame(hwnd);
                 DefSubclassProc(hwnd, msg, wparam, lparam)
@@ -360,6 +420,15 @@ mod tests {
         // Over Mica the title-bar band keeps DWM's default (Mica), never a solid color.
         assert_eq!(caption_colorref(true, false, true), 0xFFFF_FFFF);
         assert_eq!(caption_colorref(true, false, false), 0x001B1916);
+    }
+
+    #[test]
+    fn icon_sizes_follow_the_dpi() {
+        // The sizes Windows asks for at 100/125/150/200 %; ferrix.ico has each of them.
+        assert_eq!(icon_sizes(96), (16, 32));
+        assert_eq!(icon_sizes(120), (20, 40));
+        assert_eq!(icon_sizes(144), (24, 48));
+        assert_eq!(icon_sizes(192), (32, 64));
     }
 
     #[test]

@@ -427,18 +427,6 @@ pub fn js_call(func: &str, arg: &serde_json::Value) -> String {
     format!("{func}({arg})")
 }
 
-/// The Ferrix icon embedded in the executable (resource id 1, see build.rs).
-pub fn app_icon() -> Option<tao::window::Icon> {
-    use tao::platform::windows::IconExtWindows;
-    tao::window::Icon::from_resource(1, None).ok()
-}
-
-/// The large variant of the app icon for the taskbar / Alt+Tab.
-pub fn app_icon_big() -> Option<tao::window::Icon> {
-    use tao::platform::windows::IconExtWindows;
-    tao::window::Icon::from_resource(1, Some(tao::dpi::PhysicalSize::new(256, 256))).ok()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
