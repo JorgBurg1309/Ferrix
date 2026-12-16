@@ -132,7 +132,7 @@ mod tests {
     fn capture_answer() {
         // "\x89PNG" in base64.
         let png = decode_capture(r#"{"data":"iVBORw=="}"#).unwrap();
-        assert_eq!(png, b"\x89PNG\x0d");
+        assert_eq!(png, b"\x89PNG");
         assert!(decode_capture(r#"{"data":"Zm9v"}"#).is_none());
         assert!(decode_capture("{}").is_none());
         assert!(decode_capture("not json").is_none());
