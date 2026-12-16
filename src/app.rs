@@ -135,6 +135,8 @@ pub enum UserEvent {
     },
     /// Right-click in a page: show the page menu.
     PageMenu(crate::page_menu::Request),
+    /// Ferrix was started again: open what it was given.
+    OtherInstance(crate::single_instance::Request),
     /// A page screenshot is ready (None: it failed).
     Screenshot {
         tab: TabId,
@@ -1511,6 +1513,51 @@ impl App {
         }
     }
 
+    /// Command-line inputs (addresses, search words, file paths) as addresses to load, searching
+    /// with the profile's search engine.
+    pub fn resolve_inputs(&self, inputs: &[String], private: bool) -> Vec<String> {
+        let engine = self.profile(private).settings.search_engine;
+        inputs
+            .iter()
+            .filter_map(|i| url_util::resolve_input(i, engine))
+            .collect()
+    }
+
+    /// Ferrix was started again (a link clicked in another app, the Start menu...): links open
+    /// as new tabs in the last used window, which comes to the front; no links opens a new
+    /// window; `--private` opens a private window.
+    fn open_from_other_instance(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        r: crate::single_instance::Request,
+    ) {
+        let urls = self.resolve_inputs(&r.inputs, r.private);
+        eprintln!("[instance] request from another start: {urls:?}");
+        let wid = self
+            .last_focused
+            .filter(|w| self.windows.get(w).is_some_and(|w| !w.private))
+            .or_else(|| {
+                self.windows
+                    .iter()
+                    .find(|(_, w)| !w.private)
+                    .map(|(id, _)| *id)
+            });
+        match wid {
+            Some(wid) if !r.private && !urls.is_empty() => {
+                for url in &urls {
+                    self.create_tab(wid, url, None, true);
+                }
+                if let Some(w) = self.windows.get(&wid) {
+                    w.window.set_minimized(false);
+                    w.window.set_focus();
+                }
+            }
+            _ => {
+                self.open_window(target, r.private, urls);
+            }
+        }
+    }
+
     /// Write a page screenshot into the download folder and list it under downloads.
     fn save_screenshot(&mut self, tab: TabId, png: Option<Vec<u8>>) {
         let Some(wid) = self.window_of_tab(tab) else {
@@ -2778,6 +2825,7 @@ impl App {
             UserEvent::HttpsUpgrade { tab, from, to } => self.https_upgrade(tab, from, to),
             UserEvent::PageMenu(req) => self.open_page_menu(req),
             UserEvent::Screenshot { tab, png } => self.save_screenshot(tab, png),
+            UserEvent::OtherInstance(r) => self.open_from_other_instance(target, r),
             UserEvent::PermissionNext { window } => self.show_permission_prompt(window),
             UserEvent::ClearedOnExit { window } => {
                 let _ = std::fs::remove_file(&self.clear_marker);

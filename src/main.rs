@@ -27,6 +27,7 @@ mod save_page;
 mod screenshot;
 mod session;
 mod settings;
+mod single_instance;
 mod site_data;
 mod spellcheck;
 mod storage;
@@ -55,20 +56,33 @@ fn main() {
         win_register::unregister();
         return;
     }
-    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
-    app::cleanup_stale_private_dirs();
-    let mut app = App::new(event_loop.create_proxy(), storage::default_data_dir());
-    automation::start(event_loop.create_proxy());
-
-    // Command-line URLs (or search terms) to open at startup.
+    // Command-line links (or search words, or files) to open.
     let args: Vec<String> = std::env::args().skip(1).collect();
     let private = args.iter().any(|a| a == "--private");
-    let startup: Vec<String> = args
-        .iter()
-        .filter(|a| !a.starts_with("--"))
-        .filter_map(|a| url_util::resolve_input(a, url_util::SearchEngine::default()))
-        .collect();
-    let mut startup = Some(startup);
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let inputs = single_instance::inputs_from_args(&args, &cwd, |p| p.exists());
+
+    // Ferrix already runs with this profile: it opens the links, this process ends.
+    let data_dir = storage::default_data_dir();
+    let request = single_instance::Request {
+        inputs: inputs.clone(),
+        private,
+    };
+    let server = match single_instance::claim(&data_dir, &request) {
+        single_instance::Claim::Forwarded => return,
+        single_instance::Claim::First(server) => server,
+    };
+
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    app::cleanup_stale_private_dirs();
+    let mut app = App::new(event_loop.create_proxy(), data_dir);
+    automation::start(event_loop.create_proxy());
+    let proxy = event_loop.create_proxy();
+    server.serve(move |r| {
+        let _ = proxy.send_event(UserEvent::OtherInstance(r));
+    });
+
+    let mut startup = Some(app.resolve_inputs(&inputs, private));
 
     // Dirty stores are flushed at most this often (and on exit).
     const FLUSH_INTERVAL: Duration = Duration::from_secs(2);
