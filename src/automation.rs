@@ -22,6 +22,9 @@
 //!   outside the window); the script goes on at once, so `wait` after it
 //! - `mouse down` / `mouse up`  press / release the real left button where the cursor is
 //! - `mouse key <hex vk>`   press a real key (e.g. `mouse key 1B` = Escape)
+//! - `record <out> <ms> <js>`  record the screen region the JS returns as `[x, y, w, h]` (client
+//!   CSS px of the focused window's UI) as a frame sequence `<out>.png`, every ~40 ms for <ms>, in
+//!   the background (tools/record.ps1); start it a moment (~700 ms) before what it should catch
 //! - `log <text>`           write a marker line to the log
 //! - `quit`                 close all windows and exit
 //!
@@ -51,6 +54,8 @@ pub enum Command {
     Log(String),
     /// Move the real cursor over `.0` ms to the client point the JS `.1` returns.
     MouseTo(u64, String),
+    /// Record the client region the JS `.2` returns to `.0`.png for `.1` ms.
+    Record(String, u64, String),
     /// Paste the active Servo page into the screenshot just taken (Servo builds).
     #[cfg(feature = "servo-engine")]
     OverlayServo(String),
@@ -181,6 +186,12 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                     }
                     log(&format!("mouse {arg}"));
                     continue;
+                }
+                "record" => {
+                    let mut it = arg.splitn(3, ' ');
+                    let out = it.next().unwrap_or("shots/record").to_string();
+                    let ms = it.next().and_then(|m| m.parse().ok()).unwrap_or(1500);
+                    Command::Record(out, ms, it.next().unwrap_or("[0,0,600,120]").to_string())
                 }
                 "chrome" => Command::Chrome(arg),
                 "page" => Command::Page(arg),

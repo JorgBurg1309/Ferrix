@@ -1,8 +1,13 @@
-//! Where a dragged tab lands in a tab strip: its new index and group, and where the strip
-//! shows the insertion marker. One function decides it, from the strip's layout as measured
-//! at that moment: the shell sends fresh rects on every pointer move (for the marker and the
-//! group highlight) and once more at release, and the drop is decided from the release
+//! Where a dragged tab lands in a tab strip: its new index and group. One function decides it,
+//! from the strip's layout as measured at that moment: while dragging, the shell sends fresh rects
+//! on every pointer move and opens a gap where this says the tab goes (the gap is the drop
+//! indicator); at release it sends them once more and the drop is decided from the release
 //! position alone.
+//!
+//! While dragging, the layout is "live": the dragged tab's own box is the open gap, and the other
+//! tabs stand where the gap pushed them. The rules below are stable on such a layout: a tab moves
+//! the gap past a neighbour once the pointer passes that neighbour's middle, so opening the gap
+//! never moves the answer.
 //!
 //! Hysteresis: a tab joins a group only when the pointer is clearly inside the group's range
 //! (more than `EDGE` px from both ends of it), and leaves it only when the pointer is clearly
@@ -29,17 +34,9 @@ impl Rect {
     fn mid(&self, v: bool) -> f64 {
         (self.lo(v) + self.hi(v)) / 2.0
     }
-    /// A zero-thickness line across the strip at `at` along it, as wide as `self` across it.
-    fn line(&self, v: bool, at: f64) -> Rect {
-        if v {
-            Rect([self.0[0], at, self.0[2], at])
-        } else {
-            Rect([at, self.0[1], at, self.0[3]])
-        }
-    }
 }
 
-/// A tab's box, as the strip measured it (without the drag's own offset).
+/// A tab's box, as the strip measured it (for the dragged tab: its gap).
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 pub struct TabBox {
     pub id: u64,
@@ -66,6 +63,13 @@ pub struct Layout {
     pub tabs: Vec<TabBox>,
     #[serde(default)]
     pub groups: Vec<GroupBox>,
+    /// A layout measured during a drag, with the gap open (see the module comment).
+    #[serde(default)]
+    pub live: bool,
+    /// With `live`: the group the gap is in now. Inside a group's dead band the tab keeps this
+    /// membership (what the strip shows), not the one it had before the drag.
+    #[serde(default)]
+    pub held: Option<GroupId>,
 }
 
 /// One tab of the window's model, in strip order (pinned tabs first).
@@ -77,12 +81,11 @@ pub struct Slot {
 }
 
 /// The result: the dragged tab's index in the strip once it is dropped (counted without the
-/// tab itself, i.e. its final index), its group there, and the marker line to draw.
+/// tab itself, i.e. its final index) and its group there.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Drop {
     pub index: usize,
     pub group: Option<GroupId>,
-    pub marker: Rect,
 }
 
 /// A run of the strip without the dragged tab: an ungrouped tab or a whole group.
@@ -111,13 +114,6 @@ impl Unit<'_> {
             Unit::Group { members, .. } => members.len(),
         }
     }
-    /// The unit's extent along the strip, if it was measured.
-    fn span(&self) -> Option<Rect> {
-        match self {
-            Unit::Tab { r, .. } => *r,
-            Unit::Group { gbox, .. } => gbox.map(|g| g.track),
-        }
-    }
 }
 
 /// Where `dragged` (pinned or not) lands for the pointer in `layout`. `slots` is the window's
@@ -134,9 +130,15 @@ pub fn drop_zone(
     let rect_of = |id: u64| layout.tabs.iter().find(|t| t.id == id).map(|t| t.r);
     let own = slots.iter().find(|s| s.id == dragged);
     if pinned {
-        return pinned_zone(slots, dragged, layout, own.and_then(|s| rect_of(s.id)));
+        return Some(pinned_zone(slots, dragged, layout));
     }
-    let own_group = own.and_then(|s| s.group);
+    // The membership kept inside a dead band: what the strip shows during a drag, else the
+    // tab's own group.
+    let keep = if layout.live {
+        layout.held
+    } else {
+        own.and_then(|s| s.group)
+    };
     let p = if v { layout.y } else { layout.x };
 
     // The unpinned part of the strip without the dragged tab, as units. A group whose only
@@ -194,14 +196,10 @@ pub fn drop_zone(
         let (a, z) = (b.chip.mid(v), b.track.hi(v));
         let inside = p > a + EDGE && p < z - EDGE;
         let band = (p >= a - EDGE && p <= a + EDGE) || (p >= z - EDGE && p <= z + EDGE);
-        inside || (band && own_group == Some(*id))
+        inside || (band && keep == Some(*id))
     });
     if let Some(Unit::Group {
-        id,
-        at,
-        members,
-        gbox: Some(b),
-        ..
+        id, at, members, ..
     }) = target
     {
         let shut = collapsed.contains(id);
@@ -213,20 +211,9 @@ pub fn drop_zone(
                 .filter(|(_, r)| r.is_some_and(|r| p > r.mid(v)))
                 .count()
         };
-        // The marker: just after the label or the member before it (at the track's end when
-        // the group is collapsed).
-        let marker = if shut {
-            b.track.line(v, b.track.hi(v) - 1.0)
-        } else if k == 0 {
-            b.track.line(v, b.chip.hi(v) + 1.0)
-        } else {
-            let r = members[k - 1].1.unwrap_or(b.track);
-            b.track.line(v, r.hi(v) + 1.0)
-        };
         return Some(Drop {
             index: at + k,
             group: Some(*id),
-            marker,
         });
     }
 
@@ -249,34 +236,13 @@ pub fn drop_zone(
     // Memberless units (the dragged tab's own group, about to go) take no room in the order.
     let real = |u: &&Unit| u.len() > 0;
     let next = units.iter().filter(real).find(|u| after(u));
-    let prev = match next {
-        Some(n) => units
-            .iter()
-            .filter(real)
-            .take_while(|u| u.at() < n.at())
-            .last(),
-        None => units.iter().rfind(real),
-    };
     let index = next.map_or(total, |n| n.at()).max(pins);
-    let edge_rect = layout.tabs.first().map(|t| t.r);
-    let marker = match (prev.and_then(|u| u.span()), next.and_then(|u| u.span())) {
-        (Some(r), _) => r.line(v, r.hi(v) + 1.0),
-        (None, Some(r)) => r.line(v, r.lo(v) - 1.0),
-        (None, None) => {
-            let r = own.and_then(|s| rect_of(s.id)).or(edge_rect)?;
-            r.line(v, r.lo(v))
-        }
-    };
-    Some(Drop {
-        index,
-        group: None,
-        marker,
-    })
+    Some(Drop { index, group: None })
 }
 
 /// Pinned tabs move among the pinned ones: in reading order, a pin lies before the pointer
 /// once the pointer is past its middle (on its row, or on a later row of the sidebar grid).
-fn pinned_zone(slots: &[Slot], dragged: u64, l: &Layout, own: Option<Rect>) -> Option<Drop> {
+fn pinned_zone(slots: &[Slot], dragged: u64, l: &Layout) -> Drop {
     let pins: Vec<Rect> = slots
         .iter()
         .filter(|s| s.pinned && s.id != dragged)
@@ -290,22 +256,7 @@ fn pinned_zone(slots: &[Slot], dragged: u64, l: &Layout, own: Option<Rect>) -> O
         }
     };
     let index = pins.iter().filter(|r| before(r)).count();
-    let marker = match (
-        pins.get(index),
-        index.checked_sub(1).and_then(|i| pins.get(i)),
-    ) {
-        (Some(r), _) => r.line(false, r.0[0] - 1.0),
-        (None, Some(r)) => r.line(false, r.0[2] + 1.0),
-        (None, None) => {
-            let r = own?;
-            r.line(false, r.0[0])
-        }
-    };
-    Some(Drop {
-        index,
-        group: None,
-        marker,
-    })
+    Drop { index, group: None }
 }
 
 #[cfg(test)]
@@ -327,6 +278,12 @@ mod tests {
     /// Lay `items` out like the shelf (or the sidebar when `v`): tabs 100 px with 4 px gaps,
     /// a group's track = 3 px padding, a 60 px label, its tabs 2 px apart, 3 px padding.
     fn strip(items: &[It], v: bool) -> (Vec<Slot>, Vec<GroupId>, Layout) {
+        strip_with(items, v, None)
+    }
+
+    /// `strip`, where tab `gap` (the dragged tab's gap) is laid out even in a collapsed group,
+    /// as the shell shows it.
+    fn strip_with(items: &[It], v: bool, gap: Option<u64>) -> (Vec<Slot>, Vec<GroupId>, Layout) {
         let (mut slots, mut shut, mut tabs, mut groups) = (vec![], vec![], vec![], vec![]);
         let mut a = 0.0;
         let rect = |a: f64, len: f64| {
@@ -360,7 +317,7 @@ mod tests {
                             group: Some(*g),
                             pinned: false,
                         });
-                        if !closed {
+                        if !closed || gap == Some(*id) {
                             a += 2.0;
                             tabs.push(TabBox {
                                 id: *id,
@@ -391,8 +348,66 @@ mod tests {
                 y: 0.0,
                 tabs,
                 groups,
+                live: false,
+                held: None,
             },
         )
+    }
+
+    /// The live layout of a drag: `model` (as `strip` items) with `dragged` taken out and put at
+    /// `d` (its gap), measured like the strip. Returns the slots of the model (the order Rust
+    /// keeps during a drag) with the live rects.
+    fn live(model: &[It], dragged: u64, d: Drop, v: bool) -> (Vec<Slot>, Vec<GroupId>, Layout) {
+        let (slots, shut, _) = strip(model, v);
+        let pinned = slots.iter().any(|s| s.id == dragged && s.pinned);
+        // The model without the dragged tab; a group it leaves empty keeps its place.
+        let mut items: Vec<It> = model
+            .iter()
+            .filter(|i| !matches!(i, T(id) | P(id) if *id == dragged))
+            .map(|i| match i {
+                T(id) => T(*id),
+                P(id) => P(*id),
+                G(g, c, ids) => G(
+                    *g,
+                    *c,
+                    ids.iter().copied().filter(|x| *x != dragged).collect(),
+                ),
+            })
+            .collect();
+        let size = |i: &It| match i {
+            G(_, _, ids) => ids.len(),
+            _ => 1,
+        };
+        // Insert it as the shell does: into the group's tabs, else before the item holding the
+        // tab at `d.index` (at the end when there is none).
+        let mut acc = 0;
+        let mut put = None;
+        for (k, it) in items.iter().enumerate() {
+            if let (Some(g), G(h, _, ids)) = (d.group, it)
+                && g == *h
+            {
+                put = Some((k, Some(d.index.saturating_sub(acc).min(ids.len()))));
+                break;
+            }
+            if d.group.is_none() && size(it) > 0 && acc + size(it) > d.index {
+                put = Some((k, None));
+                break;
+            }
+            acc += size(it);
+        }
+        match put {
+            Some((k, Some(at))) => {
+                if let G(_, _, ids) = &mut items[k] {
+                    ids.insert(at, dragged);
+                }
+            }
+            Some((k, None)) => items.insert(k, if pinned { P(dragged) } else { T(dragged) }),
+            None => items.push(if pinned { P(dragged) } else { T(dragged) }),
+        }
+        let (_, _, mut l) = strip_with(&items, v, Some(dragged));
+        l.live = true;
+        l.held = d.group;
+        (slots, shut, l)
     }
 
     /// Drop `dragged` with the pointer at `p` along the strip: (index, group).
@@ -552,6 +567,78 @@ mod tests {
         assert_eq!(at(&s, 99, -10.0), (0, None));
         assert_eq!(at(&s, 99, a + EDGE + 1.0), (1, Some(7)));
         assert_eq!(at(&s, 99, z), (3, None));
+    }
+
+    /// A drag sweeps the pointer across the whole strip and back. At every step the gap opens
+    /// where the zone says; measured again with the gap open, the answer settles (it may take a
+    /// second step next to the empty label of a group the dragged tab was alone in) and never
+    /// swings back to where it just was (no flicker).
+    #[test]
+    fn the_live_gap_is_stable() {
+        for v in [false, true] {
+            let model = [
+                T(1),
+                G(7, false, vec![2, 3]),
+                T(4),
+                G(8, false, vec![5]),
+                T(6),
+                G(9, true, vec![10]),
+            ];
+            for dragged in [1u64, 2, 3, 4, 5, 6] {
+                let (slots0, shut0, l0) = strip(&model, v);
+                let mut d = drop_zone(&slots0, &shut0, dragged, false, &{
+                    let mut l = l0.clone();
+                    l.live = true;
+                    l.held = slots0.iter().find(|s| s.id == dragged).unwrap().group;
+                    let r = l.tabs.iter().find(|t| t.id == dragged).unwrap().r;
+                    (l.x, l.y) = if v {
+                        (50.0, r.mid(true))
+                    } else {
+                        (r.mid(false), 14.0)
+                    };
+                    l
+                })
+                .unwrap();
+                let path: Vec<f64> = (-20..=1200)
+                    .step_by(3)
+                    .map(f64::from)
+                    .chain((-20..=1200).rev().step_by(3).map(f64::from))
+                    .collect();
+                for p in path {
+                    let (slots, shut, mut l) = live(&model, dragged, d, v);
+                    (l.x, l.y) = if v { (50.0, p) } else { (p, 14.0) };
+                    let next = drop_zone(&slots, &shut, dragged, false, &l).unwrap();
+                    if next != d {
+                        // The gap moves; measured again with the gap in its new place, it settles
+                        // within a few steps and never goes back to a place it just left.
+                        let mut seen = vec![d, next];
+                        let mut cur = next;
+                        for _ in 0..3 {
+                            let (slots2, shut2, mut l2) = live(&model, dragged, cur, v);
+                            (l2.x, l2.y) = (l.x, l.y);
+                            let again = drop_zone(&slots2, &shut2, dragged, false, &l2).unwrap();
+                            if again == cur {
+                                break;
+                            }
+                            assert!(
+                                !seen.contains(&again),
+                                "flicker: tab {dragged} p={p} v={v} {seen:?} -> {again:?}"
+                            );
+                            seen.push(again);
+                            cur = again;
+                        }
+                        let (slots3, shut3, mut l3) = live(&model, dragged, cur, v);
+                        (l3.x, l3.y) = (l.x, l.y);
+                        assert_eq!(
+                            drop_zone(&slots3, &shut3, dragged, false, &l3).unwrap(),
+                            cur,
+                            "unsettled: tab {dragged} p={p} v={v} {seen:?}"
+                        );
+                        d = cur;
+                    }
+                }
+            }
+        }
     }
 
     /// Every pointer position, for every tab of a strip with groups next to each other and a

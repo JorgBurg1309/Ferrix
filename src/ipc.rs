@@ -34,11 +34,18 @@ pub enum Msg {
         hold: bool,
     },
     /// A tab is being dragged in the strip: the strip's fresh layout and the pointer. The answer
-    /// is `rb.dragZone(token, zone)` (insertion marker and the group to highlight).
+    /// is `rb.dragZone(token, seq, zone)`: where the gap opens and which group lights up.
     TabDragOver {
         id: u64,
         token: u64,
+        #[serde(default)]
+        seq: u64,
         layout: crate::tab_drop::Layout,
+    },
+    /// A tab drag started (`on`) or ended: the tab strip's webview goes over the page's (and
+    /// back), so the page can't take the mouse during the drag.
+    DragOverlay {
+        on: bool,
     },
     /// A press on a tab ended. `moved`: it was a drag. `at`: where the button was let go:
     /// "strip" (dropped there, decided from `layout`), "away" (elsewhere in the window: no
@@ -46,6 +53,8 @@ pub enum Msg {
     /// the pointer, or a new window when `far`), "cancel" (Escape, lost capture, focus lost).
     TabDragEnd {
         id: u64,
+        #[serde(default)]
+        token: u64,
         #[serde(default)]
         moved: bool,
         at: String,

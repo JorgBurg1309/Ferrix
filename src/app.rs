@@ -3721,6 +3721,50 @@ impl App {
                     std::thread::spawn(move || crate::real_input::glide(sx, sy, ms));
                 });
             }
+            C::Record(out, ms, js) => {
+                let w = &self.windows[&wid];
+                let sf = w.window.scale_factor();
+                let o = w.window.inner_position().unwrap_or_default();
+                let _ = w.chrome.evaluate_script_with_callback(&js, move |r| {
+                    let Ok([x, y, cw, ch]) = serde_json::from_str::<[f64; 4]>(&r) else {
+                        automation::log(&format!("record {out} => bad region {r}"));
+                        return;
+                    };
+                    let px = |v: f64| (v * sf).round() as i32;
+                    let args = [
+                        "-Out".to_string(),
+                        out.clone(),
+                        "-Ms".into(),
+                        ms.to_string(),
+                        "-X".into(),
+                        (o.x + px(x)).to_string(),
+                        "-Y".into(),
+                        (o.y + px(y)).to_string(),
+                        "-W".into(),
+                        px(cw).max(1).to_string(),
+                        "-H".into(),
+                        px(ch).max(1).to_string(),
+                    ];
+                    let out = out.clone();
+                    std::thread::spawn(move || {
+                        let r = std::process::Command::new("powershell")
+                            .args([
+                                "-NoProfile",
+                                "-ExecutionPolicy",
+                                "Bypass",
+                                "-File",
+                                "tools/record.ps1",
+                            ])
+                            .args(&args)
+                            .output();
+                        automation::log(&format!(
+                            "record {out}: {}",
+                            r.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+                                .unwrap_or_else(|e| e.to_string())
+                        ));
+                    });
+                });
+            }
             C::Popup(js) => match self.windows[&wid].popup.as_ref() {
                 Some(p) => {
                     let label = js.clone();
@@ -4777,20 +4821,32 @@ impl App {
         &mut self,
         target: &EventLoopWindowTarget<UserEvent>,
         wid: WindowId,
-        id: TabId,
+        (id, token): (TabId, u64),
         moved: bool,
         at: &str,
         layout: Option<crate::tab_drop::Layout>,
         (sx, sy): (f64, f64),
         far: bool,
     ) {
+        if let Some(w) = self.windows.get(&wid) {
+            use wry::WebViewExtWindows;
+            crate::frame::send_to_bottom(w.chrome.hwnd());
+        }
+        let zone = match (moved, at) {
+            (true, "strip") => self.windows.get(&wid).and_then(|w| {
+                let pinned = w.tab(id).is_some_and(|t| t.pinned);
+                w.drop_zone(id, pinned, layout.as_ref()?)
+            }),
+            _ => None,
+        };
+        // The strip lands the tab in the gap for this answer (or puts it back for none),
+        // before the new state comes.
+        if moved && let Some(w) = self.windows.get_mut(&wid) {
+            w.chrome_js(format!("rb.dragDropped({token},{})", zone_json(zone)));
+        }
         if moved {
             match at {
                 "strip" => {
-                    let zone = self.windows.get(&wid).and_then(|w| {
-                        let pinned = w.tab(id).is_some_and(|t| t.pinned);
-                        w.drop_zone(id, pinned, layout.as_ref()?)
-                    });
                     if let Some(d) = zone {
                         self.place_tab(wid, id, d.index, d.group);
                     }
@@ -5240,20 +5296,33 @@ impl App {
                     self.activate_index_focus(wid, idx, !hold);
                 }
             }
-            Msg::TabDragOver { id, token, layout } => {
+            Msg::TabDragOver {
+                id,
+                token,
+                seq,
+                layout,
+            } => {
                 if let Some(w) = self.windows.get_mut(&wid) {
-                    let pinned = w.tab(id).is_some_and(|t| t.pinned);
-                    let zone = match w.drop_zone(id, pinned, &layout) {
-                        Some(d) => {
-                            json!({"group": d.group, "marker": d.marker.0, "index": d.index})
-                        }
-                        None => serde_json::Value::Null,
-                    };
-                    w.chrome_js(format!("rb.dragZone({token},{zone})"));
+                    let zone =
+                        zone_json(w.drop_zone(id, w.tab(id).is_some_and(|t| t.pinned), &layout));
+                    w.chrome_js(format!("rb.dragZone({token},{seq},{zone})"));
+                }
+            }
+            Msg::DragOverlay { on } => {
+                // While a tab is dragged the tab strip's webview lies over the page's, so the
+                // page can never take the mouse (DECISIONS.md "Tab drag, rebuilt").
+                if let Some(w) = self.windows.get(&wid) {
+                    use wry::WebViewExtWindows;
+                    if on {
+                        crate::frame::bring_to_top(w.chrome.hwnd());
+                    } else {
+                        crate::frame::send_to_bottom(w.chrome.hwnd());
+                    }
                 }
             }
             Msg::TabDragEnd {
                 id,
+                token,
                 moved,
                 at,
                 layout,
@@ -5263,7 +5332,7 @@ impl App {
             } => self.tab_drag_end(
                 target,
                 wid,
-                id,
+                (id, token),
                 moved,
                 &at,
                 layout,
@@ -6191,5 +6260,13 @@ impl App {
         if let Some(t) = w.active_tab() {
             t.engine.focus();
         }
+    }
+}
+
+/// A drop zone for the tab strip's script: `{index, group}`, or `null`.
+fn zone_json(d: Option<crate::tab_drop::Drop>) -> serde_json::Value {
+    match d {
+        Some(d) => json!({"index": d.index, "group": d.group}),
+        None => serde_json::Value::Null,
     }
 }

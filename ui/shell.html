@@ -133,7 +133,10 @@
   :root.vertical { --h-tab: var(--h-tab-side); }
   .tab { position: relative; display: flex; align-items: center; gap: 8px; height: var(--h-tab); padding: 0 5px 0 10px; box-sizing: border-box;
     flex: none; width: var(--tab-w); min-width: 36px; border-radius: var(--r-pill); color: var(--text-muted); cursor: default;
-    transition: background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out, box-shadow var(--dur-fast) ease-out; }
+    transition: background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out, box-shadow var(--dur-fast) ease-out, translate var(--dur-fast) var(--ease); }
+  /* Hovering a tab lifts it one device pixel or two (--lift: whole device px, set by the script). */
+  .tab:hover { translate: 0 calc(-1 * var(--lift, 1px)); }
+  :root.tab-dragging .tab { translate: none; }
   /* Tabs you are not on: a fill a little brighter than the backdrop; the active tab is the raised pill. */
   .tab:not(.active) { background: var(--tab-idle); }
   .tab:not(.active):hover { background: var(--tab-idle-hover); color: var(--text); }
@@ -170,7 +173,19 @@
   /* ---------- tab groups: chip and tabs on one track tinted with the group color ---------- */
   #tabs.measuring .tab:not(.pinned) { display: none; }
   .gtrack { display: flex; align-items: center; gap: 2px; height: var(--h-tab-track); padding: 0 3px; border-radius: var(--r-pill); flex: none;
+    position: relative; isolation: isolate; }
+  /* The track's tint, its own element so it can slide and stretch with the tabs (transform only). */
+  .gbg { position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; transform-origin: 0 0;
     background: color-mix(in srgb, var(--gc) 10%, transparent); }
+  /* A tab dragged over the group: a ring and a deeper tint that pulse gently. */
+  .gbg::after { content: ""; position: absolute; inset: 0; border-radius: inherit; opacity: 0;
+    background: color-mix(in srgb, var(--gc) 14%, transparent); box-shadow: inset 0 0 0 2px var(--gc); transition: opacity var(--dur-slow) var(--ease); }
+  .gtrack.drop-target .gbg::after { opacity: 1; animation: fx-glow var(--dur-pulse) var(--ease) var(--dur-slow) infinite; }
+  @keyframes fx-glow { 50% { opacity: 0.55; } }
+  .gchip.fx-bounce { animation: fx-bounce var(--dur-land) var(--ease-spring); }
+  .gchip.fx-gulp { animation: fx-gulp var(--dur-gulp) var(--ease); }
+  @keyframes fx-bounce { 45% { scale: 1.1; } }
+  @keyframes fx-gulp { 30% { scale: 1.18; } 65% { scale: 0.94; } }
   .gtabs { display: contents; }
   .gchip { display: flex; align-items: center; gap: 6px; height: 24px; max-width: 140px; padding: 0 10px; flex: none;
     border-radius: var(--r-pill); background: var(--gc); color: var(--on-grp); font-size: var(--fs-2xs); font-weight: var(--fw-semibold);
@@ -184,19 +199,34 @@
   .gchip.unnamed .gcount { font-size: var(--fs-micro); }
   .tab.collapsed { display: none; }
   .gchip .chev, .gchip .vonly, .gchip .dot { display: none; }
-  .tab.enter { animation: fx-tab-in var(--dur-slow) var(--ease); }
+  /* New tabs pop in, closed ones shrink away (the scale property, so it adds to a slide). The neighbours
+     slide in place with the strip's FLIP animation. */
+  .tab.enter { animation: fx-tab-in var(--dur-land) var(--ease-spring); }
   .tab.leaving { animation: fx-tab-out var(--dur-base) ease-in forwards; pointer-events: none; }
-  /* Fade only: a scale would resample the favicons and the logo. */
-  @keyframes fx-tab-in { from { opacity: 0; } to { opacity: 1; } }
-  @keyframes fx-tab-out { to { opacity: 0; } }
-  .tab.dragging { z-index: 5; transition: none; box-shadow: var(--shadow-lg); }
-  /* A tab dragged over a group: the group lights up; letting go adds the tab to it. */
-  .gtrack.drop-target { background: color-mix(in srgb, var(--gc) 22%, transparent); box-shadow: inset 0 0 0 2px var(--gc); }
-  :root.vertical .gtrack.drop-target { border-radius: var(--r-btn); }
-  .tab.shift, .gchip.shift { transition: transform var(--dur-base) var(--ease); }
-  .tab.dragging.detaching { opacity: 0.6; }
-  #dropmark { position: fixed; z-index: 20; display: none; pointer-events: none; background: var(--accent); border-radius: var(--r-pill); }
-  #dropmark.on { display: block; }
+  @keyframes fx-tab-in { from { opacity: 0; scale: 0.8; } to { opacity: 1; scale: 1; } }
+  @keyframes fx-tab-out { to { opacity: 0; scale: 0.8; } }
+  @keyframes fx-fade-in { from { opacity: 0; } }
+  @keyframes fx-fade-out { to { opacity: 0; } }
+  /* ---------- tab drag (DECISIONS.md "Tab drag, rebuilt") ---------- */
+  /* The held tab stays in the strip as the gap the others make room for; a copy follows the pointer. */
+  .tab.placeholder { visibility: hidden; }
+  #dragghost { position: fixed; z-index: 1000; pointer-events: none; transform-origin: 50% 50%; will-change: transform; }
+  #dragghost > .tab { width: 100%; height: var(--h-tab); min-width: 0; margin: 0; animation: none; translate: none; }
+  #dragghost::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: var(--r-pill); box-shadow: var(--shadow-lg);
+    opacity: 0; transition: opacity var(--dur-slow) var(--ease); }
+  :root.vertical #dragghost::after { border-radius: var(--r-btn); }
+  #dragghost.lifted::after { opacity: 1; }
+  /* Over the whole window during a drag: the pointer stays here, never in the page. */
+  #dragcatch { position: fixed; inset: 0; z-index: 999; background: var(--pop-backdrop); cursor: grabbing; }
+  /* Animations off: short fades only. */
+  :root.reduce-motion #dragghost.fade { transition: opacity var(--dur-reduced) linear !important; }
+  :root.reduce-motion #tabs .tab.enter { animation: fx-fade-in var(--dur-reduced) linear !important; }
+  :root.reduce-motion #tabs .tab.leaving { animation: fx-fade-out var(--dur-reduced) linear forwards !important; }
+  @media (prefers-reduced-motion: reduce) {
+    #dragghost.fade { transition: opacity var(--dur-reduced) linear !important; }
+    #tabs .tab.enter { animation: fx-fade-in var(--dur-reduced) linear !important; }
+    #tabs .tab.leaving { animation: fx-fade-out var(--dur-reduced) linear forwards !important; }
+  }
 
   /* horizontal shelf */
   #shelf { position: absolute; left: 0; right: 0; top: calc(var(--inset) + var(--cmd-h)); height: var(--shelf-h); display: flex; align-items: flex-start;
@@ -228,6 +258,7 @@
   :root.vertical .tab.active::before { display: none; }
   /* Groups: a colored header (dot, name, chevron), tabs indented on a thin colored line. */
   :root.vertical .gtrack { display: flex; flex-direction: column; align-items: stretch; height: auto; padding: 0; gap: 2px; border-radius: 0; background: none; flex: none; }
+  :root.vertical .gbg { background: none; border-radius: var(--r-btn); }
   :root.vertical .gtrack:has(+ .tab)::after { content: ""; height: 1px; background: var(--border); margin: 8px 6px 6px; }
   :root.vertical .gtabs { display: flex; flex-direction: column; gap: 2px; margin-left: 13px; padding-left: 8px;
     border-left: 2px solid color-mix(in srgb, var(--gc) 35%, transparent); }
@@ -322,7 +353,6 @@
   <button class="ibtn" id="newtab" aria-label="New tab" title="New tab (Ctrl+T)"><i data-icon="plus"></i></button>
 </div>
 <aside id="sidebar" class="drag" aria-label="Tabs"></aside>
-<div id="dropmark" aria-hidden="true"></div>
 <div id="bmbar" class="drag" role="toolbar" aria-label="Bookmarks bar"></div>
 <div id="findbar">
   <div id="find-wrap" role="search">
@@ -353,6 +383,8 @@
   // circle. Shifts each by under one device pixel with relative positioning (no transform).
   function snapLogos() {
     const dpr = devicePixelRatio || 1;
+    // The hover lift: one CSS px rounded to whole device pixels.
+    document.documentElement.style.setProperty("--lift", Math.max(1, Math.round(dpr)) / dpr + "px");
     const els = document.querySelectorAll("#mark svg, .logo svg, .tab .icon img");
     for (const el of els) { el.style.position = "relative"; el.style.left = el.style.top = "0px"; }
     for (const el of els) {
@@ -366,7 +398,8 @@
 
   let state = null;
   let editing = false;          // user has typed into the address bar since focusing it
-  let drag = null;              // tab drag state
+  // The tab drag's state (see "drag a tab" below); only `fire` changes dg.state.
+  const dg = { state: "idle", token: 0, dirty: false };
   let known = new Set();        // tab ids already rendered (for the open animation)
 
   // The site's icon, or its letter favicon (never a grey globe).
@@ -381,8 +414,11 @@
 
   function renderTabs() {
     // Not while a tab is held: the drag works on the elements it started with.
-    if (drag) { drag.dirty = true; return; }
+    if (dg.state !== "idle") { dg.dirty = true; return; }
     const tabsEl = $("tabs");
+    // Tabs that stay slide from where they were to where they go (not when the strip changes sides).
+    const before = tabsEl.childElementCount && flipVertical === vertical() ? stripSnapshot() : null;
+    flipVertical = vertical();
     const focused = document.activeElement && document.activeElement.closest ? document.activeElement.closest(".tab") : null;
     const focusedId = focused ? focused.dataset.id : null;
     const groups = new Map((state.groups || []).map((g) => [g.id, g]));
@@ -403,7 +439,7 @@
       const members = rest.slice(i, j);
       const n = state.tabs.filter((x) => x.group === g.id).length;
       const label = (g.name || "Unnamed group") + ", " + n + " tab" + (n === 1 ? "" : "s") + (g.collapsed ? ", collapsed" : "");
-      html += '<div class="gtrack drag' + (g.collapsed ? " closed" : "") + '" style="--gc: var(--grp-' + esc(g.color) + ')">' +
+      html += '<div class="gtrack drag' + (g.collapsed ? " closed" : "") + '" style="--gc: var(--grp-' + esc(g.color) + ')"><span class="gbg" aria-hidden="true"></span>' +
         '<div class="gchip' + (g.name ? "" : " unnamed") + (g.collapsed ? " closed" : "") + '" data-gid="' + g.id + '" role="button" tabindex="-1"' +
         ' aria-expanded="' + !g.collapsed + '" aria-label="' + esc(label) + '" title="' + esc(label + " (click to " + (g.collapsed ? "expand" : "collapse") + ", right-click to edit)") + '">' +
         '<span class="dot"></span>' +
@@ -419,6 +455,7 @@
     if (vertical() && tabsEl.parentElement !== $("sidebar")) $("sidebar").appendChild(tabsEl);
     if (!vertical() && tabsEl.parentElement !== $("shelf")) $("shelf").insertBefore(tabsEl, $("newtab"));
     layoutTabs();
+    if (before) flipFrom(before, null);
   }
 
   // Tabs are 200px wide and shrink only when the shelf runs out of room: measure what the rest of
@@ -874,7 +911,7 @@
   rb.hideCard = hideCard;
   tabsEl.addEventListener("pointerover", (e) => {
     const tab = e.target.closest(".tab");
-    if (drag || !tab || tab.classList.contains("leaving")) { if (!tab) hideCard(); return; }
+    if (dg.state !== "idle" || !tab || tab.classList.contains("leaving")) { if (!tab) hideCard(); return; }
     if (tab.dataset.id === hover.id) return;
     clearTimeout(hover.timer);
     hover.id = tab.dataset.id;
@@ -914,14 +951,35 @@
     const chip = tabsEl.querySelector('.gchip[data-gid="' + gid + '"]');
     if (chip) groupMenuAt(chip);
   });
-  // ---- drag a tab (DECISIONS.md "Tab drag"). A press holds the tab: it is captured
-  // (setPointerCapture) and never moved in the DOM while held (moving it would drop the capture), so
-  // the release reaches it wherever the pointer is. After 5 px it follows the pointer; where it lands
-  // is decided in Rust (tab_drop.rs) from the strip's fresh layout: on every move for the marker and
-  // the group highlight (rb.dragZone), and at release from the release position alone. Every way a
-  // press ends (release, pointercancel, lost capture, focus lost, Escape) goes through endPress.
-  let dragToken = 0;
+  // ---- drag a tab (DECISIONS.md "Tab drag, rebuilt"). One state machine:
+  //   idle -> pressed -> dragging -> dropping -> idle, and cancel from any state (DRAG_FSM).
+  // `fire` is the only place that changes dg.state; what each change does lives next to it.
+  // A press holds the tab (pointer capture). After 5 px the drag starts: the tab stays in the strip as
+  // an invisible placeholder - the gap - and a lifted copy (#dragghost) follows the pointer. A catcher
+  // over the whole window takes the pointer capture and the strip's webview goes over the page's
+  // (dragOverlay), so nothing else can take the mouse. Where the gap goes is decided in Rust
+  // (tab_drop.rs) from the strip's fresh layout; the other tabs slide aside (FLIP, transform only).
+  // At release Rust decides the drop from the release position alone (rb.dragDropped), the copy
+  // springs into the gap, and the state machine returns to idle.
+  const DRAG_FSM = {
+    idle: { press: "pressed" },
+    pressed: { start: "dragging", release: "idle", cancel: "idle" },
+    dragging: { release: "dropping", cancel: "dropping" },
+    dropping: { done: "idle", cancel: "idle" },
+  };
+  const dragNext = (s, ev) => (DRAG_FSM[s] && DRAG_FSM[s][ev]) || s;
+  let flipVertical = null;
+  const reducedMotion = () => root.classList.contains("reduce-motion") || matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
   const box = (el) => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+  // An element's box without the motion on it (slides, the hover lift): where the layout has it.
+  const restBox = (el) => {
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    let dx = 0, dy = 0;
+    if (cs.transform && cs.transform !== "none") { const m = new DOMMatrixReadOnly(cs.transform); dx += m.m41; dy += m.m42; }
+    if (cs.translate && cs.translate !== "none") { const p = cs.translate.split(" ").map(parseFloat); dx += p[0] || 0; dy += p[1] || 0; }
+    return [r.left - dx, r.top - dy, r.right - dx, r.bottom - dy];
+  };
   const stripBox = () => (vertical() ? $("sidebar") : $("shelf")).getBoundingClientRect();
   // Where client (x, y) is for a drop: "strip", "away" (elsewhere in this window) or "outside".
   const dropArea = (x, y) => {
@@ -930,107 +988,322 @@
     return x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? "away" : "outside";
   };
   const farOut = (x, y) => x < -40 || y < -40 || x > innerWidth + 40 || y > innerHeight + 40;
-  // The strip as Rust's tab_drop::Layout, with the pointer at (x, y); the held tab without its offset.
-  rb.dragLayout = (x, y) => {
-    const tabs = [...tabsEl.querySelectorAll(".tab")].filter((t) => t.getClientRects().length).map((t) => {
-      const r = box(t);
-      if (drag && t === drag.el) { r[0] -= drag.tx; r[2] -= drag.tx; r[1] -= drag.ty; r[3] -= drag.ty; }
-      return { id: Number(t.dataset.id), r };
-    });
-    const groups = [...tabsEl.querySelectorAll(".gtrack")].map((tr) => {
+  const groupOfEl = (el) => { const tr = el.closest(".gtrack"); return tr ? Number(tr.querySelector(".gchip").dataset.gid) : null; };
+  // The strip as Rust's tab_drop::Layout with the pointer at (x, y); `live` during a drag (the
+  // placeholder's box is the gap, `held` the group it is in).
+  const layoutOf = (x, y, live) => ({
+    vertical: vertical(), x, y, live, held: live ? dg.held : null,
+    tabs: [...tabsEl.querySelectorAll(".tab")].filter((t) => t.getClientRects().length).map((t) => ({ id: Number(t.dataset.id), r: restBox(t) })),
+    groups: [...tabsEl.querySelectorAll(".gtrack")].map((tr) => {
       const chip = tr.querySelector(".gchip");
-      return { id: Number(chip.dataset.gid), chip: box(chip), track: box(tr) };
-    });
-    return { vertical: vertical(), x, y, tabs, groups };
-  };
-  // The insertion marker and the highlighted group (null: neither).
-  const showZone = (z) => {
-    const m = $("dropmark");
-    tabsEl.querySelectorAll(".gtrack.drop-target").forEach((t) => t.classList.remove("drop-target"));
-    if (!z) { m.classList.remove("on"); return; }
-    const [l, t, r, b] = z.marker;
-    const across = l === r; // a line across a row of tabs (else across the sidebar)
-    m.style.left = (across ? l - 1 : l) + "px";
-    m.style.top = (across ? t : t - 1) + "px";
-    m.style.width = (across ? 2 : r - l) + "px";
-    m.style.height = (across ? b - t : 2) + "px";
-    m.classList.add("on");
-    const chip = z.group == null ? null : tabsEl.querySelector('.gchip[data-gid="' + z.group + '"]');
-    if (chip) chip.closest(".gtrack").classList.add("drop-target");
-  };
-  rb.snapLogos = snapLogos;
-  rb.dragZone = (token, z) => { if (drag && drag.moved && drag.token === token && drag.where === "strip") showZone(z); };
-  rb.dragState = () => (drag ? (drag.moved ? "dragging" : "pressed") : "idle") +
-    ($("dropmark").classList.contains("on") ? "+marker" : "") + (tabsEl.querySelector(".drop-target") ? "+highlight" : "");
+      return { id: Number(chip.dataset.gid), chip: restBox(chip), track: box(tr) };
+    }),
+  });
+  rb.dragLayout = (x, y) => layoutOf(x, y, false);
 
+  // ---- FLIP: remember where things are, change the DOM, then slide each from where it was.
+  const flipKey = (e) => e.classList.contains("tab") ? "t" + e.dataset.id
+    : e.classList.contains("gchip") ? "c" + e.dataset.gid
+    : e.classList.contains("gbg") ? "b" + e.parentNode.querySelector(".gchip").dataset.gid
+    : e.classList.contains("pin-sep") ? "s" : e.id || "";
+  const FLIP_SEL = ".tab, .gchip, .gbg, .pin-sep, #side-new";
+  function stripSnapshot() {
+    const m = new Map();
+    for (const e of tabsEl.querySelectorAll(FLIP_SEL)) if (e.getClientRects().length) m.set(flipKey(e), e.getBoundingClientRect());
+    return m;
+  }
+  function flipFrom(before, skip) {
+    if (reducedMotion()) return;
+    const els = [...tabsEl.querySelectorAll(FLIP_SEL)].filter((e) => e !== skip && before.has(flipKey(e)));
+    // Measure the new places without any motion still running, then start each from where it was seen.
+    for (const e of els) { e.style.transition = "none"; e.style.transform = "none"; }
+    const moves = [];
+    for (const e of els) {
+      const a = before.get(flipKey(e)), b = e.getBoundingClientRect();
+      if (!b.width || !b.height) { e.style.transform = ""; continue; }
+      const dx = a.left - b.left, dy = a.top - b.top, sx = a.width / b.width, sy = a.height / b.height;
+      const stretch = e.classList.contains("gbg") && (Math.abs(sx - 1) > 0.002 || Math.abs(sy - 1) > 0.002);
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && !stretch) { e.style.transform = ""; e.style.transition = ""; continue; }
+      e.style.transform = "translate(" + dx + "px," + dy + "px)" + (stretch ? " scale(" + sx + "," + sy + ")" : "");
+      moves.push(e);
+    }
+    if (!moves.length) return;
+    tabsEl.getBoundingClientRect();
+    for (const e of moves) { e.style.transition = "transform var(--dur-flip) var(--ease-out-soft)"; e.style.transform = ""; }
+    setTimeout(() => { for (const e of moves) if (!e.style.transform) e.style.transition = ""; }, 260);
+  }
+  function retrigger(el, cls) { if (!el) return; el.classList.remove(cls); el.getBoundingClientRect(); el.classList.add(cls); }
+  const chipOf = (gid) => gid == null ? null : tabsEl.querySelector('.gchip[data-gid="' + gid + '"]');
+
+  // Put the placeholder at strip index `index` (counted without it) in group `group`, as Rust's
+  // zone says; the rest slides. Returns whether it moved.
+  function placeGap(index, group) {
+    const el = dg.el, before = stripSnapshot(), prev = [el.parentNode, el.nextSibling];
+    const others = [...tabsEl.querySelectorAll(".tab")].filter((t) => t !== el);
+    if (el.classList.contains("pinned")) {
+      const pins = others.filter((t) => t.classList.contains("pinned")), ref = pins[index];
+      if (ref) ref.parentNode.insertBefore(el, ref); else if (pins.length) pins[pins.length - 1].after(el);
+    } else {
+      const ref = others[index];
+      const chip = chipOf(group), gtabs = chip ? chip.parentNode.querySelector(".gtabs") : null;
+      if (gtabs) { if (ref && ref.parentNode === gtabs) gtabs.insertBefore(el, ref); else gtabs.appendChild(el); }
+      else if (ref) tabsEl.insertBefore(el, ref.closest(".gtrack") || ref);
+      else tabsEl.appendChild(el);
+    }
+    if (el.parentNode === prev[0] && el.nextSibling === prev[1]) return false;
+    el.classList.toggle("grouped", !!el.closest(".gtrack"));
+    el.style.removeProperty("--gc");
+    dg.held = groupOfEl(el);
+    flipFrom(before, el);
+    return true;
+  }
+  function gapBackHome() {
+    const el = dg.el, [parent, next] = dg.origin;
+    if (el.parentNode === parent && el.nextSibling === next) return;
+    const before = stripSnapshot();
+    parent.insertBefore(el, next && next.parentNode === parent ? next : null);
+    el.classList.toggle("grouped", !!el.closest(".gtrack"));
+    dg.held = groupOfEl(el);
+    flipFrom(before, el);
+  }
+  // The group the dragged tab would join lights up (and its label bounces once).
+  function highlight(gid) {
+    if (gid === dg.hl) return;
+    const old = chipOf(dg.hl);
+    if (old) old.parentNode.classList.remove("drop-target");
+    dg.hl = gid;
+    const chip = chipOf(gid);
+    if (chip) { chip.parentNode.classList.add("drop-target"); retrigger(chip, "fx-bounce"); }
+  }
+
+  // ---- the state machine
+  function fire(ev, info = {}) {
+    const from = dg.state, to = dragNext(from, ev);
+    if (to === from) return false;
+    dg.state = to;
+    // The last transitions, for tests (rb.dragTrace).
+    dg.trace = (dg.trace || []).slice(-15).concat(from + ">" + to + ":" + ev + (info.why ? "(" + info.why + ")" : ""));
+    if (to === "pressed") onPressed(info);
+    else if (to === "dragging") onDragging();
+    else if (to === "dropping") onDropping(ev, info);
+    else onIdle(from);
+    return true;
+  }
+  // Cancel: pressed -> idle, dragging -> dropping (the tab springs back), dropping -> idle.
+  const cancelDrag = (why) => { if (dg.state !== "idle") fire("cancel", { why }); };
+
+  function onPressed({ e, tab }) {
+    Object.assign(dg, { id: Number(tab.dataset.id), el: tab, pid: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY,
+      token: dg.token + 1, seq: 0, need: false, inflight: 0, hl: null, mode: null, landing: false, captor: tab });
+    // Activated now; the keyboard focus stays in the strip until the press ends (Escape).
+    post({ cmd: "activateTab", id: dg.id, hold: true });
+    tabsEl.querySelectorAll(".tab.active").forEach((t) => t.classList.remove("active"));
+    tab.classList.add("active");
+    try { tab.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events */ }
+  }
+
+  function onDragging() {
+    const el = dg.el, r = el.getBoundingClientRect();
+    Object.assign(dg, { base: r, grabX: dg.x0 - r.left, grabY: dg.y0 - r.top, origin: [el.parentNode, el.nextSibling],
+      originGroup: groupOfEl(el), held: groupOfEl(el), where: "strip", vel: 0, px: null, py: null, frames: [], last: performance.now() });
+    const g = document.createElement("div");
+    g.id = "dragghost";
+    const copy = el.cloneNode(true);
+    copy.classList.remove("enter", "leaving", "placeholder");
+    copy.removeAttribute("tabindex");
+    g.appendChild(copy);
+    Object.assign(g.style, { left: r.left + "px", top: r.top + "px", width: r.width + "px", height: r.height + "px" });
+    document.body.appendChild(g);
+    dg.ghost = g;
+    el.classList.add("placeholder");
+    const c = document.createElement("div");
+    c.id = "dragcatch";
+    document.body.appendChild(c);
+    dg.captor = c; // set first: the tab's lostpointercapture that follows is not a cancel
+    try { c.setPointerCapture(dg.pid); } catch (_) { /* synthetic events */ }
+    post({ cmd: "dragOverlay", on: true });
+    root.classList.add("tab-dragging");
+    hideCard();
+    if (!reducedMotion()) requestAnimationFrame(() => g.classList.add("lifted"));
+    moveGhost();
+    dg.raf = requestAnimationFrame(tick);
+  }
+
+  // Every frame while dragging: the copy follows the pointer; one zone request at a time.
+  function tick(t) {
+    if (dg.state !== "dragging") return;
+    dg.frames.push(t - dg.last);
+    dg.last = t;
+    moveGhost();
+    if (dg.where === "strip" && dg.need && !dg.inflight) {
+      dg.need = false;
+      dg.inflight = performance.now();
+      post({ cmd: "tabDragOver", id: dg.id, token: dg.token, seq: ++dg.seq, layout: layoutOf(dg.x, dg.y, true) });
+    } else if (dg.inflight && performance.now() - dg.inflight > 500) dg.inflight = 0;
+    dg.raf = requestAnimationFrame(tick);
+  }
+  function moveGhost() {
+    const v = vertical(), b = dg.base, s = stripBox(), calm = reducedMotion();
+    let x = dg.x - dg.grabX, y = dg.y - dg.grabY;
+    if (dg.where === "strip") {
+      // Along the strip only (and freely in the sidebar's grid of pinned tabs), inside it.
+      const free = v && dg.el.classList.contains("pinned");
+      x = !v || free ? clamp(x, s.left, s.right - b.width) : b.left;
+      y = v || free ? clamp(y, s.top, s.bottom - b.height) : b.top;
+    }
+    const step = v ? y - (dg.py == null ? y : dg.py) : x - (dg.px == null ? x : dg.px);
+    dg.px = x; dg.py = y;
+    dg.vel = dg.vel * 0.75 + step * 0.25;
+    const tilt = calm ? 0 : clamp(dg.vel * 0.35, -2, 2);
+    const far = dg.where === "outside" && farOut(dg.x, dg.y);
+    const scale = calm ? 1 : far ? 0.92 : 1.04;
+    dg.ghost.style.opacity = dg.where === "strip" ? "" : "0.9";
+    dg.ghost.style.transform = "translate(" + (x - b.left) + "px," + (y - b.top) + "px) rotate(" + tilt + "deg) scale(" + scale + ")";
+  }
+  rb.dragZone = (token, seq, z) => {
+    if (dg.state !== "dragging" || token !== dg.token) return;
+    dg.inflight = 0;
+    if (seq !== dg.seq || dg.where !== "strip" || !z) return;
+    // Measured again with the gap in its new place, it settles (tab_drop.rs).
+    if (placeGap(z.index, z.group)) dg.need = true;
+    highlight(z.group);
+  };
+
+  function onDropping(ev, { e }) {
+    cancelAnimationFrame(dg.raf);
+    dg.lastFrames = dg.frames.slice(2);
+    const x = dg.x, y = dg.y, at = ev === "release" ? dropArea(x, y) : "cancel", far = at === "outside" && farOut(x, y);
+    dg.mode = at === "strip" ? "drop" : far ? "tear" : "back";
+    post({ cmd: "tabDragEnd", id: dg.id, token: dg.token, moved: true, at, layout: at === "strip" ? layoutOf(x, y, true) : null,
+           screenX: e ? e.screenX : 0, screenY: e ? e.screenY : 0, far });
+    if (dg.mode === "back") { gapBackHome(); land(); }
+    else if (dg.mode === "tear") tearAway();
+    else dg.landTimer = setTimeout(land, 400); // rb.dragDropped normally answers first
+  }
+  rb.dragDropped = (token, z) => {
+    if (dg.state !== "dropping" || token !== dg.token || dg.mode !== "drop" || dg.landing) return;
+    clearTimeout(dg.landTimer);
+    if (z) placeGap(z.index, z.group); else gapBackHome();
+    // Joining a group: its label gulps the tab in.
+    if (z && z.group != null && z.group !== dg.originGroup) retrigger(chipOf(z.group), "fx-gulp");
+    land();
+  };
+  // The copy springs into the gap (a short fade with animations off), then idle.
+  function land() {
+    if (dg.landing || dg.state !== "dropping") return;
+    dg.landing = true;
+    highlight(null);
+    const g = dg.ghost, b = dg.base, r = dg.el.getBoundingClientRect();
+    g.classList.remove("lifted");
+    if (reducedMotion()) { dg.el.classList.remove("placeholder"); g.classList.add("fade"); g.style.opacity = "0"; }
+    else {
+      g.style.opacity = "";
+      g.style.transition = "transform var(--dur-land) var(--ease-spring)";
+      g.style.transform = "translate(" + (r.left - b.left) + "px," + (r.top - b.top) + "px)";
+    }
+    dg.doneTimer = setTimeout(() => fire("done"), reducedMotion() ? 140 : 240);
+  }
+  function tearAway() {
+    dg.landing = true;
+    highlight(null);
+    const g = dg.ghost;
+    g.classList.remove("lifted");
+    g.classList.add("fade");
+    g.style.transition = "transform var(--dur-slow) var(--ease-in), opacity var(--dur-slow) var(--ease-in)";
+    g.style.transform += " scale(0.6)";
+    g.style.opacity = "0";
+    dg.doneTimer = setTimeout(() => fire("done"), 200);
+  }
+
+  function onIdle(from) {
+    cancelAnimationFrame(dg.raf);
+    clearTimeout(dg.landTimer);
+    clearTimeout(dg.doneTimer);
+    if (from === "pressed") post({ cmd: "tabDragEnd", id: dg.id, token: dg.token, moved: false, at: "cancel" });
+    if (from === "dropping" && dg.mode === "back" && !dg.landing) gapBackHome();
+    if (dg.ghost) dg.ghost.remove();
+    const c = $("dragcatch");
+    if (c) c.remove();
+    try { if (dg.el && dg.el.hasPointerCapture(dg.pid)) dg.el.releasePointerCapture(dg.pid); } catch (_) { /* gone */ }
+    if (dg.el) dg.el.classList.remove("placeholder");
+    highlight(null);
+    if (from !== "pressed") { post({ cmd: "dragOverlay", on: false }); root.classList.remove("tab-dragging"); }
+    Object.assign(dg, { ghost: null, el: null, captor: null, landing: false, mode: null });
+    if (dg.dirty) { dg.dirty = false; renderTabs(); }
+  }
+
+  // ---- input. Every way a press can end reaches the state machine.
   tabsEl.addEventListener("pointerdown", (e) => {
     const tab = e.target.closest(".tab");
     if (!tab || e.button !== 0) return;
     e.stopPropagation();
     if (e.target.closest(".close") || e.target.closest(".audio")) return;
-    if (drag) endPress(null, "cancel");
-    const id = Number(tab.dataset.id);
-    // Activated right away, but the keyboard focus stays here until the press ends (Escape).
-    post({ cmd: "activateTab", id, hold: true });
-    tabsEl.querySelectorAll(".tab.active").forEach((t) => t.classList.remove("active"));
-    tab.classList.add("active");
-    drag = { id, el: tab, pid: e.pointerId, startX: e.clientX, startY: e.clientY, moved: false, dirty: false,
-             tx: 0, ty: 0, token: ++dragToken, where: "strip", raf: 0, x: e.clientX, y: e.clientY };
-    try { tab.setPointerCapture(e.pointerId); } catch (_) { /* synthetic events in tests */ }
+    while (dg.state !== "idle") fire("cancel");
+    fire("press", { e, tab });
   });
-
-  tabsEl.addEventListener("pointermove", (e) => {
-    if (!drag || e.pointerId !== drag.pid) return;
-    // The button is up but no release came: end the press here.
-    if (!(e.buttons & 1)) { endPress(null, "cancel"); return; }
-    if (!drag.moved) {
-      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 5) return;
-      drag.moved = true;
-      drag.base = drag.el.getBoundingClientRect();
-      drag.grabX = drag.startX - drag.base.left;
-      drag.grabY = drag.startY - drag.base.top;
-      drag.el.classList.add("dragging");
-      hideCard();
+  document.addEventListener("pointermove", (e) => {
+    if (e.pointerId !== dg.pid || (dg.state !== "pressed" && dg.state !== "dragging")) return;
+    // No button held any more (its release went missing): the drag ends here.
+    if (!(e.buttons & 1)) { cancelDrag("no button"); return; }
+    dg.x = e.clientX;
+    dg.y = e.clientY;
+    if (dg.state === "pressed") {
+      if (Math.hypot(dg.x - dg.x0, dg.y - dg.y0) < 5) return;
+      fire("start");
     }
-    const v = vertical(), d = drag, r = d.base, b = tabsEl.getBoundingClientRect();
-    d.x = e.clientX; d.y = e.clientY;
-    // Follow the pointer along the strip (and freely in the sidebar's pinned grid), kept inside it.
-    const free = v && d.el.classList.contains("pinned");
-    if (!v || free) d.tx = Math.max(b.left - r.left, Math.min(b.right - r.right, d.x - d.grabX - r.left));
-    if (v || free) d.ty = Math.max(b.top - r.top, Math.min(b.bottom - r.bottom, d.y - d.grabY - r.top));
-    d.el.style.transform = "translate(" + d.tx + "px," + d.ty + "px)";
-    d.where = dropArea(d.x, d.y);
-    d.el.classList.toggle("detaching", d.where === "outside" && farOut(d.x, d.y));
-    if (d.where !== "strip") { showZone(null); return; }
-    if (!d.raf) d.raf = requestAnimationFrame(() => {
-      d.raf = 0;
-      if (drag === d && d.where === "strip") post({ cmd: "tabDragOver", id: d.id, token: d.token, layout: rb.dragLayout(d.x, d.y) });
-    });
-  });
-
-  // End the press. how: "release" (the button was let go: e is that event) or "cancel".
-  function endPress(e, how) {
-    const d = drag;
-    if (!d) return;
-    drag = null;
-    if (d.raf) cancelAnimationFrame(d.raf);
-    try { if (d.el.hasPointerCapture(d.pid)) d.el.releasePointerCapture(d.pid); } catch (_) { /* gone */ }
-    d.el.classList.remove("dragging", "detaching");
-    d.el.style.transform = "";
-    showZone(null);
-    const x = e ? e.clientX : d.x, y = e ? e.clientY : d.y;
-    const at = how === "release" && d.moved ? dropArea(x, y) : "cancel";
-    post({ cmd: "tabDragEnd", id: d.id, moved: d.moved, at, layout: at === "strip" ? rb.dragLayout(x, y) : null,
-           screenX: e ? e.screenX : 0, screenY: e ? e.screenY : 0, far: at === "outside" && farOut(x, y) });
-  }
-  tabsEl.addEventListener("pointerup", (e) => { if (drag && e.pointerId === drag.pid) endPress(e, "release"); });
-  tabsEl.addEventListener("pointercancel", () => endPress(null, "cancel"));
-  // After pointerup the press is already over; otherwise the capture was taken away.
-  document.addEventListener("lostpointercapture", () => endPress(null, "cancel"), true);
-  window.addEventListener("blur", () => endPress(null, "cancel"));
-  document.addEventListener("keydown", (e) => {
-    if (drag && e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); endPress(null, "cancel"); }
+    const where = dropArea(dg.x, dg.y);
+    if (where !== dg.where) {
+      dg.where = where;
+      // Off the strip the gap goes home: letting go there puts the tab back.
+      if (where !== "strip") { gapBackHome(); highlight(null); }
+    }
+    if (where === "strip") dg.need = true;
   }, true);
+  document.addEventListener("pointerup", (e) => {
+    if (e.pointerId !== dg.pid) return;
+    if (dg.state === "dragging") { dg.x = e.clientX; dg.y = e.clientY; }
+    fire("release", { e });
+  }, true);
+  document.addEventListener("pointercancel", (e) => { if (e.pointerId === dg.pid) cancelDrag("pointercancel"); }, true);
+  // The capture taken away (not handed from the tab to the catcher, not after the release).
+  document.addEventListener("lostpointercapture", (e) => {
+    if (e.pointerId === dg.pid && e.target === dg.captor && (dg.state === "pressed" || dg.state === "dragging")) cancelDrag("lost capture");
+  }, true);
+  window.addEventListener("blur", () => { if (dg.state === "pressed" || dg.state === "dragging") cancelDrag("blur"); });
+  document.addEventListener("keydown", (e) => {
+    if (dg.state !== "idle" && e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); cancelDrag("Escape"); }
+  }, true);
+
+  // ---- for tests
+  rb.dragState = () => dg.state + " ghost=" + document.querySelectorAll("#dragghost").length + " catcher=" + document.querySelectorAll("#dragcatch").length +
+    " gap=" + tabsEl.querySelectorAll(".placeholder").length + " lit=" + tabsEl.querySelectorAll(".drop-target").length;
+  rb.dragTrace = () => (dg.trace || []).join(" ");
+  rb.dragFrames = () => {
+    const f = (dg.lastFrames || []).slice().sort((a, b) => a - b);
+    if (!f.length) return "no frames";
+    return "frames=" + f.length + " max=" + f[f.length - 1].toFixed(1) + " p95=" + f[Math.floor(f.length * 0.95)].toFixed(1) + " over20=" + f.filter((d) => d > 20).length;
+  };
+  // Unit test of the state machine's table (run by tests/scripts/tabdrag.txt).
+  rb.dragFsmTest = () => {
+    const bad = [];
+    const run = (from, evs, want) => { let s = from; for (const e of evs) s = dragNext(s, e); if (s !== want) bad.push(from + ":" + evs.join(",") + "=" + s + " want " + want); };
+    run("idle", ["press", "release"], "idle");
+    run("idle", ["press", "start", "release", "done"], "idle");
+    run("idle", ["press", "start", "cancel", "done"], "idle");
+    run("idle", ["press", "cancel"], "idle");
+    run("idle", ["release", "start", "done", "cancel"], "idle");
+    run("pressed", ["done"], "pressed");
+    run("dragging", ["press", "start", "done"], "dragging");
+    run("dragging", ["release", "release", "press"], "dropping");
+    run("dropping", ["cancel"], "idle");
+    run("dropping", ["press", "start", "release"], "dropping");
+    // From every state, cancel reaches idle in at most two steps, and nothing leaves the table.
+    for (const s of Object.keys(DRAG_FSM)) {
+      if (dragNext(dragNext(s, "cancel"), "cancel") !== "idle" && dragNext(dragNext(dragNext(s, "cancel"), "done"), "cancel") !== "idle") bad.push(s + " cannot cancel");
+      for (const e of ["press", "start", "release", "cancel", "done", "x"]) if (!(dragNext(s, e) in DRAG_FSM)) bad.push(s + "+" + e);
+    }
+    return bad.length ? "FAIL " + bad.join("; ") : "ok";
+  };
   tabsEl.addEventListener("click", (e) => {
     const tab = e.target.closest(".tab");
     if (tab && e.target.closest(".close")) closeTabAnimated(tab);

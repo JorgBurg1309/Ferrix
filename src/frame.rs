@@ -254,6 +254,21 @@ pub fn clip_child(child: HWND, w: i32, h: i32, hole: Option<RECT>) {
     }
 }
 
+/// Put a child window below its siblings (without activating it).
+pub fn send_to_bottom(child: HWND) {
+    unsafe {
+        let _ = SetWindowPos(
+            child,
+            Some(HWND_BOTTOM),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
+}
+
 /// Put a child window above its siblings (without activating it).
 pub fn bring_to_top(child: HWND) {
     unsafe {

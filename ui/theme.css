@@ -70,6 +70,10 @@
   /* Motion: one easing for things that appear/move, one for things that leave; four durations. */
   --ease: cubic-bezier(.2, .8, .2, 1); --ease-in: cubic-bezier(.4, 0, 1, 1);
   --dur-fast: 120ms; --dur-base: 140ms; --dur-slow: 180ms; --dur-fade: 300ms;
+  /* Tab strip motion (tab drag, open, close) - transform and opacity only. A spring overshoots a
+     little. --dur-reduced is the short fade used instead when animations are off. */
+  --ease-spring: cubic-bezier(.34, 1.56, .64, 1); --ease-out-soft: cubic-bezier(.22, 1, .36, 1);
+  --dur-flip: 180ms; --dur-land: 220ms; --dur-gulp: 300ms; --dur-pulse: 1400ms; --dur-reduced: 120ms;
   --pop-rise: 4px;
   /* Page layout. */
   --page-w: 840px; --page-pad: 32px; --nav-w: 220px; --settings-w: 640px;
@@ -346,12 +350,13 @@ body.popover.manual.fade.in { animation: fx-fade var(--dur-fast) var(--ease); }
 .listbox [role="option"] .fx-icon { margin-left: auto; }
 
 /* ---------- Reduced motion: Windows "Animation effects" off, or prefers-reduced-motion ---------- */
-:root.reduce-motion { --dur-fast: 0ms; --dur-base: 0ms; --dur-slow: 0ms; --dur-fade: 0ms; --pop-rise: 0px; }
+:root.reduce-motion { --dur-fast: 0ms; --dur-base: 0ms; --dur-slow: 0ms; --dur-fade: 0ms; --pop-rise: 0px;
+  --dur-flip: 0ms; --dur-land: 0ms; --dur-gulp: 0ms; }
 :root.reduce-motion *, :root.reduce-motion *::before, :root.reduce-motion *::after {
   transition: none !important; animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; }
 :root.reduce-motion .spinner { animation: fx-spin 1.6s linear infinite !important; }
 @media (prefers-reduced-motion: reduce) {
-  :root { --dur-fast: 0ms; --dur-base: 0ms; --dur-slow: 0ms; --dur-fade: 0ms; --pop-rise: 0px; }
+  :root { --dur-fast: 0ms; --dur-base: 0ms; --dur-slow: 0ms; --dur-fade: 0ms; --pop-rise: 0px; --dur-flip: 0ms; --dur-land: 0ms; --dur-gulp: 0ms; }
   *, *::before, *::after { transition: none !important; animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; }
   .spinner { animation: fx-spin 1.6s linear infinite !important; }
 }
