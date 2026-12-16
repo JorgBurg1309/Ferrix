@@ -17,6 +17,7 @@ pub const INTERNAL_PAGES: &[&str] = &[
     "downloads",
     "settings",
     "shortcuts",
+    "extensions",
 ];
 
 /// Default homepage / new tab page.
@@ -112,6 +113,7 @@ const KNOWN_SCHEMES: &[&str] = &[
     "mailto",
     "view-source",
     "blob",
+    "extension",
 ];
 
 /// Turn whatever the user typed into the address bar into a URL to load.
@@ -285,6 +287,10 @@ pub fn real_to_display(url: &str) -> String {
         } else {
             format!("ferrix://{page}/{after}")
         };
+    }
+    // Extension pages: the engine's scheme carries a vendor name; `extension://` opens the same.
+    if let Some(rest) = url.strip_prefix("chrome-extension://") {
+        return format!("extension://{rest}");
     }
     url.to_string()
 }
@@ -629,6 +635,10 @@ mod tests {
             "ferrix://history?q=x"
         );
         assert_eq!(real_to_display("http://ferrix.history"), "ferrix://history");
+        assert_eq!(
+            real_to_display("chrome-extension://abc/options.html"),
+            "extension://abc/options.html"
+        );
         assert_eq!(
             real_to_display("https://example.com/"),
             "https://example.com/"

@@ -941,3 +941,171 @@ pub fn toggle_devtools(webview: &WebView) {
         None => webview.open_devtools(),
     }
 }
+
+/// An installed browser extension as the engine reports it.
+#[derive(Debug, Clone)]
+pub struct ExtensionInfo {
+    pub id: String,
+    pub name: String,
+    pub enabled: bool,
+}
+
+fn profile7(
+    webview: &WebView,
+) -> windows::core::Result<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Profile7> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_13;
+    unsafe {
+        webview
+            .webview()
+            .cast::<ICoreWebView2_13>()?
+            .Profile()?
+            .cast()
+    }
+}
+
+fn extension_info(
+    e: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2BrowserExtension,
+) -> Option<ExtensionInfo> {
+    unsafe {
+        let (mut id, mut name, mut on) = (PWSTR::null(), PWSTR::null(), BOOL::default());
+        e.Id(&mut id).ok()?;
+        e.Name(&mut name).ok()?;
+        e.IsEnabled(&mut on).ok()?;
+        Some(ExtensionInfo {
+            id: take_pwstr(id),
+            name: take_pwstr(name),
+            enabled: on.as_bool(),
+        })
+    }
+}
+
+/// The extensions installed in this webview's profile (None: the runtime cannot do extensions).
+pub fn list_extensions(webview: &WebView, done: impl FnOnce(Option<Vec<ExtensionInfo>>) + 'static) {
+    use webview2_com::ProfileGetBrowserExtensionsCompletedHandler;
+    let Ok(p) = profile7(webview) else {
+        done(None);
+        return;
+    };
+    let done = std::rc::Rc::new(std::cell::RefCell::new(Some(done)));
+    let d2 = done.clone();
+    let handler = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |hr, list| {
+        let out = hr.ok().and(list).map(|list| unsafe {
+            let mut n = 0u32;
+            let _ = list.Count(&mut n);
+            (0..n)
+                .filter_map(|i| list.GetValueAtIndex(i).ok())
+                .filter_map(|e| extension_info(&e))
+                .collect::<Vec<_>>()
+        });
+        if let Some(f) = d2.borrow_mut().take() {
+            f(out);
+        }
+        Ok(())
+    }));
+    if unsafe { p.GetBrowserExtensions(&handler) }.is_err()
+        && let Some(f) = done.borrow_mut().take()
+    {
+        f(None);
+    }
+}
+
+/// Install the unpacked extension in `dir` (Err: the engine's error code).
+pub fn add_extension(
+    webview: &WebView,
+    dir: &std::path::Path,
+    done: impl FnOnce(Result<ExtensionInfo, String>) + 'static,
+) {
+    use webview2_com::ProfileAddBrowserExtensionCompletedHandler;
+    let Ok(p) = profile7(webview) else {
+        done(Err(
+            "this version of the engine cannot load extensions".into()
+        ));
+        return;
+    };
+    let done = std::rc::Rc::new(std::cell::RefCell::new(Some(done)));
+    let d2 = done.clone();
+    let handler = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |hr, ext| {
+        let out = match (hr, ext.as_ref().and_then(extension_info)) {
+            (Ok(()), Some(info)) => Ok(info),
+            (Err(e), _) => Err(e.message()),
+            (Ok(()), None) => Err("the extension could not be read".into()),
+        };
+        if let Some(f) = d2.borrow_mut().take() {
+            f(out);
+        }
+        Ok(())
+    }));
+    let path = windows::core::HSTRING::from(dir.as_os_str());
+    if let Err(e) = unsafe { p.AddBrowserExtension(&path, &handler) }
+        && let Some(f) = done.borrow_mut().take()
+    {
+        f(Err(e.message()));
+    }
+}
+
+/// Remove an installed extension, or turn it on or off (`enable` Some). `done(ok)`.
+pub fn change_extension(
+    webview: &WebView,
+    id: &str,
+    enable: Option<bool>,
+    done: impl FnOnce(bool) + 'static,
+) {
+    use webview2_com::{
+        BrowserExtensionEnableCompletedHandler, BrowserExtensionRemoveCompletedHandler,
+    };
+    let id = id.to_string();
+    let done = std::rc::Rc::new(std::cell::RefCell::new(Some(done)));
+    let finish = {
+        let done = done.clone();
+        move |ok: bool| {
+            if let Some(f) = done.borrow_mut().take() {
+                f(ok);
+            }
+        }
+    };
+    let Ok(p) = profile7(webview) else {
+        finish(false);
+        return;
+    };
+    let finish2 = finish.clone();
+    let handler = webview2_com::ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(
+        move |hr, list| {
+            let ext = hr.ok().and(list).and_then(|list| unsafe {
+                let mut n = 0u32;
+                let _ = list.Count(&mut n);
+                (0..n)
+                    .filter_map(|i| list.GetValueAtIndex(i).ok())
+                    .find(|e| extension_info(e).is_some_and(|info| info.id == id))
+            });
+            let Some(ext) = ext else {
+                finish2(false);
+                return Ok(());
+            };
+            let f3 = finish2.clone();
+            let started = unsafe {
+                match enable {
+                    Some(on) => ext.Enable(
+                        on,
+                        &BrowserExtensionEnableCompletedHandler::create(Box::new(move |hr| {
+                            f3(hr.is_ok());
+                            Ok(())
+                        })),
+                    ),
+                    None => ext.Remove(&BrowserExtensionRemoveCompletedHandler::create(Box::new(
+                        move |hr| {
+                            f3(hr.is_ok());
+                            Ok(())
+                        },
+                    ))),
+                }
+            };
+            if started.is_err() {
+                finish2(false);
+            }
+            Ok(())
+        },
+    ));
+    if unsafe { p.GetBrowserExtensions(&handler) }.is_err() {
+        finish(false);
+    }
+}

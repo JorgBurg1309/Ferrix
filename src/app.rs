@@ -44,7 +44,7 @@ const PAGE_MENU_PAD: f64 = 14.0;
 const GROUP_MENU_HTML: &str = include_str!("../ui/groupmenu.html");
 const GROUP_MENU_W: f64 = 270.0;
 const GROUP_MENU_H: f64 = 214.0;
-const MENU_H: f64 = 620.0;
+const MENU_H: f64 = 790.0;
 const HOVERCARD_HTML: &str = include_str!("../ui/hovercard.html");
 const HOVERCARD_W: f64 = 280.0;
 /// Height of the hover card's text part, and of the picture (16:9 of the width).
@@ -142,6 +142,22 @@ pub enum UserEvent {
     },
     /// Right-click in a page: show the page menu.
     PageMenu(crate::page_menu::Request),
+    /// The engine listed the extensions for a ferrix://extensions tab (None: not supported).
+    ExtensionsListed {
+        tab: TabId,
+        list: Option<Vec<crate::wv2::ExtensionInfo>>,
+    },
+    /// An extension was installed (or not) for a ferrix://extensions tab.
+    ExtensionAdded {
+        tab: TabId,
+        path: PathBuf,
+        result: Result<crate::wv2::ExtensionInfo, String>,
+    },
+    /// An extension was removed / turned on or off: list again.
+    ExtensionChanged {
+        tab: TabId,
+        ok: bool,
+    },
     /// Ferrix was started again: open what it was given.
     OtherInstance(crate::single_instance::Request),
     /// A page screenshot is ready (None: it failed).
@@ -550,6 +566,8 @@ impl App {
             &mut self.private_context,
             private,
         ))
+        // Same for every webview: they share one engine environment (ferrix://extensions).
+        .with_browser_extensions_enabled(true)
         .with_html(crate::internal_pages::compose(CHROME_HTML))
         .with_initialization_script(chrome_init_script(&self.token))
         .with_ipc_handler(move |req| {
@@ -935,6 +953,8 @@ impl App {
             &mut self.private_context,
             private,
         ))
+        // Same for every webview: they share one engine environment (ferrix://extensions).
+        .with_browser_extensions_enabled(true)
         .with_html(html)
         .with_bounds(wry::Rect {
             position: wry::dpi::LogicalPosition::new(left, top).into(),
@@ -976,6 +996,39 @@ impl App {
             }
             Err(e) => eprintln!("[menu] popup failed: {e}"),
         }
+    }
+
+    /// Resize the open popup to `h` (CSS px), keeping it inside the window; it scrolls when the
+    /// window is too short.
+    fn fit_popup_height(&mut self, wid: WindowId, h: f64) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        let Some(p) = w.popup.as_ref() else {
+            return;
+        };
+        let sf = w.window.scale_factor();
+        let size = w.window.inner_size().to_logical::<f64>(sf);
+        let Ok(b) = p.bounds() else {
+            return;
+        };
+        let pos = b.position.to_logical::<f64>(sf);
+        let cur = b.size.to_logical::<f64>(sf);
+        let height = h.ceil().clamp(40.0, (size.height - pos.y - 8.0).max(120.0));
+        if (height - cur.height).abs() < 1.0 {
+            return;
+        }
+        let _ = p.set_bounds(wry::Rect {
+            position: b.position,
+            size: wry::dpi::LogicalSize::new(cur.width, height).into(),
+        });
+        use wry::WebViewExtWindows;
+        crate::frame::round_corners(
+            p.hwnd(),
+            (cur.width * sf).round() as i32,
+            (height * sf).round() as i32,
+            (10.0 * sf).round() as i32,
+        );
     }
 
     /// Give the keyboard back to the active page (after a popup that belongs to it).
@@ -1075,7 +1128,9 @@ impl App {
             &mut self.web_context,
             &mut self.private_context,
             private,
-        ));
+        ))
+        // Same for every webview: they share one engine environment (ferrix://extensions).
+        .with_browser_extensions_enabled(true);
         if let Some(ua) = &self.user_agent {
             builder = builder.with_user_agent(ua);
         }
@@ -2240,6 +2295,73 @@ impl App {
         self.after_change(wid);
     }
 
+    /// Ask the engine for the installed extensions, for a ferrix://extensions tab.
+    fn list_extensions(&self, tab: TabId) {
+        let Some(t) = self
+            .window_of_tab(tab)
+            .and_then(|w| self.windows[&w].tab(tab))
+        else {
+            return;
+        };
+        let proxy = self.proxy.clone();
+        crate::wv2::list_extensions(&t.webview, move |list| {
+            let _ = proxy.send_event(UserEvent::ExtensionsListed { tab, list });
+        });
+    }
+
+    /// Send the extensions list (with what their manifests say) to a ferrix://extensions tab.
+    fn send_extensions(&mut self, tab: TabId, list: Option<Vec<crate::wv2::ExtensionInfo>>) {
+        let folders = &self.profile(false).settings.extension_folders;
+        // Only what the user added here: the engine also reports its own built-in components.
+        let items: Vec<_> = list
+            .iter()
+            .flatten()
+            .filter(|e| folders.contains_key(&e.id))
+            .map(|e| {
+                let folder = folders.get(&e.id).cloned();
+                let m = folder
+                    .as_deref()
+                    .and_then(|f| crate::extensions::check_folder(std::path::Path::new(f)).ok())
+                    .unwrap_or_default();
+                json!({
+                    "id": e.id, "name": e.name, "enabled": e.enabled,
+                    "version": m.version, "description": m.description,
+                    "folder": folder, "options": m.options.is_some(),
+                })
+            })
+            .collect();
+        self.send_to_tab(
+            tab,
+            json!({"type": "extensions", "supported": list.is_some(), "items": items}),
+        );
+    }
+
+    /// Install an unpacked extension (after checking its manifest).
+    fn add_extension(&mut self, tab: TabId, path: PathBuf) {
+        if let Err(e) = crate::extensions::check_folder(&path) {
+            self.send_to_tab(
+                tab,
+                json!({"type": "extensionAdded", "ok": false, "error": e}),
+            );
+            return;
+        }
+        let Some(t) = self
+            .window_of_tab(tab)
+            .and_then(|w| self.windows[&w].tab(tab))
+        else {
+            return;
+        };
+        let proxy = self.proxy.clone();
+        let p2 = path.clone();
+        crate::wv2::add_extension(&t.webview, &path, move |result| {
+            let _ = proxy.send_event(UserEvent::ExtensionAdded {
+                tab,
+                path: p2,
+                result,
+            });
+        });
+    }
+
     /// Send the sites that have cookies to a (settings) tab.
     fn list_site_data(&self, wid: WindowId, tab: TabId) {
         let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab)) else {
@@ -2811,6 +2933,7 @@ impl App {
                     }
                 }
                 Some((Msg::MenuClose, _)) => self.close_menu(window),
+                Some((Msg::PopupHeight { h }, _)) => self.fit_popup_height(window, h),
                 Some((
                     m @ (Msg::GroupAction { .. }
                     | Msg::TabSearchQuery { .. }
@@ -2923,6 +3046,31 @@ impl App {
             UserEvent::PageMenu(req) => self.open_page_menu(req),
             UserEvent::Screenshot { tab, png } => self.save_screenshot(tab, png),
             UserEvent::OtherInstance(r) => self.open_from_other_instance(target, r),
+            UserEvent::ExtensionsListed { tab, list } => self.send_extensions(tab, list),
+            UserEvent::ExtensionAdded { tab, path, result } => {
+                let msg = match &result {
+                    Ok(info) => {
+                        self.profile_mut(false)
+                            .settings
+                            .extension_folders
+                            .insert(info.id.clone(), path.to_string_lossy().into_owned());
+                        self.profile(false).save_settings();
+                        json!({"type": "extensionAdded", "ok": true, "name": info.name})
+                    }
+                    Err(e) => json!({"type": "extensionAdded", "ok": false, "error": e}),
+                };
+                self.send_to_tab(tab, msg);
+                self.list_extensions(tab);
+            }
+            UserEvent::ExtensionChanged { tab, ok } => {
+                if !ok {
+                    self.send_to_tab(
+                        tab,
+                        json!({"type": "extensionAdded", "ok": false, "error": "That did not work"}),
+                    );
+                }
+                self.list_extensions(tab);
+            }
             UserEvent::PermissionNext { window } => self.show_permission_prompt(window),
             UserEvent::ClearedOnExit { window } => {
                 let _ = std::fs::remove_file(&self.clear_marker);
@@ -3484,6 +3632,8 @@ impl App {
             &mut self.private_context,
             private,
         ))
+        // Same for every webview: they share one engine environment (ferrix://extensions).
+        .with_browser_extensions_enabled(true)
         .with_html(html)
         .with_bounds(bounds)
         .with_visible(false)
@@ -4848,6 +4998,68 @@ impl App {
                     self.list_site_data(wid, tab);
                 }
             }
+            // Extensions live in the normal profile; the page is not offered in private windows.
+            Msg::ExtensionsList if !self.is_private(wid) => {
+                if let Some(tab) = from_tab {
+                    self.list_extensions(tab);
+                }
+            }
+            Msg::ExtensionsAdd { path } if !self.is_private(wid) => {
+                if let Some(tab) = from_tab {
+                    self.add_extension(tab, PathBuf::from(path.trim().trim_matches('"')));
+                }
+            }
+            Msg::ExtensionsBrowse if !self.is_private(wid) => {
+                if let (Some(tab), Some(w)) = (from_tab, self.windows.get(&wid)) {
+                    let owner = HWND(w.window.hwnd() as _);
+                    if let Some(path) = crate::win_dialogs::pick_folder(
+                        owner,
+                        "Pick the folder of an unpacked extension",
+                    ) {
+                        self.add_extension(tab, path);
+                    }
+                }
+            }
+            Msg::ExtensionsRemove { .. } | Msg::ExtensionsEnable { .. }
+                if !self.is_private(wid) =>
+            {
+                let (id, enable) = match msg {
+                    Msg::ExtensionsEnable { id, on } => (id, Some(on)),
+                    Msg::ExtensionsRemove { id } => (id, None),
+                    _ => unreachable!(),
+                };
+                if enable.is_none() {
+                    self.profile_mut(false)
+                        .settings
+                        .extension_folders
+                        .remove(&id);
+                    self.profile(false).save_settings();
+                }
+                if let Some(tab) = from_tab
+                    && let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab))
+                {
+                    let proxy = self.proxy.clone();
+                    crate::wv2::change_extension(&t.webview, &id, enable, move |ok| {
+                        let _ = proxy.send_event(UserEvent::ExtensionChanged { tab, ok });
+                    });
+                }
+            }
+            Msg::ExtensionsOptions { id } if !self.is_private(wid) => {
+                let folder = self
+                    .profile(false)
+                    .settings
+                    .extension_folders
+                    .get(&id)
+                    .cloned();
+                let page = folder
+                    .and_then(|f| crate::extensions::check_folder(std::path::Path::new(&f)).ok())
+                    .and_then(|m| m.options);
+                if let Some(page) = page {
+                    let url = crate::extensions::page_url(&id, &page);
+                    let at = self.windows.get(&wid).map(|w| w.tabs.active_index() + 1);
+                    self.create_tab(wid, &url, at, true);
+                }
+            }
             Msg::SiteDataDelete { site } => {
                 let private = self.is_private(wid);
                 let mut visited: Vec<String> = self
@@ -5032,6 +5244,7 @@ impl App {
             "downloads" => self.open_internal(wid, "downloads"),
             "settings" => self.open_internal(wid, "settings"),
             "shortcuts" => self.open_internal(wid, "shortcuts"),
+            "extensions" => self.open_internal(wid, "extensions"),
             "clearData" => {
                 let url = url_util::internal_to_real("ferrix://settings#clear");
                 self.create_tab(wid, &url, None, true);

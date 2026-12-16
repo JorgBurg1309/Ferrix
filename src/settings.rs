@@ -70,6 +70,8 @@ pub struct Settings {
     pub reader: crate::reader::ReaderPrefs,
     /// Underline misspelled words in text fields.
     pub spell_check: bool,
+    /// Installed extensions: engine id -> the folder it was loaded from.
+    pub extension_folders: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -93,6 +95,7 @@ impl Default for Settings {
             autofill: true,
             reader: Default::default(),
             spell_check: true,
+            extension_folders: Default::default(),
             clear_on_exit: false,
         }
     }

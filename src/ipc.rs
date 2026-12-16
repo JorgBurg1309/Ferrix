@@ -92,6 +92,10 @@ pub enum Msg {
         x: f64,
         y: f64,
     },
+    /// A popup's content height (CSS px), so the popup can be sized to fit.
+    PopupHeight {
+        h: f64,
+    },
     /// The downloads button: show the downloads panel under it.
     DownloadsPanel {
         x: f64,
@@ -310,6 +314,31 @@ pub enum Msg {
         key: String,
         value: serde_json::Value,
     },
+    /// ferrix://extensions: list installed extensions (answered with an "extensions" message).
+    #[serde(rename = "extensions.list")]
+    ExtensionsList,
+    /// Install the unpacked extension in this folder.
+    #[serde(rename = "extensions.add")]
+    ExtensionsAdd {
+        path: String,
+    },
+    /// Pick a folder with the Windows folder dialog, then install it.
+    #[serde(rename = "extensions.browse")]
+    ExtensionsBrowse,
+    #[serde(rename = "extensions.remove")]
+    ExtensionsRemove {
+        id: String,
+    },
+    #[serde(rename = "extensions.enable")]
+    ExtensionsEnable {
+        id: String,
+        on: bool,
+    },
+    /// Open the extension's options page in a new tab.
+    #[serde(rename = "extensions.options")]
+    ExtensionsOptions {
+        id: String,
+    },
     /// Settings: list the sites that have cookies (answered with a "siteData" message).
     #[serde(rename = "siteData.list")]
     SiteDataList,
@@ -376,6 +405,12 @@ impl Msg {
                 | Msg::BookmarksAdd { .. }
                 | Msg::BookmarksImport { .. }
                 | Msg::BookmarksExport
+                | Msg::ExtensionsList
+                | Msg::ExtensionsAdd { .. }
+                | Msg::ExtensionsBrowse
+                | Msg::ExtensionsRemove { .. }
+                | Msg::ExtensionsEnable { .. }
+                | Msg::ExtensionsOptions { .. }
                 | Msg::BookmarksUpdate { .. }
                 | Msg::BookmarksDelete { .. }
                 | Msg::BookmarksMove { .. }

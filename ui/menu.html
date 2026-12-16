@@ -6,6 +6,8 @@
 <style>
   html { background: var(--surface); }
   html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; }
+  /* Scrolls only when the window is too short for the whole menu. */
+  body { overflow-y: auto; box-sizing: border-box; }
   body { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
     padding: 6px; animation: fx-pop 140ms var(--ease); }
   @keyframes fx-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
@@ -24,6 +26,7 @@
   .zoom .seg { display: flex; align-items: center; background: var(--surface-2); border-radius: var(--r-pill); padding: 2px; }
   .zoom .ibtn { width: 30px; height: 28px; border-radius: var(--r-pill); }
   #theme-seg .ibtn.on { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
+  .zoom .ibtn.txt { width: auto; padding: 0 10px; font: inherit; font-size: 12px; color: var(--text); }
   .zoom .pct { width: 46px; text-align: center; font-size: 12px; font-weight: 600; }
   .head { height: 28px; display: flex; align-items: flex-end; padding: 0 10px 4px; font-size: 11px; font-weight: 600;
     color: var(--text-muted); letter-spacing: 0.04em; text-transform: uppercase; }
@@ -62,13 +65,18 @@
 <div class="sep"></div>
 <div class="item" role="menuitem" tabindex="-1" data-a="find"><i data-icon="search"></i><span class="label">Find in page</span><span class="key">Ctrl+F</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-a="pictureInPicture"><i data-icon="pip"></i><span class="label">Picture in picture</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="screenshotVisible"><i data-icon="camera"></i><span class="label">Screenshot</span><span class="key">Ctrl+Shift+S</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="screenshotFull"><i data-icon="file"></i><span class="label">Screenshot of full page</span></div>
+<div class="zoom"><i data-icon="camera"></i><span class="label">Screenshot</span>
+  <div class="seg">
+    <button class="ibtn txt" data-a="screenshotVisible" title="Visible part (Ctrl+Shift+S)" aria-label="Screenshot of the visible part">Visible</button>
+    <button class="ibtn txt" data-a="screenshotFull" title="The whole page, top to bottom" aria-label="Screenshot of the full page">Full page</button>
+  </div>
+</div>
 <div class="item" role="menuitem" tabindex="-1" data-a="print"><i data-icon="print"></i><span class="label">Print</span><span class="key">Ctrl+P</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-a="savePage"><i data-icon="download"></i><span class="label">Save page as</span><span class="key">Ctrl+S</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-a="viewSource"><i data-icon="file"></i><span class="label">View page source</span><span class="key">Ctrl+U</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-a="devtools"><i data-icon="code"></i><span class="label">Developer tools</span><span class="key">F12</span></div>
 <div class="sep"></div>
+<div class="item normal-only" role="menuitem" tabindex="-1" data-a="extensions"><i data-icon="extension"></i><span class="label">Extensions</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-a="settings"><i data-icon="settings"></i><span class="label">Settings</span><span class="key">Ctrl+,</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-a="shortcuts"><i data-icon="keyboard"></i><span class="label">Keyboard shortcuts</span><span class="key">Ctrl+/</span></div>
 <div class="sep"></div>
@@ -83,6 +91,8 @@
   window.menuState = (s) => {
     document.documentElement.classList.toggle("dark", !!s.dark && !s.private);
     document.documentElement.classList.toggle("private", !!s.private);
+    // Extensions run in normal windows only.
+    document.querySelectorAll(".normal-only").forEach((e) => { e.hidden = !!s.private; });
     document.getElementById("pct").textContent = Math.round((s.zoom || 1) * 100) + "%";
     document.getElementById("bm-check").checked = !!s.bookmarksBar;
     document.getElementById("bm-item").setAttribute("aria-checked", !!s.bookmarksBar);
@@ -106,6 +116,17 @@
   const baseState = window.menuState;
   window.menuState = (s) => { baseState(s); renderClosed(s.closed); };
   window.menuState(__STATE__);
+  // Tell the app how tall the menu really is (it opens with an estimate).
+  const reportHeight = () => {
+    const b = document.body, h = b.style.height;
+    b.style.height = "auto";
+    const need = b.offsetHeight;
+    b.style.height = h;
+    post({ cmd: "popupHeight", h: need });
+  };
+  const fullState = window.menuState;
+  window.menuState = (s) => { fullState(s); reportHeight(); };
+  reportHeight();
   document.addEventListener("click", (e) => {
     const el = e.target.closest("[data-a]");
     if (el) { e.preventDefault(); post({ cmd: "menuAction", action: el.dataset.a, keep: !!el.dataset.keep }); }

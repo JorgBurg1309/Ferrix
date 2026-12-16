@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Extensions</title>
+<link rel="stylesheet" href="/_rb/theme.css"><link rel="stylesheet" href="/_rb/common.css">
+<script src="/_rb/icons.js"></script><script src="/_rb/common.js"></script>
+<style>
+  .toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .toolbar input { flex: 1; min-width: 0; }
+  .status { min-height: 20px; margin: -4px 0 10px; font-size: 13px; color: var(--text-muted); }
+  .status.err { color: var(--danger); }
+  .ext { display: flex; align-items: flex-start; gap: 14px; padding: 14px 16px; border-top: 1px solid var(--border); }
+  .ext:first-child { border-top: none; }
+  .ext .ic { width: 36px; height: 36px; border-radius: 10px; flex: none; display: flex; align-items: center; justify-content: center;
+    background: var(--secondary-soft); color: var(--secondary); }
+  .ext .main { flex: 1; min-width: 0; }
+  .ext .name { font-weight: 600; }
+  .ext .ver { color: var(--text-muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
+  .ext .desc { font-size: 13px; margin-top: 2px; }
+  .ext .folder { font-size: 12px; color: var(--text-muted); margin-top: 4px; word-break: break-all; }
+  .ext .acts { display: flex; gap: 6px; margin-top: 10px; }
+  .ext.off .name, .ext.off .desc { color: var(--text-muted); }
+  .help { padding: 14px 16px; font-size: 13px; color: var(--text-muted); line-height: 1.5; }
+</style></head>
+<body>
+<header class="top">
+  <h1>Extensions</h1>
+</header>
+<main>
+  <div class="toolbar">
+    <input type="text" id="path" placeholder="Folder of an unpacked extension (with manifest.json)" aria-label="Extension folder">
+    <button class="btn" id="load">Load</button>
+    <button class="btn primary" id="browse">Load unpacked…</button>
+  </div>
+  <div class="status" id="status" role="status" aria-live="polite"></div>
+  <div class="card"><div id="list"></div></div>
+  <div class="card"><div class="help">Ferrix can run extensions made for other modern browsers (Manifest V3, unpacked).
+    Their content scripts and background work run as usual; toolbar buttons and pop-ups of extensions are not shown.
+    Extensions only run in normal windows, not in private ones.</div></div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const status = (text, err) => { $("status").textContent = text || ""; $("status").classList.toggle("err", !!err); };
+  const btn = (act, label, extra) => '<button class="btn ' + (extra || "") + '" data-act="' + act + '">' + label + "</button>";
+
+  rb.on("extensions", (m) => {
+    if (!m.supported) {
+      $("list").innerHTML = '<div class="empty">This version of the web engine cannot run extensions.</div>';
+      $("browse").disabled = $("load").disabled = true;
+      return;
+    }
+    $("list").innerHTML = m.items.length ? m.items.map((e) =>
+      '<div class="ext' + (e.enabled ? "" : " off") + '" data-id="' + rb.esc(e.id) + '">' +
+      '<div class="ic">' + fxIcon("extension", 20) + "</div>" +
+      '<div class="main"><div class="name">' + rb.esc(e.name) + (e.version ? '<span class="ver">' + rb.esc(e.version) + "</span>" : "") + "</div>" +
+      (e.description ? '<div class="desc">' + rb.esc(e.description) + "</div>" : "") +
+      (e.folder ? '<div class="folder">' + rb.esc(e.folder) + "</div>" : "") +
+      '<div class="acts">' + (e.options && e.enabled ? btn("options", "Options") : "") + btn("remove", "Remove", "danger") + "</div></div>" +
+      '<input type="checkbox" class="toggle" data-act="enable" aria-label="' + (e.enabled ? "Turn off " : "Turn on ") + rb.esc(e.name) + '"' +
+      (e.enabled ? " checked" : "") + "></div>").join("")
+      : '<div class="empty">No extensions yet. Load the folder of an unpacked extension to add one.</div>';
+  });
+  rb.on("extensionAdded", (m) => {
+    status(m.ok ? "Added " + m.name : "Could not load the extension: " + m.error, !m.ok);
+    if (m.ok) $("path").value = "";
+  });
+
+  $("list").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-act]");
+    if (!b) return;
+    const id = b.closest(".ext").dataset.id;
+    if (b.dataset.act === "enable") rb.send({ cmd: "extensions.enable", id, on: b.checked });
+    else rb.send({ cmd: "extensions." + b.dataset.act, id });
+    if (b.dataset.act === "remove") status("Removed");
+  });
+  const load = () => { const p = $("path").value.trim(); if (p) { status("Loading…"); rb.send({ cmd: "extensions.add", path: p }); } };
+  $("load").onclick = load;
+  $("path").addEventListener("keydown", (e) => { if (e.key === "Enter") load(); });
+  $("browse").onclick = () => rb.send({ cmd: "extensions.browse" });
+  rb.send({ cmd: "extensions.list" });
+</script>
+</body></html>
