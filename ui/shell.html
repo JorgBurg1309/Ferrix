@@ -614,15 +614,32 @@
       }
     },
     /** Index a tab dropped at client (x, y) gets in this window's tab strip. */
+    // A tab from another window let go at (x, y) over this strip: "index,group" (group empty
+    // outside every group). Over a group's track it goes into the group: at its start on the
+    // label, else after the members whose middle the pointer passed (at the end when collapsed).
+    // Rust decides the final membership (tab_groups::drop_group).
     dropIndex(x, y) {
-      const tabs = [...$("tabs").querySelectorAll(".tab")];
-      const v = vertical();
-      let i = 0;
-      for (const t of tabs) {
-        const r = t.getBoundingClientRect();
-        if ((v ? y : x) > (v ? r.top + r.height / 2 : r.left + r.width / 2)) i++;
+      const T = $("tabs"), v = vertical(), p = v ? y : x;
+      const all = [...T.querySelectorAll(".tab")];
+      const mid = (r) => (v ? r.top + r.height / 2 : r.left + r.width / 2);
+      const after = (el) => all.indexOf(el) + 1;
+      for (const tr of T.querySelectorAll(".gtrack")) {
+        const r = tr.getBoundingClientRect();
+        if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+        const gid = tr.querySelector(".gchip").dataset.gid;
+        const members = [...tr.querySelectorAll(".tab")];
+        if (tr.classList.contains("closed")) return after(members[members.length - 1]) + "," + gid;
+        let i = all.indexOf(members[0]);
+        for (const m of members) if (p > mid(m.getBoundingClientRect())) i = after(m);
+        return i + "," + gid;
       }
-      return i;
+      let i = all.filter((t) => t.classList.contains("pinned")).length;
+      for (const c of T.children) {
+        const tab = c.classList.contains("tab") && !c.classList.contains("pinned");
+        if (!tab && !c.classList.contains("gtrack")) continue;
+        if (p > mid(c.getBoundingClientRect())) i = after(tab ? c : [...c.querySelectorAll(".tab")].pop());
+      }
+      return i + ",";
     },
     // F6 / Shift+F6 panes, in order: address bar, tab strip, bookmarks bar (when shown); then the page.
     panes() {

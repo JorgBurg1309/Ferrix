@@ -115,6 +115,7 @@ pub enum UserEvent {
         to: WindowId,
         tab: TabId,
         index: usize,
+        group: Option<GroupId>,
     },
     /// Memory saver: time to look for background tabs to suspend.
     MemoryTick,
@@ -766,12 +767,15 @@ impl App {
             let _ = self.windows[&dst]
                 .chrome
                 .evaluate_script_with_callback(&js, move |r| {
-                    let index = r.trim().parse::<usize>().unwrap_or(usize::MAX);
+                    // "index,group" (group empty when the drop is outside every group).
+                    let r = r.trim().trim_matches('"');
+                    let (i, g) = r.split_once(',').unwrap_or((r, ""));
                     let _ = proxy.send_event(UserEvent::TabDropIndex {
                         from: wid,
                         to: dst,
                         tab: id,
-                        index,
+                        index: i.parse::<usize>().unwrap_or(usize::MAX),
+                        group: g.parse().ok(),
                     });
                 });
         } else {
@@ -779,8 +783,17 @@ impl App {
         }
     }
 
-    /// Move a tab (live webview) from one window into another at `index`.
-    fn move_tab_to_window(&mut self, from: WindowId, to: WindowId, id: TabId, index: usize) {
+    /// Move a tab (live webview) from one window into another at `index`. It leaves its
+    /// group; in the target window it joins a group only by `tab_groups::drop_group` (dropped
+    /// inside that group's range, or at its edge where the target strip showed `group`).
+    fn move_tab_to_window(
+        &mut self,
+        from: WindowId,
+        to: WindowId,
+        id: TabId,
+        index: usize,
+        group: Option<GroupId>,
+    ) {
         if from == to || !self.windows.contains_key(&to) {
             return;
         }
@@ -798,7 +811,18 @@ impl App {
         let source_empty = w.tabs.is_empty();
         let dw = self.windows.get_mut(&to).expect("checked above");
         tab.engine.reparent(dw.window.hwnd());
-        let index = index.min(dw.tabs.len());
+        let pinned = tab.pinned;
+        let index = if pinned {
+            index.min(dw.pinned_count())
+        } else {
+            index.clamp(dw.pinned_count(), dw.tabs.len())
+        };
+        if !pinned {
+            tab.group = crate::tab_groups::drop_group(&dw.group_seq(), index, group);
+            if let Some(g) = tab.group.and_then(|g| dw.group_mut(g)) {
+                g.collapsed = false;
+            }
+        }
         dw.tabs.insert(index, tab);
         dw.layout();
         self.activate_index(to, index);
@@ -3594,7 +3618,8 @@ impl App {
                 to,
                 tab,
                 index,
-            } => self.move_tab_to_window(from, to, tab, index),
+                group,
+            } => self.move_tab_to_window(from, to, tab, index, group),
             UserEvent::TitleChanged { tab, title } => {
                 if let Some(wid) = self.window_of_tab(tab) {
                     if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) {
@@ -4693,10 +4718,10 @@ impl App {
         self.after_change(wid);
     }
 
-    /// A tab dropped after a drag in the tab strip: move it to `index` and into `group` (or
-    /// out of any group). Pinned tabs stay among the pinned ones and never join a group; a
-    /// drop that would split a group (the strip never sends one) is undone. A group the tab
-    /// joins opens if it was collapsed.
+    /// A tab dropped after a drag in the tab strip: move it to `index`; its group follows
+    /// `tab_groups::drop_group` (inside a group's range it joins, outside it has none; `group`
+    /// is what the strip showed). Pinned tabs stay among the pinned ones and never join a
+    /// group. A group the tab joins opens if it was collapsed.
     fn place_tab(&mut self, wid: WindowId, id: TabId, index: usize, group: Option<GroupId>) {
         let Some(w) = self.windows.get_mut(&wid) else {
             return;
@@ -4708,16 +4733,18 @@ impl App {
         let group = group.filter(|g| !pinned && w.groups.iter().any(|x| x.id == *g));
         let old_group = w.tabs.get(from).and_then(|t| t.group);
         let to = crate::tabs::clamp_to_section(index, w.pinned_count(), w.tabs.len(), pinned);
+        let mut seq = w.group_seq();
+        seq.remove(from);
+        let group = if pinned {
+            None
+        } else {
+            crate::tab_groups::drop_group(&seq, to, group)
+        };
         w.tabs.move_tab(from, to);
         if let Some(t) = w.tabs.get_mut(to) {
             t.group = group;
         }
-        if !crate::tab_groups::all_contiguous(&w.group_seq()) {
-            w.tabs.move_tab(to, from);
-            if let Some(t) = w.tabs.get_mut(from) {
-                t.group = old_group;
-            }
-        } else if group != old_group
+        if group != old_group
             && let Some(g) = group.and_then(|g| w.group_mut(g))
         {
             g.collapsed = false;
@@ -5210,24 +5237,14 @@ impl App {
                     );
                 }
             }
+            // Keyboard / script moves: the tab keeps its own group where it still touches it.
             Msg::MoveTab { id, index } => {
-                if let Some(w) = self.windows.get_mut(&wid)
-                    && let Some(from) = w.tab_index(id)
-                {
-                    let pinned = w.tabs.get(from).is_some_and(|t| t.pinned);
-                    let to = crate::tabs::clamp_to_section(
-                        index,
-                        w.pinned_count(),
-                        w.tabs.len(),
-                        pinned,
-                    );
-                    w.tabs.move_tab(from, to);
-                    let seq = w.group_seq();
-                    if let Some(t) = w.tabs.get_mut(to) {
-                        t.group = crate::tab_groups::group_after_move(&seq, to);
-                    }
-                }
-                self.after_change(wid);
+                let own = self
+                    .windows
+                    .get(&wid)
+                    .and_then(|w| w.tab(id))
+                    .and_then(|t| t.group);
+                self.place_tab(wid, id, index, own);
             }
             Msg::PlaceTab { id, index, group } => self.place_tab(wid, id, index, group),
             Msg::SetTabEngine { engine } => {

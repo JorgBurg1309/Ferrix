@@ -72,7 +72,34 @@ pub fn join_index(seq: &[Option<GroupId>], from: usize, group: GroupId) -> Optio
     Some(if from < last { last } else { last + 1 })
 }
 
+/// The group a tab gets when it is dropped at `index` of a strip (`seq`: the group of every
+/// other tab, in order, without the dropped tab). `requested` is the group the strip showed
+/// the tab in when it was let go (its tinted track ran on past the tab), or `None`.
+///
+/// * Inside a group's range (the same group on both sides) the tab joins that group: a group
+///   is never split.
+/// * At a group's edge (just after its label, or just after its last tab) the tab joins only
+///   if the strip showed it inside the group; otherwise it is outside: no group.
+/// * Anywhere else it has no group.
+pub fn drop_group(
+    seq: &[Option<GroupId>],
+    index: usize,
+    requested: Option<GroupId>,
+) -> Option<GroupId> {
+    let left = index
+        .checked_sub(1)
+        .and_then(|i| seq.get(i))
+        .copied()
+        .flatten();
+    let right = seq.get(index).copied().flatten();
+    if left.is_some() && left == right {
+        return left;
+    }
+    requested.filter(|g| left == Some(*g) || right == Some(*g))
+}
+
 /// Whether every group's tabs sit next to each other (`seq`: group of every tab in order).
+#[cfg(test)]
 pub fn all_contiguous(seq: &[Option<GroupId>]) -> bool {
     let mut seen: Vec<GroupId> = Vec::new();
     let mut prev = None;
@@ -88,26 +115,6 @@ pub fn all_contiguous(seq: &[Option<GroupId>]) -> bool {
         }
     }
     true
-}
-
-/// The group a tab belongs to after it was moved to `idx` (seq is already in the new
-/// order and `seq[idx]` is the tab's current group). A tab dropped inside another group
-/// joins it; a tab dragged away from its own group leaves it.
-pub fn group_after_move(seq: &[Option<GroupId>], idx: usize) -> Option<GroupId> {
-    let left = idx
-        .checked_sub(1)
-        .and_then(|i| seq.get(i))
-        .copied()
-        .flatten();
-    let right = seq.get(idx + 1).copied().flatten();
-    let own = seq.get(idx).copied().flatten();
-    if left.is_some() && left == right {
-        return left;
-    }
-    match own {
-        Some(g) if left == Some(g) || right == Some(g) => Some(g),
-        _ => None,
-    }
 }
 
 /// Group ids that have no member tab.
@@ -158,20 +165,6 @@ mod tests {
     }
 
     #[test]
-    fn moving_tabs_joins_or_leaves_groups() {
-        // Dropped between two members of group 1.
-        assert_eq!(group_after_move(&[Some(1), None, Some(1)], 1), Some(1));
-        // Still next to its own group.
-        assert_eq!(group_after_move(&[Some(2), Some(2), None], 1), Some(2));
-        assert_eq!(group_after_move(&[None, Some(2), Some(2)], 1), Some(2));
-        // Dragged away from its group.
-        assert_eq!(group_after_move(&[Some(2), None, Some(2)], 0), None);
-        assert_eq!(group_after_move(&[None, Some(3), None], 1), None);
-        // Dropped inside another group: joins it.
-        assert_eq!(group_after_move(&[Some(1), Some(2), Some(1)], 1), Some(1));
-    }
-
-    #[test]
     fn colors_and_names() {
         assert_eq!(next_color(&[]), "blue");
         assert_eq!(next_color(&[g(1, "blue"), g(2, "red")]), "yellow");
@@ -190,6 +183,56 @@ mod tests {
         assert_eq!(activate_on_collapse(&seq, &[2], 1, 1), Some(4));
         assert_eq!(activate_on_collapse(&[None, Some(1)], &[], 1, 1), Some(0));
         assert_eq!(activate_on_collapse(&[Some(1), Some(1)], &[], 0, 1), None);
+    }
+
+    #[test]
+    fn drop_group_membership() {
+        let (a, b) = (Some(1), Some(2));
+        // Strip without the dragged tab: x [a a] y [b]
+        let seq = [None, a, a, None, b];
+        // Before the group's label: outside, whatever the strip asked for.
+        assert_eq!(drop_group(&seq, 1, None), None);
+        // Just after the label (start of the group's range): joins only when asked.
+        assert_eq!(drop_group(&seq, 1, Some(1)), Some(1));
+        // Between two members: always joins (a group is never split).
+        assert_eq!(drop_group(&seq, 2, None), Some(1));
+        assert_eq!(drop_group(&seq, 2, Some(2)), Some(1));
+        // After the last member: outside unless the track ran on past the tab.
+        assert_eq!(drop_group(&seq, 3, None), None);
+        assert_eq!(drop_group(&seq, 3, Some(1)), Some(1));
+        // A group that isn't next to the drop point can't be joined there.
+        assert_eq!(drop_group(&seq, 0, Some(1)), None);
+        assert_eq!(drop_group(&seq, 4, Some(1)), None);
+        // Between two different groups: either one, or none.
+        let seq = [a, b];
+        assert_eq!(drop_group(&seq, 1, None), None);
+        assert_eq!(drop_group(&seq, 1, Some(2)), Some(2));
+        assert_eq!(drop_group(&seq, 1, Some(1)), Some(1));
+        // Ends of the strip and an empty strip.
+        assert_eq!(drop_group(&[a], 1, None), None);
+        assert_eq!(drop_group(&[a], 0, Some(1)), Some(1));
+        assert_eq!(drop_group(&[], 0, Some(1)), None);
+    }
+
+    /// Every drop position and request on a few strips keeps every group in one piece.
+    #[test]
+    fn drops_never_split_a_group() {
+        let strips: [&[Option<GroupId>]; 4] = [
+            &[None, Some(1), Some(1), None, Some(2)],
+            &[Some(1), Some(1), Some(1)],
+            &[Some(1), Some(2), Some(2), None],
+            &[None, None],
+        ];
+        for seq in strips {
+            for index in 0..=seq.len() {
+                for req in [None, Some(1), Some(2), Some(3)] {
+                    let g = drop_group(seq, index, req);
+                    let mut after = seq.to_vec();
+                    after.insert(index, g);
+                    assert!(all_contiguous(&after), "{seq:?} at {index} asking {req:?}");
+                }
+            }
+        }
     }
 
     #[test]
