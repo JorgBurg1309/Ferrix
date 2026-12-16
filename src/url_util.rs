@@ -362,6 +362,19 @@ pub fn view_source_url(url: &str) -> Option<String> {
         .then(|| format!("view-source:{url}"))
 }
 
+/// True when `title` is the window title the engine gives the developer tools window of a page at
+/// `url` ("DevTools - " + the address without "http://" / "https://").
+pub fn is_devtools_title_for(title: &str, url: &str) -> bool {
+    let Some(rest) = title.strip_prefix("DevTools - ") else {
+        return false;
+    };
+    let bare = url
+        .strip_prefix("https://")
+        .or_else(|| url.strip_prefix("http://"))
+        .unwrap_or(url);
+    rest == bare || rest == url
+}
+
 /// The site a web address belongs to, for grouping (host without "www."); None for
 /// anything but http(s) pages.
 pub fn site_key(url: &str) -> Option<String> {
@@ -411,6 +424,30 @@ mod tests {
         assert_eq!(view_source_url("http://ferrix.settings/"), None);
         assert_eq!(view_source_url("view-source:https://a.test/"), None);
         assert_eq!(view_source_url("about:blank"), None);
+    }
+
+    #[test]
+    fn devtools_titles() {
+        assert!(is_devtools_title_for(
+            "DevTools - 127.0.0.1:8765/page",
+            "http://127.0.0.1:8765/page"
+        ));
+        assert!(is_devtools_title_for(
+            "DevTools - example.com/",
+            "https://example.com/"
+        ));
+        assert!(is_devtools_title_for(
+            "DevTools - file:///C:/a.html",
+            "file:///C:/a.html"
+        ));
+        assert!(!is_devtools_title_for(
+            "DevTools - example.com/a",
+            "https://example.com/"
+        ));
+        assert!(!is_devtools_title_for(
+            "example.com/",
+            "https://example.com/"
+        ));
     }
 
     #[test]

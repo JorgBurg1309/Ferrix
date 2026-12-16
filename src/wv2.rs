@@ -827,3 +827,60 @@ pub fn attach_save_as(webview: &WebView, tab: crate::window::TabId) {
         );
     }
 }
+
+/// The developer tools window of this page, if open. wry has no way to ask (its
+/// `is_devtools_open` always says false on Windows), so this looks for a visible top-level window
+/// of the tab's browser process titled "DevTools - <page address>".
+pub fn devtools_window(webview: &WebView) -> Option<windows::Win32::Foundation::HWND> {
+    use windows::Win32::Foundation::{HWND, LPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible,
+    };
+    struct Search {
+        pid: u32,
+        url: String,
+        found: Option<HWND>,
+    }
+    unsafe extern "system" fn visit(hwnd: HWND, lp: LPARAM) -> windows::core::BOOL {
+        let s = unsafe { &mut *(lp.0 as *mut Search) };
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        if pid != s.pid || !unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            return true.into();
+        }
+        let mut buf = [0u16; 1024];
+        let n = unsafe { GetWindowTextW(hwnd, &mut buf) };
+        let title = String::from_utf16_lossy(&buf[..n.max(0) as usize]);
+        if crate::url_util::is_devtools_title_for(&title, &s.url) {
+            s.found = Some(hwnd);
+            return false.into();
+        }
+        true.into()
+    }
+    unsafe {
+        let core = webview.webview();
+        let mut pid = 0u32;
+        core.BrowserProcessId(&mut pid).ok()?;
+        let mut url = PWSTR::null();
+        core.Source(&mut url).ok()?;
+        let mut s = Search {
+            pid,
+            url: take_pwstr(url),
+            found: None,
+        };
+        let _ = EnumWindows(Some(visit), LPARAM(&mut s as *mut Search as isize));
+        s.found
+    }
+}
+
+/// Open the developer tools for the page, or close them when they are open.
+pub fn toggle_devtools(webview: &WebView) {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
+    match devtools_window(webview) {
+        Some(hwnd) => unsafe {
+            let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+        },
+        None => webview.open_devtools(),
+    }
+}

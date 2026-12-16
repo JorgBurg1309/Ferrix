@@ -2898,6 +2898,7 @@ impl App {
                         "thumb": t.thumb.as_ref().map(String::len),
                         "canBack": t.can_back, "canForward": t.can_forward,
                         "pinned": t.pinned, "muted": t.muted, "audible": t.audible,
+                        "devtools": crate::wv2::devtools_window(&t.webview).is_some(),
                     })).collect::<Vec<_>>(),
                 })
             })
@@ -4796,11 +4797,7 @@ impl App {
             }
             "devtools" => {
                 if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
-                    if t.webview.is_devtools_open() {
-                        t.webview.close_devtools();
-                    } else {
-                        t.webview.open_devtools();
-                    }
+                    crate::wv2::toggle_devtools(&t.webview);
                 }
             }
             "print" => {
