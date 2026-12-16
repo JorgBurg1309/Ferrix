@@ -18,6 +18,10 @@ const rb = {
     if (same(d, y)) return "Yesterday - " + label;
     return label;
   },
+  /** Shared empty state: icon, title, hint (theme.css .empty-state). */
+  empty(icon, title, hint) {
+    return '<div class="empty-state">' + fxIcon(icon, 32) + "<b>" + rb.esc(title) + "</b>" + (hint ? "<span>" + rb.esc(hint) + "</span>" : "") + "</div>";
+  },
   debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; },
 };
 // Rust calls this with {type, ...}.
@@ -37,8 +41,11 @@ window.rbReceive = (msg) => {
   const page = location.hostname.replace(/^ferrix\./, "");
   const names = { history: "history", bookmarks: "bookmarks", downloads: "download", settings: "settings", shortcuts: "keyboard", extensions: "extension", engines: "code" };
   if (names[page]) {
-    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#C8622F" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-      '<rect x="1" y="1" width="22" height="22" rx="6" fill="#1A7F86" stroke="none" opacity="0.16"/>' +
+    // Brand colors come from theme.css (an icon data URL cannot use CSS variables).
+    const css = getComputedStyle(document.documentElement);
+    const copper = css.getPropertyValue("--brand-copper").trim(), teal = css.getPropertyValue("--brand-teal").trim();
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="' + copper + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+      '<rect x="1" y="1" width="22" height="22" rx="6" fill="' + teal + '" stroke="none" opacity="0.16"/>' +
       FX_ICONS[names[page]] + "</svg>";
     const link = document.createElement("link");
     link.rel = "icon";

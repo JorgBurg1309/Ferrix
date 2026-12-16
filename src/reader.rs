@@ -55,7 +55,7 @@ impl ReaderPrefs {
 pub fn toggle_script(token: &str, prefs: &ReaderPrefs) -> String {
     let p = ReaderPrefs::from_page(prefs.size.into(), &prefs.theme, &prefs.font);
     let json = serde_json::to_string(&p).unwrap_or_else(|_| "null".into());
-    READER_JS
+    crate::design_tokens::inline(READER_JS)
         .replace(
             "\"__RB_TOKEN__\"",
             &serde_json::to_string(token).unwrap_or_default(),

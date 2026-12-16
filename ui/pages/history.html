@@ -3,11 +3,10 @@
 <link rel="stylesheet" href="/_rb/theme.css"><link rel="stylesheet" href="/_rb/common.css">
 <script src="/_rb/icons.js"></script><script src="/_rb/common.js"></script>
 <style>
-  .day h2 { font-size: 13px; }
+  .day h2 { font-size: var(--fs-sm); }
   .row .del { visibility: hidden; }
   .row:hover .del { visibility: visible; }
-  .toolbar { display: flex; justify-content: flex-end; gap: 8px; margin-bottom: 12px; }
-  .count { color: var(--muted); font-size: 12px; margin-right: auto; align-self: center; }
+  .count { color: var(--muted); font-size: var(--fs-xs); margin-right: auto; align-self: center; }
 </style></head>
 <body>
 <header class="top">
@@ -38,8 +37,9 @@
     document.getElementById("count").textContent =
       m.entries.length ? m.entries.length + (m.truncated ? "+" : "") + " result" + (m.entries.length === 1 ? "" : "s") : "";
     if (!m.entries.length) {
-      list.innerHTML = '<div class="card"><div class="empty">' +
-        (q.value ? "No search results found" : "Your browsing history appears here") + '</div></div>';
+      list.innerHTML = '<div class="card">' + (q.value
+        ? rb.empty("search", "No matches", "Nothing in your history matches \u201c" + q.value + "\u201d.")
+        : rb.empty("history", "No history yet", "Pages you visit show up here.")) + "</div>";
       return;
     }
     let html = "", day = null;

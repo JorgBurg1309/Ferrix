@@ -1,49 +1,53 @@
 /* Layout and components of the ferrix:// pages, on top of theme.css (DESIGN.md). */
 :root { --panel: var(--surface); --muted: var(--text-muted); --input: var(--surface-2); }
-body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
+body { margin: 0; background: var(--bg); color: var(--text); font: var(--fs-md)/1.45 var(--font); }
 a { color: var(--secondary); }
 h1, h2, h3 { font-family: var(--font-display); }
 
 /* Page header: Ferrix mark, title, search pill. */
-header.top { display: flex; align-items: center; gap: 20px; padding: 14px 32px; position: sticky; top: 0; z-index: 5;
-  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--border); }
+/* The header lines up with the content column below it (same width on every page). */
+header.top { display: flex; align-items: center; gap: var(--sp-3); height: 68px; position: sticky; top: 0; z-index: 5;
+  padding: 0 max(var(--page-pad), calc((100% - var(--page-w)) / 2 + var(--page-pad)));
+  background: var(--bg); border-bottom: 1px solid var(--border); }
 header.top .mark { width: 26px; height: 26px; flex: none; }
-header.top h1 { font-size: 20px; font-weight: 600; margin: 0; min-width: 150px; letter-spacing: -0.01em; }
-.search { flex: 0 1 560px; display: flex; align-items: center; gap: 10px; background: var(--surface); border: 1px solid var(--border);
-  border-radius: var(--r-pill); padding: 0 16px; height: 40px; transition: border-color 120ms, box-shadow 120ms; }
+header.top h1 { font-size: var(--fs-xl); font-weight: var(--fw-semibold); margin: 0; letter-spacing: -0.01em; white-space: nowrap; }
+/* Page search: the shared .field component, pushed to the right end of the header. */
+.search { display: flex; align-items: center; gap: 10px; flex: 0 1 380px; margin-left: auto; height: var(--h-ctl-lg); padding: 0 var(--sp-4);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-pill); color: var(--text-muted);
+  transition: border-color var(--dur-fast) ease-out, box-shadow var(--dur-fast) ease-out; }
+.search:hover { border-color: var(--border-strong); }
 .search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-.search input { flex: 1; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 15px;
+.search input { flex: 1; min-width: 0; border: none !important; outline: none; background: transparent !important; color: var(--text); font-size: var(--fs-md);
   height: 100%; padding: 0; box-shadow: none !important; }
-.search .fx-icon { color: var(--text-muted); }
 
-main { max-width: 880px; margin: 24px auto; padding: 0 32px 48px; }
+main { max-width: var(--page-w); margin: var(--sp-5) auto; padding: 0 var(--page-pad) var(--sp-7); }
+/* Toolbar above a list: count/status on the left, actions on the right. */
+.toolbar { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); margin-bottom: var(--sp-3); min-height: var(--h-ctl); }
 .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-card); overflow: hidden; margin-bottom: 16px; }
-.card h2 { font-size: 13px; font-weight: 600; margin: 0; padding: 16px 18px 6px; color: var(--text-muted); letter-spacing: 0.02em; }
-.row { display: flex; align-items: center; gap: 12px; padding: 8px 18px; min-height: 46px; transition: background-color 120ms; }
+.card h2 { font-size: var(--fs-sm); font-weight: var(--fw-semibold); margin: 0; padding: var(--sp-4) 18px 6px; color: var(--text-muted); }
+.row { display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-2) 18px; min-height: 46px; transition: background-color var(--dur-fast) ease-out; }
 .row:hover { background: var(--hover); }
 .row img.fav, .row .fav { width: 16px; height: 16px; flex: none; }
 .row .main { flex: 1; min-width: 0; }
 .row .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .title a { color: var(--text); text-decoration: none; }
 .row .title a:hover { text-decoration: underline; }
-.row .sub { color: var(--text-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.row .time { color: var(--text-muted); font-size: 12px; flex: none; width: 70px; font-variant-numeric: tabular-nums; }
+.row .sub { color: var(--text-muted); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .time { color: var(--text-muted); font-size: var(--fs-xs); flex: none; width: 70px; font-variant-numeric: tabular-nums; }
 
-/* Legacy button classes used by the pages map onto the shared components. */
-button.btn { cursor: pointer; }
-button.icon { border: none; background: transparent; color: var(--text-muted); width: 32px; height: 32px; border-radius: var(--r-btn);
-  cursor: pointer; display: flex; align-items: center; justify-content: center; flex: none; transition: background-color 120ms, color 120ms; }
-button.icon:hover { background: var(--press); color: var(--text); }
-.empty { color: var(--text-muted); text-align: center; padding: 56px 16px; }
-.empty .fx-icon { margin: 0 auto 12px; color: var(--border-strong); }
+/* Row icon buttons (remove, edit, ...): the shared .ibtn look. */
+button.icon { border: none; background: transparent; color: var(--text-muted); width: var(--h-ctl); height: var(--h-ctl); border-radius: var(--r-btn); padding: 0;
+  cursor: pointer; display: flex; align-items: center; justify-content: center; flex: none; transition: background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out; }
+button.icon:hover { background: var(--hover); color: var(--text); }
+button.icon:active { background: var(--press); }
 input[type=text], input[type=url], select { min-width: 0; }
 input[type=radio], input[type=checkbox]:not(.toggle) { accent-color: var(--accent); width: 16px; height: 16px; margin: 0; }
 .muted { color: var(--text-muted); }
 
 /* Toggle (checkbox styled as a switch). */
 .toggle { width: 38px; height: 22px; appearance: none; -webkit-appearance: none; background: var(--surface-3); border: 1px solid var(--border-strong);
-  border-radius: var(--r-pill); position: relative; cursor: pointer; flex: none; margin: 0; transition: background-color 150ms var(--ease); }
+  border-radius: var(--r-pill); position: relative; cursor: pointer; flex: none; margin: 0; transition: background-color var(--dur-base) var(--ease); }
 .toggle::after { content: ""; position: absolute; width: 14px; height: 14px; border-radius: 50%; background: var(--text-muted); top: 3px; left: 3px;
-  transition: transform 150ms var(--ease), background-color 150ms; }
+  transition: transform var(--dur-base) var(--ease), background-color var(--dur-base); }
 .toggle:checked { background: var(--accent); border-color: var(--accent); }
 .toggle:checked::after { transform: translateX(16px); background: var(--on-accent); }

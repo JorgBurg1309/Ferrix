@@ -82,3 +82,13 @@ function fxIcons(root) {
     el.outerHTML = fxIcon(el.dataset.icon, Number(el.dataset.size) || 18, el.className);
   });
 }
+
+/** Popups (`<body class="popover">`): tell the app how tall the content really is, so the popup
+ *  window fits it exactly (it opens with an estimate). */
+function fxFitPopup() {
+  const b = document.body, h = b.style.height;
+  b.style.height = "auto";
+  const need = b.offsetHeight;
+  b.style.height = h;
+  window.ipc.postMessage(JSON.stringify({ cmd: "popupHeight", h: need }));
+}

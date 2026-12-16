@@ -50,8 +50,22 @@ pub fn asset(page: &str, path: &str) -> Option<(&'static str, &'static str)> {
 /// `with_html` (the window UI and the menu popup have no URL to fetch them from).
 pub fn compose(html: &str) -> String {
     html.replace("/*@THEME@*/", THEME_CSS)
-        .replace("//@ICONS@", ICONS_JS)
+        .replace("//@ICONS@", &icons_js())
         .replace("<!--@LOGO@-->", LOGO_SVG)
+}
+
+/// The shared icon script, preceded by a line that switches animations off (`reduce-motion`
+/// on `<html>`, see theme.css) when Windows' "Animation effects" setting is off. Every UI
+/// document (window UI, popups, ferrix:// pages, error pages) loads this script.
+pub fn icons_js() -> String {
+    motion_prelude(crate::frame::animations_enabled()) + ICONS_JS
+}
+
+fn motion_prelude(animations: bool) -> String {
+    format!(
+        "if ({}) document.documentElement.classList.add(\"reduce-motion\");\n",
+        !animations
+    )
 }
 
 /// Custom protocol handler for `rb` (`http://ferrix.<page>/<path>` on Windows).
@@ -59,6 +73,14 @@ pub fn handle(request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
     let uri = request.uri();
     let host = uri.host().unwrap_or_default();
     let page = host.strip_prefix("ferrix.").unwrap_or(host);
+    if uri.path() == "/_rb/icons.js" {
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "text/javascript; charset=utf-8")
+            .header(header::CACHE_CONTROL, "no-store")
+            .body(Cow::Owned(icons_js().into_bytes()))
+            .unwrap();
+    }
     match asset(page, uri.path()) {
         Some((mime, body)) => Response::builder()
             .status(StatusCode::OK)
@@ -85,6 +107,13 @@ pub fn handle(request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn motion_prelude_follows_the_setting() {
+        assert!(motion_prelude(false).starts_with("if (true)"));
+        assert!(motion_prelude(true).starts_with("if (false)"));
+        assert!(compose("<script>//@ICONS@</script>").contains("reduce-motion"));
+    }
 
     #[test]
     fn serves_known_pages_and_assets() {

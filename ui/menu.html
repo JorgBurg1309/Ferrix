@@ -4,61 +4,37 @@
 /*@THEME@*/
 </style>
 <style>
-  html { background: var(--surface); }
-  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; }
   /* Scrolls only when the window is too short for the whole menu. */
-  body { overflow-y: auto; box-sizing: border-box; }
-  body { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
-    padding: 6px; animation: fx-pop 140ms var(--ease); }
-  @keyframes fx-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-  .item { display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 10px; border-radius: var(--r-btn); cursor: default;
-    color: var(--text); transition: background-color 120ms ease-out; }
-  .item .fx-icon { color: var(--text-muted); }
-  .item:hover, .item:focus-visible { background: var(--hover); outline: none; }
-  /* Not available in the active tab's engine: greyed out, the reason is the tooltip. */
-  .item.off { color: var(--text-muted); }
-  .item.off .fx-icon, .item.off .key { opacity: 0.55; }
-  .item.off:hover { background: transparent; }
-  .item:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
-  .item .label { flex: 1; }
-  .item .key { color: var(--text-muted); font-size: 12px; }
+  body.popover { overflow-y: auto; }
+  .page[hidden] { display: none; }
+  .page.in { animation: fx-slide var(--dur-base) var(--ease); }
+  .page.back.in { animation-name: fx-slide-back; }
+  @keyframes fx-slide { from { opacity: 0; transform: translateX(8px); } to { opacity: 1; transform: none; } }
+  @keyframes fx-slide-back { from { opacity: 0; transform: translateX(-8px); } to { opacity: 1; transform: none; } }
   .item .switch { pointer-events: none; transform: scale(0.85); }
-  .sep { height: 1px; background: var(--border); margin: 4px 6px; }
-  .zoom { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 4px 0 10px; }
-  .zoom .fx-icon { color: var(--text-muted); }
-  .zoom .label { flex: 1; }
-  .zoom .seg { display: flex; align-items: center; background: var(--surface-2); border-radius: var(--r-pill); padding: 2px; }
-  .zoom .ibtn { width: 30px; height: 28px; border-radius: var(--r-pill); }
-  #theme-seg .ibtn.on { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
-  .zoom .ibtn.txt { width: auto; padding: 0 10px; font: inherit; font-size: 12px; color: var(--text); }
-  .zoom .pct { width: 46px; text-align: center; font-size: 12px; font-weight: 600; }
-  .head { height: 28px; display: flex; align-items: flex-end; padding: 0 10px 4px; font-size: 11px; font-weight: 600;
-    color: var(--text-muted); letter-spacing: 0.04em; text-transform: uppercase; }
-  .item .fav { width: 16px; height: 16px; flex: none; }
-  .item .label.trunc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
-  .brand { display: flex; align-items: center; gap: 8px; padding: 6px 10px 8px; color: var(--text-muted); font-size: 12px; }
-  .brand svg { width: 16px; height: 16px; }
+  .item.sub .label { font-weight: var(--fw-semibold); }
+  .ctl { display: flex; align-items: center; gap: var(--sp-3); height: 40px; padding: 0 var(--sp-1) 0 10px; }
+  .ctl > .fx-icon { color: var(--text-muted); width: var(--icon); height: var(--icon); }
+  .ctl .label { flex: 1; }
+  .seg { display: flex; align-items: center; background: var(--surface-2); border-radius: var(--r-pill); padding: var(--sp-0); }
+  .seg .ibtn { width: 30px; height: var(--h-ctl-sm); border-radius: var(--r-pill); }
+  .seg .ibtn.on { background: var(--surface); color: var(--accent); box-shadow: var(--shadow); }
+  .seg .ibtn.txt { width: auto; padding: 0 10px; font-size: var(--fs-xs); }
+  .seg .pct { width: 46px; text-align: center; font-size: var(--fs-xs); font-weight: var(--fw-semibold); }
+  .item .fav { width: var(--icon); height: var(--icon); flex: none; }
 </style></head>
-<body role="menu" aria-label="Ferrix menu">
-<div class="item" role="menuitem" tabindex="-1" data-a="newTab"><i data-icon="plus"></i><span class="label">New tab</span><span class="key">Ctrl+T</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="newWindow"><i data-icon="window"></i><span class="label">New window</span><span class="key">Ctrl+N</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="newPrivateWindow"><i data-icon="private"></i><span class="label">New private window</span><span class="key">Ctrl+Shift+N</span></div>
+<body class="popover" role="menu" aria-label="Ferrix menu">
+<div class="page" id="p-main">
+<div class="item" role="menuitem" tabindex="-1" data-a="newTab"><i data-size="16" data-icon="plus"></i><span class="label">New tab</span><span class="key">Ctrl+T</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-a="newWindow"><i data-size="16" data-icon="window"></i><span class="label">New window</span><span class="key">Ctrl+N</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-a="newPrivateWindow"><i data-size="16" data-icon="private"></i><span class="label">New private window</span><span class="key">Ctrl+Shift+N</span></div>
 <div id="closed"></div>
 <div class="sep"></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="history"><i data-icon="history"></i><span class="label">History</span><span class="key">Ctrl+H</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="downloads"><i data-icon="download"></i><span class="label">Downloads</span><span class="key">Ctrl+J</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="bookmarks"><i data-icon="bookmarks"></i><span class="label">Bookmarks</span><span class="key">Ctrl+Shift+O</span></div>
-<div class="item" role="menuitemcheckbox" tabindex="-1" data-a="toggleBookmarksBar" id="bm-item"><i data-icon="star"></i><span class="label">Bookmarks bar</span><label class="switch"><input type="checkbox" id="bm-check" tabindex="-1"><span></span></label></div>
-<div class="item" role="menuitemcheckbox" tabindex="-1" data-a="toggleVerticalTabs" id="vt-item"><i data-icon="sidebar"></i><span class="label">Tabs on the side</span><label class="switch"><input type="checkbox" id="vt-check" tabindex="-1"><span></span></label></div>
+<div class="item" role="menuitem" tabindex="-1" data-a="history"><i data-size="16" data-icon="history"></i><span class="label">History</span><span class="key">Ctrl+H</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-a="downloads"><i data-size="16" data-icon="download"></i><span class="label">Downloads</span><span class="key">Ctrl+J</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-a="bookmarks"><i data-size="16" data-icon="bookmarks"></i><span class="label">Bookmarks</span><span class="key">Ctrl+Shift+O</span></div>
 <div class="sep"></div>
-<div class="zoom" role="radiogroup" aria-label="Theme"><i data-icon="moon"></i><span class="label">Theme</span>
-  <div class="seg" id="theme-seg">
-    <button class="ibtn" data-a="themeSystem" data-keep="1" data-theme="system" role="radio" aria-label="Follow Windows" title="Follow Windows"><i data-icon="window" data-size="16"></i></button>
-    <button class="ibtn" data-a="themeLight" data-keep="1" data-theme="light" role="radio" aria-label="Light" title="Light"><i data-icon="sun" data-size="16"></i></button>
-    <button class="ibtn" data-a="themeDark" data-keep="1" data-theme="dark" role="radio" aria-label="Dark" title="Dark"><i data-icon="moon" data-size="16"></i></button>
-  </div>
-</div>
-<div class="zoom"><i data-icon="search"></i><span class="label">Zoom</span>
+<div class="ctl"><i data-size="16" data-icon="search"></i><span class="label">Zoom</span>
   <div class="seg">
     <button class="ibtn" data-a="zoomOut" data-keep="1" aria-label="Zoom out" title="Zoom out (Ctrl+-)"><i data-icon="zoomOut" data-size="16"></i></button>
     <span class="pct" id="pct">100%</span>
@@ -67,25 +43,45 @@
   <button class="ibtn" data-a="fullscreen" aria-label="Full screen" title="Full screen (F11)"><i data-icon="fullscreen" data-size="16"></i></button>
 </div>
 <div class="sep"></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="find"><i data-icon="search"></i><span class="label">Find in page</span><span class="key">Ctrl+F</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="pictureInPicture"><i data-icon="pip"></i><span class="label">Picture in picture</span></div>
-<div class="zoom"><i data-icon="camera"></i><span class="label">Screenshot</span>
+<div class="item" role="menuitem" tabindex="-1" data-a="find"><i data-size="16" data-icon="search"></i><span class="label">Find in page</span><span class="key">Ctrl+F</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-a="print"><i data-size="16" data-icon="print"></i><span class="label">Print…</span><span class="key">Ctrl+P</span></div>
+<div class="item" role="menuitem" aria-haspopup="menu" tabindex="-1" data-page="look"><i data-size="16" data-icon="sun"></i><span class="label">Appearance</span><i class="chev" data-size="16" data-icon="right"></i></div>
+<div class="item" role="menuitem" aria-haspopup="menu" tabindex="-1" data-page="tools"><i data-size="16" data-icon="extension"></i><span class="label">More tools</span><i class="chev" data-size="16" data-icon="right"></i></div>
+<div class="sep"></div>
+<div class="item" role="menuitem" tabindex="-1" data-a="settings"><i data-size="16" data-icon="settings"></i><span class="label">Settings</span><span class="key">Ctrl+,</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-a="exit"><i data-size="16" data-icon="external"></i><span class="label">Exit Ferrix</span></div>
+</div>
+<div class="page" id="p-look" hidden>
+<div class="item sub" role="menuitem" tabindex="-1" data-page="main" aria-label="Back to the menu"><i data-size="16" data-icon="back"></i><span class="label">Appearance</span></div>
+<div class="sep"></div>
+<div class="ctl" role="radiogroup" aria-label="Theme"><i data-size="16" data-icon="moon"></i><span class="label">Theme</span>
+  <div class="seg" id="theme-seg">
+    <button class="ibtn" data-a="themeSystem" data-keep="1" data-theme="system" role="radio" aria-label="Follow Windows" title="Follow Windows"><i data-icon="window" data-size="16"></i></button>
+    <button class="ibtn" data-a="themeLight" data-keep="1" data-theme="light" role="radio" aria-label="Light" title="Light"><i data-icon="sun" data-size="16"></i></button>
+    <button class="ibtn" data-a="themeDark" data-keep="1" data-theme="dark" role="radio" aria-label="Dark" title="Dark"><i data-icon="moon" data-size="16"></i></button>
+  </div>
+</div>
+<div class="item" role="menuitemcheckbox" tabindex="-1" data-a="toggleBookmarksBar" id="bm-item"><i data-size="16" data-icon="star"></i><span class="label" title="Ctrl+Shift+B">Bookmarks bar</span><label class="switch"><input type="checkbox" id="bm-check" tabindex="-1"><span></span></label></div>
+<div class="item" role="menuitemcheckbox" tabindex="-1" data-a="toggleVerticalTabs" id="vt-item"><i data-size="16" data-icon="sidebar"></i><span class="label">Tabs on the side</span><label class="switch"><input type="checkbox" id="vt-check" tabindex="-1"><span></span></label></div>
+</div>
+<div class="page" id="p-tools" hidden>
+<div class="item sub" role="menuitem" tabindex="-1" data-page="main" aria-label="Back to the menu"><i data-size="16" data-icon="back"></i><span class="label">More tools</span></div>
+<div class="sep"></div>
+<div class="ctl"><i data-size="16" data-icon="camera"></i><span class="label">Screenshot</span>
   <div class="seg">
     <button class="ibtn txt" data-a="screenshotVisible" title="Visible part (Ctrl+Shift+S)" aria-label="Screenshot of the visible part">Visible</button>
     <button class="ibtn txt" data-a="screenshotFull" title="The whole page, top to bottom" aria-label="Screenshot of the full page">Full page</button>
   </div>
 </div>
-<div class="item" role="menuitem" tabindex="-1" data-a="print"><i data-icon="print"></i><span class="label">Print</span><span class="key">Ctrl+P</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="savePage"><i data-icon="download"></i><span class="label">Save page as</span><span class="key">Ctrl+S</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="viewSource"><i data-icon="file"></i><span class="label">View page source</span><span class="key">Ctrl+U</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="devtools"><i data-icon="code"></i><span class="label">Developer tools</span><span class="key">F12</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-a="pictureInPicture"><i data-size="16" data-icon="pip"></i><span class="label">Picture in picture</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-a="savePage"><i data-size="16" data-icon="download"></i><span class="label">Save page as…</span><span class="key">Ctrl+S</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-a="viewSource"><i data-size="16" data-icon="file"></i><span class="label">View page source</span><span class="key">Ctrl+U</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-a="devtools"><i data-size="16" data-icon="code"></i><span class="label">Developer tools</span><span class="key">F12</span></div>
 <div class="sep"></div>
-<div class="item normal-only" role="menuitem" tabindex="-1" data-a="extensions"><i data-icon="extension"></i><span class="label">Extensions</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="settings"><i data-icon="settings"></i><span class="label">Settings</span><span class="key">Ctrl+,</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="shortcuts"><i data-icon="keyboard"></i><span class="label">Keyboard shortcuts</span><span class="key">Ctrl+/</span></div>
-<div class="sep"></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="closeWindow"><i data-icon="close"></i><span class="label">Close window</span><span class="key">Ctrl+Shift+W</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-a="exit"><i data-icon="external"></i><span class="label">Exit Ferrix</span></div>
+<div class="item normal-only" role="menuitem" tabindex="-1" data-a="extensions"><i data-size="16" data-icon="extension"></i><span class="label">Extensions</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-a="shortcuts"><i data-size="16" data-icon="keyboard"></i><span class="label">Keyboard shortcuts</span><span class="key">Ctrl+/</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-a="closeWindow"><i data-size="16" data-icon="close"></i><span class="label">Close window</span><span class="key">Ctrl+Shift+W</span></div>
+</div>
 <script>
 //@ICONS@
 </script>
@@ -118,9 +114,9 @@
   function renderClosed(list) {
     const el = document.getElementById("closed");
     if (!list || !list.length) { el.innerHTML = ""; return; }
-    el.innerHTML = '<div class="sep"></div><div class="head">Recently closed</div>' + list.map((t, i) =>
+    el.innerHTML = '<div class="sep"></div><div class="menu-head">Recently closed</div>' + list.map((t, i) =>
       '<div class="item" role="menuitem" tabindex="-1" data-a="reopenClosed:' + t.id + '" title="' + esc(t.title + "\n" + t.url) + '">' +
-      (t.favicon ? '<img class="fav" alt="" src="' + esc(t.favicon) + '" onerror="this.outerHTML=fxIcon(\'globe\', 18)">' : fxIcon("globe", 18)) +
+      (t.favicon ? '<img class="fav" alt="" src="' + esc(t.favicon) + '" onerror="this.outerHTML=fxIcon(\'globe\', 16)">' : fxIcon("globe", 16)) +
       '<span class="label trunc">' + esc(t.title || t.url) + '</span>' +
       (i === 0 ? '<span class="key">Ctrl+Shift+T</span>' : "") + '</div>').join("");
   }
@@ -138,23 +134,49 @@
   const fullState = window.menuState;
   window.menuState = (s) => { fullState(s); reportHeight(); };
   reportHeight();
+  // Pages: the main menu and two drill-ins (Appearance, More tools).
+  let page = "main";
+  const show = (name, back, byKey) => {
+    page = name;
+    document.querySelectorAll(".page").forEach((p) => {
+      const on = p.id === "p-" + name;
+      p.hidden = !on;
+      p.classList.remove("in", "back");
+      if (on) { void p.offsetWidth; p.classList.add("in"); if (back) p.classList.add("back"); }
+    });
+    kb = byKey ? 0 : -1;
+    if (byKey) mark(); else document.activeElement && document.activeElement.blur();
+    reportHeight();
+  };
   document.addEventListener("click", (e) => {
+    const pg = e.target.closest("[data-page]");
+    if (pg) { e.preventDefault(); show(pg.dataset.page, pg.dataset.page === "main"); return; }
     const el = e.target.closest("[data-a]");
     if (el && el.classList.contains("off")) { e.preventDefault(); return; }
     if (el) { e.preventDefault(); post({ cmd: "menuAction", action: el.dataset.a, keep: !!el.dataset.keep }); }
   });
-  // Keyboard: arrows move between items (real focus, so the focus ring shows), Enter runs.
-  const items = () => [...document.querySelectorAll(".item")];
+  // Keyboard: arrows move between items (real focus, so the focus ring shows), Enter runs,
+  // Right opens a drill-in, Left/Escape goes back.
+  const items = () => [...document.querySelectorAll(".page:not([hidden]) .item:not([hidden])")];
   let kb = -1;
   const mark = () => { const it = items(); if (it[kb]) it[kb].focus(); };
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") post({ cmd: "menuClose" });
+    const cur = items()[kb];
+    if (e.key === "Escape" || (e.key === "ArrowLeft" && page !== "main")) {
+      if (page !== "main") { show("main", true, true); e.preventDefault(); return; }
+      post({ cmd: "menuClose" }); return;
+    }
     const n = items().length;
     if (e.key === "ArrowDown") { kb = (kb + 1) % n; mark(); e.preventDefault(); }
     else if (e.key === "ArrowUp") { kb = (kb - 1 + n) % n; mark(); e.preventDefault(); }
     else if (e.key === "Home") { kb = 0; mark(); e.preventDefault(); }
     else if (e.key === "End") { kb = n - 1; mark(); e.preventDefault(); }
-    else if ((e.key === "Enter" || e.key === " ") && kb >= 0) { post({ cmd: "menuAction", action: items()[kb].dataset.a, keep: false }); e.preventDefault(); }
+    else if (e.key === "ArrowRight" && cur && cur.dataset.page && cur.dataset.page !== "main") { show(cur.dataset.page, false, true); e.preventDefault(); }
+    else if ((e.key === "Enter" || e.key === " ") && cur) {
+      if (cur.dataset.page) show(cur.dataset.page, cur.dataset.page === "main", true);
+      else if (!cur.classList.contains("off")) post({ cmd: "menuAction", action: cur.dataset.a, keep: false });
+      e.preventDefault();
+    }
   });
   window.addEventListener("blur", () => post({ cmd: "menuClose" }));
   window.addEventListener("contextmenu", (e) => e.preventDefault());

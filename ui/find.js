@@ -9,8 +9,8 @@
       if (findStyle && findStyle.isConnected) return;
       findStyle = document.createElement("style");
       findStyle.textContent =
-        "::highlight(rb-find){background-color:#fde293;color:#202124}" +
-        "::highlight(rb-find-active){background-color:#ff9632;color:#202124}";
+        "::highlight(rb-find){background-color:{{--find-match}};color:{{--find-text}}}" +
+        "::highlight(rb-find-active){background-color:{{--find-active}};color:{{--find-text}}}";
       (document.head || document.documentElement).appendChild(findStyle);
     };
 

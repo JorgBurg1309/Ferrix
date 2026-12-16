@@ -6,7 +6,7 @@
   .set { display: flex; align-items: center; gap: 16px; padding: 14px 16px; border-top: 1px solid var(--border); }
   .card h2 + .set { border-top: none; }
   .set .label { flex: 1; }
-  .set .label .muted { font-size: 12px; margin-top: 2px; }
+  .set .label .muted { font-size: var(--fs-xs); margin-top: 2px; }
   .set input[type=text] { width: 320px; }
   .sitelist { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
   .sitelist li { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 0; }
@@ -15,10 +15,10 @@
   .sd-list { margin: 0; padding: 0 16px 12px; max-height: 320px; overflow: auto; }
   .sd-list li { border-top: 1px solid var(--border); padding: 4px 0; }
   .sd-list li:first-child { border-top: none; }
-  .sd-list .n { color: var(--muted); font-size: 12px; flex: none; min-width: 80px; text-align: right; }
+  .sd-list .n { color: var(--muted); font-size: var(--fs-xs); flex: none; min-width: 80px; text-align: right; }
   .perm-site { padding: 12px 16px; border-top: 1px solid var(--border); }
   .perm-site .head { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
-  .perm-site .head b { flex: 1; font-weight: 600; word-break: break-all; }
+  .perm-site .head b { flex: 1; font-weight: var(--fw-semibold); word-break: break-all; }
   .perm-row { display: flex; align-items: center; gap: 12px; padding: 4px 0 4px 4px; }
   .perm-row .ic { color: var(--text-muted); display: flex; }
   .perm-row .name { flex: 1; }
@@ -26,20 +26,21 @@
   .radios label { display: flex; align-items: center; gap: 8px; }
   .checks { display: flex; flex-direction: column; gap: 10px; padding: 6px 16px 14px; }
   .checks label { display: flex; align-items: center; gap: 10px; }
-  .note { padding: 10px 16px; font-size: 13px; color: var(--muted); }
-  .saved { color: var(--secondary); font-weight: 600; font-size: 12px; opacity: 0; transition: opacity .3s; }
+  .note { padding: 10px 16px; font-size: var(--fs-sm); color: var(--muted); }
+  .saved { color: var(--secondary); font-weight: var(--fw-semibold); font-size: var(--fs-xs); opacity: 0; transition: opacity var(--dur-fade); }
   .saved.on { opacity: 1; }
   .private-only { display: none; }
   html.private .private-only { display: block; }
   nav.side { position: fixed; left: 24px; top: 92px; display: flex; flex-direction: column; gap: 2px; width: 200px; }
-  nav.side a { color: var(--text); text-decoration: none; padding: 7px 14px; border-radius: var(--r-pill); transition: background-color 120ms; }
+  nav.side a { color: var(--text); text-decoration: none; padding: 7px 14px; border-radius: var(--r-pill); transition: background-color var(--dur-fast); }
   nav.side a:hover { background: var(--hover); }
+  nav.side a.on { background: var(--accent-soft); color: var(--accent); font-weight: var(--fw-semibold); }
   @media (max-width: 1160px) { nav.side { display: none; } }
 </style></head>
 <body>
 <header class="top"><h1>Settings</h1><span class="saved" id="saved">Saved</span></header>
 <nav class="side"><a href="#default">Default browser</a><a href="#startup">On startup</a><a href="#search">Search engine</a><a href="#appearance">Appearance</a>
-  <a href="#performance">Performance</a><a href="#rendering" id="engine-link" hidden>Engine</a><a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#languages">Spelling</a><a href="#passwords">Passwords and autofill</a><a href="#permissions">Site permissions</a><a href="#sitedata">Cookies and site data</a><a href="#privacy">Clear data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
+  <a href="#performance">Performance</a><a href="#rendering" id="engine-link" hidden>Engine</a><a href="#downloads">Downloads</a><a href="#security">Privacy and security</a><a href="#languages">Spelling</a><a href="#passwords">Passwords and autofill</a><a href="#permissions">Site permissions</a><a href="#sitedata">Cookies and site data</a><a href="#privacy">Clear browsing data</a><a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
 <main>
   <div class="card private-only"><div class="note">This is a private window: changes made here apply only to this private session and are not saved.</div></div>
 
@@ -195,7 +196,7 @@
       <label><input type="checkbox" id="c-passwords"> Saved passwords</label>
       <label><input type="checkbox" id="c-autofill"> Autofill form data</label>
     </div>
-    <div class="set" style="justify-content:flex-end"><span class="muted" id="cleared"></span><button class="btn danger" id="clear">Clear data</button></div>
+    <div class="set" style="justify-content:flex-end"><span class="muted" id="cleared"></span><button class="btn danger" id="clear">Clear browsing data</button></div>
   </div>
 </main>
 <script>
@@ -331,5 +332,20 @@
   if (location.hash === "#clear") setTimeout(() => $("privacy").scrollIntoView(), 100);
   rb.send({ cmd: "settings.get" });
   rb.send({ cmd: "siteData.list" });
+  // Side navigation follows the section on screen.
+  (() => {
+    const links = [...document.querySelectorAll("nav.side a[href^='#']")];
+    const spy = () => {
+      let cur = links[0];
+      for (const a of links) {
+        const sec = document.querySelector(a.getAttribute("href"));
+        if (sec && !a.hidden && sec.getBoundingClientRect().top < 140) cur = a;
+      }
+      if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 2) cur = links.filter((a) => !a.hidden).pop();
+      links.forEach((a) => a.classList.toggle("on", a === cur));
+    };
+    window.addEventListener("scroll", spy, { passive: true });
+    spy();
+  })();
 </script>
 </body></html>

@@ -4,38 +4,26 @@
 /*@THEME@*/
 </style>
 <style>
-  html { background: var(--surface); }
-  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; }
-  body { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
-    padding: 6px; animation: fx-pop 140ms var(--ease); }
-  @keyframes fx-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-  .item { display: flex; align-items: center; gap: 12px; height: 32px; padding: 0 10px; border-radius: var(--r-btn); cursor: default; }
-  .item .fx-icon { color: var(--text-muted); }
-  .item:hover, .item:focus-visible { background: var(--hover); outline: none; }
-  .item:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
-  .item.disabled { opacity: 0.45; pointer-events: none; }
-  .item .label { flex: 1; }
-  .item .key { color: var(--text-muted); font-size: 12px; }
   .item[hidden] { display: none; }
-  .dot { width: 10px; height: 10px; margin: 0 4px; border-radius: 50%; background: var(--gc); flex: none; }
-  .sep { height: 1px; background: var(--border); margin: 4px 6px; }
+  .dot { width: 10px; height: 10px; margin: 0 3px; border-radius: 50%; background: var(--gc); flex: none; }
+  .spacer { width: var(--icon); flex: none; }
 </style></head>
-<body role="menu" aria-label="Tab menu">
-<div class="item" role="menuitem" tabindex="-1" data-v="newRight"><i data-icon="plus"></i><span class="label">New tab to the right</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-v="newGroup"><i data-icon="group"></i><span class="label">Add tab to new group</span></div>
+<body class="popover" role="menu" aria-label="Tab menu">
+<div class="item" role="menuitem" tabindex="-1" data-v="newRight"><i data-size="16" data-icon="plus"></i><span class="label">New tab to the right</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="newGroup"><i data-size="16" data-icon="group"></i><span class="label">Add tab to new group</span></div>
 <div id="groups"></div>
-<div class="item" role="menuitem" tabindex="-1" data-v="ungroup" id="ungroup" hidden><span style="width:18px"></span><span class="label">Remove from group</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="ungroup" id="ungroup" hidden><span class="spacer"></span><span class="label">Remove from group</span></div>
 <div class="sep"></div>
-<div class="item" role="menuitem" tabindex="-1" data-v="reload"><i data-icon="reload"></i><span class="label">Reload</span><span class="key">Ctrl+R</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-v="duplicate"><i data-icon="copy"></i><span class="label">Duplicate</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-v="reopenServo" id="engine" hidden><i data-icon="reload"></i><span class="label">Reopen in Servo (experimental)</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-v="pin" id="pin"><i data-icon="pin"></i><span class="label">Pin</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-v="mute" id="mute"><i data-icon="volumeOff"></i><span class="label">Mute tab</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-v="moveToNewWindow" id="move"><i data-icon="window"></i><span class="label">Move to new window</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="reload"><i data-size="16" data-icon="reload"></i><span class="label">Reload</span><span class="key">Ctrl+R</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="duplicate"><i data-size="16" data-icon="copy"></i><span class="label">Duplicate</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="reopenServo" id="engine" hidden><i data-size="16" data-icon="reload"></i><span class="label">Reopen in Servo (experimental)</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="pin" id="pin"><i data-size="16" data-icon="pin"></i><span class="label">Pin</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="mute" id="mute"><i data-size="16" data-icon="volumeOff"></i><span class="label">Mute tab</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="moveToNewWindow" id="move"><i data-size="16" data-icon="window"></i><span class="label">Move to new window</span></div>
 <div class="sep"></div>
-<div class="item" role="menuitem" tabindex="-1" data-v="close"><i data-icon="close"></i><span class="label">Close</span><span class="key">Ctrl+W</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-v="closeOthers" id="others"><span style="width:18px"></span><span class="label">Close other tabs</span></div>
-<div class="item" role="menuitem" tabindex="-1" data-v="closeRight" id="right"><span style="width:18px"></span><span class="label">Close tabs to the right</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="close"><i data-size="16" data-icon="close"></i><span class="label">Close</span><span class="key">Ctrl+W</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="closeOthers" id="others"><span class="spacer"></span><span class="label">Close other tabs</span></div>
+<div class="item" role="menuitem" tabindex="-1" data-v="closeRight" id="right"><span class="spacer"></span><span class="label">Close tabs to the right</span></div>
 <script>
 //@ICONS@
 </script>
@@ -49,7 +37,7 @@
     const el = document.getElementById(id);
     el.dataset.v = verb;
     el.querySelector(".label").textContent = label;
-    el.querySelector("svg").outerHTML = fxIcon(icon, 18);
+    el.querySelector("svg").outerHTML = fxIcon(icon, 16);
   };
   const escH = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   document.getElementById("groups").innerHTML = (S.groups || []).filter((g) => g.id !== S.group).slice(0, 6).map((g) =>
@@ -91,5 +79,6 @@
   });
   window.addEventListener("blur", () => post({ cmd: "menuClose" }));
   window.addEventListener("contextmenu", (e) => e.preventDefault());
+  fxFitPopup();
 </script>
 </body></html>

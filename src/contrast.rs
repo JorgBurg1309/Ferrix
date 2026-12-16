@@ -49,7 +49,7 @@ pub fn tokens(css: &str, selector: &str) -> Vec<(String, (u8, u8, u8))> {
         if sel.split(',').any(|s| s.trim() == selector) {
             out.extend(body.split(';').filter_map(|decl| {
                 let (k, v) = decl.split_once(':')?;
-                let k = k.trim();
+                let k = k.rsplit("*/").next().unwrap_or(k).trim();
                 k.starts_with("--")
                     .then(|| parse_hex(v).map(|c| (k[2..].to_string(), c)))
                     .flatten()
@@ -137,6 +137,50 @@ mod tests {
                 }
             }
         }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// Content-side palettes (reader view, find highlights) and the solid danger button.
+    #[test]
+    fn content_palettes_meet_wcag_aa() {
+        let t = tokens(CSS, ":root");
+        let get = |k: &str| {
+            t.iter()
+                .find(|(n, _)| n == k)
+                .map(|(_, c)| *c)
+                .unwrap_or_else(|| panic!("missing --{k}"))
+        };
+        let mut pairs = vec![
+            ("find-text", "find-match", 4.5),
+            ("find-text", "find-active", 4.5),
+            ("on-danger-solid", "danger-solid", 4.5),
+        ];
+        let names: Vec<(String, String, String)> = ["light", "sepia", "dark"]
+            .iter()
+            .map(|m| {
+                (
+                    format!("reader-{m}-fg"),
+                    format!("reader-{m}-muted"),
+                    format!("reader-{m}-link"),
+                )
+            })
+            .collect();
+        let bgs: Vec<String> = ["light", "sepia", "dark"]
+            .iter()
+            .map(|m| format!("reader-{m}-bg"))
+            .collect();
+        for ((fg, muted, link), bg) in names.iter().zip(&bgs) {
+            pairs.push((fg, bg, 4.5));
+            pairs.push((muted, bg, 4.5));
+            pairs.push((link, bg, 4.5));
+        }
+        let failures: Vec<String> = pairs
+            .iter()
+            .filter_map(|(fg, bg, min)| {
+                let r = ratio(get(fg), get(bg));
+                (r < *min).then(|| format!("--{fg} on --{bg} is {r:.2}, needs {min}"))
+            })
+            .collect();
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 }

@@ -5,18 +5,17 @@
 </style>
 <style>
   body { margin: 0; min-height: 100vh; display: flex; align-items: flex-start; justify-content: center; background: var(--bg);
-    color: var(--text); font: 14px/1.55 var(--font); }
+    color: var(--text); font: var(--fs-md)/1.55 var(--font); }
   .box { max-width: 560px; margin: 16vh 32px 48px; }
-  .badge { width: 56px; height: 56px; border-radius: 16px; display: flex; align-items: center; justify-content: center;
+  .glyph { width: 56px; height: 56px; border-radius: var(--r-tile); display: flex; align-items: center; justify-content: center;
     background: var(--secondary-soft); color: var(--secondary); margin-bottom: 24px; }
-  [data-kind="cert"] .badge, [data-kind="https"] .badge { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
-  h1 { font: 600 26px/1.25 var(--font-display); margin: 0 0 12px; letter-spacing: -0.01em; }
+  [data-kind="cert"] .glyph, [data-kind="https"] .glyph { background: color-mix(in srgb, var(--danger) 14%, transparent); color: var(--danger); }
+  h1 { font: var(--fw-semibold) var(--fs-2xl)/1.25 var(--font-display); margin: 0 0 12px; letter-spacing: -0.01em; }
   p { margin: 0 0 12px; color: var(--text-muted); }
-  .url { font-weight: 600; color: var(--text); word-break: break-all; }
+  .url { font-weight: var(--fw-semibold); color: var(--text); word-break: break-all; }
   .actions { display: flex; gap: 10px; margin-top: 28px; flex-wrap: wrap; }
-  details { margin-top: 28px; color: var(--text-muted); font-size: 13px; }
-  summary { cursor: pointer; width: max-content; border-radius: 6px; }
-  code { font: 12px Consolas, monospace; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
+  details { margin-top: 28px; color: var(--text-muted); font-size: var(--fs-sm); }
+  summary { cursor: pointer; width: max-content; border-radius: var(--r-sm); }
   .proceed { color: var(--danger); background: none; border: none; padding: 0; font: inherit; text-decoration: underline; cursor: pointer; }
   /* Per kind: cert = certificate warning, https = HTTPS-only fallback, others = network. */
   body:not([data-kind="cert"]) .only-cert { display: none; }
@@ -28,7 +27,7 @@
 </style></head>
 <body data-kind="{{KIND}}">
 <div class="box">
-  <div class="badge" aria-hidden="true"><i data-icon="globe" data-size="28" class="not-warn"></i><i data-icon="warn" data-size="28" class="only-warn"></i></div>
+  <div class="glyph" aria-hidden="true"><i data-icon="globe" data-size="32" class="not-warn"></i><i data-icon="warn" data-size="32" class="only-warn"></i></div>
   <h1>{{TITLE}}</h1>
   <p>{{TEXT}}</p>
   <p class="url">{{URL}}</p>

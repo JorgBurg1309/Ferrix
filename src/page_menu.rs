@@ -247,7 +247,7 @@ pub fn build(
             }
         }
         sep(&mut out);
-        out.push(native_row(req, "inspectElement", "Inspect", "code").key("Ctrl+Shift+I"));
+        out.push(native_row(req, "inspectElement", "Inspect", "code").key("F12"));
         return out;
     }
     if req.link.is_some() {
@@ -319,13 +319,13 @@ pub fn build(
         );
         out.push(Entry::item("reload", "Reload", "reload").key("Ctrl+R"));
         sep(&mut out);
-        out.push(native_row(req, "saveAs", "Save as…", "download"));
+        out.push(native_row(req, "saveAs", "Save page as…", "download"));
         out.push(native_row(req, "print", "Print…", "print").key("Ctrl+P"));
         sep(&mut out);
         out.push(Entry::item("viewSource", "View page source", "file").key("Ctrl+U"));
     }
     sep(&mut out);
-    out.push(native_row(req, "inspectElement", "Inspect", "code").key("Ctrl+Shift+I"));
+    out.push(native_row(req, "inspectElement", "Inspect", "code").key("F12"));
     out
 }
 

@@ -3,22 +3,22 @@
 <link rel="stylesheet" href="/_rb/theme.css"><link rel="stylesheet" href="/_rb/common.css">
 <script src="/_rb/icons.js"></script><script src="/_rb/common.js"></script>
 <style>
-  .toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .toolbar { justify-content: flex-start; }
   .toolbar input { flex: 1; min-width: 0; }
-  .status { min-height: 20px; margin: -4px 0 10px; font-size: 13px; color: var(--text-muted); }
+  .status { min-height: 20px; margin: -4px 0 10px; font-size: var(--fs-sm); color: var(--text-muted); }
   .status.err { color: var(--danger); }
   .ext { display: flex; align-items: flex-start; gap: 14px; padding: 14px 16px; border-top: 1px solid var(--border); }
   .ext:first-child { border-top: none; }
-  .ext .ic { width: 36px; height: 36px; border-radius: 10px; flex: none; display: flex; align-items: center; justify-content: center;
+  .ext .ic { width: 36px; height: 36px; border-radius: var(--r-menu); flex: none; display: flex; align-items: center; justify-content: center;
     background: var(--secondary-soft); color: var(--secondary); }
   .ext .main { flex: 1; min-width: 0; }
-  .ext .name { font-weight: 600; }
-  .ext .ver { color: var(--text-muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
-  .ext .desc { font-size: 13px; margin-top: 2px; }
-  .ext .folder { font-size: 12px; color: var(--text-muted); margin-top: 4px; word-break: break-all; }
+  .ext .name { font-weight: var(--fw-semibold); }
+  .ext .ver { color: var(--text-muted); font-weight: var(--fw-regular); font-size: var(--fs-xs); margin-left: 6px; }
+  .ext .desc { font-size: var(--fs-sm); margin-top: 2px; }
+  .ext .folder { font-size: var(--fs-xs); color: var(--text-muted); margin-top: 4px; word-break: break-all; }
   .ext .acts { display: flex; gap: 6px; margin-top: 10px; }
   .ext.off .name, .ext.off .desc { color: var(--text-muted); }
-  .help { padding: 14px 16px; font-size: 13px; color: var(--text-muted); line-height: 1.5; }
+  .help { padding: 14px 16px; font-size: var(--fs-sm); color: var(--text-muted); line-height: 1.5; }
 </style></head>
 <body>
 <header class="top">
@@ -43,20 +43,20 @@
 
   rb.on("extensions", (m) => {
     if (!m.supported) {
-      $("list").innerHTML = '<div class="empty">This version of the web engine cannot run extensions.</div>';
+      $("list").innerHTML = rb.empty("extension", "Extensions are not available", "This version of the web engine cannot run extensions.");
       $("browse").disabled = $("load").disabled = true;
       return;
     }
     $("list").innerHTML = m.items.length ? m.items.map((e) =>
       '<div class="ext' + (e.enabled ? "" : " off") + '" data-id="' + rb.esc(e.id) + '">' +
-      '<div class="ic">' + fxIcon("extension", 20) + "</div>" +
+      '<div class="ic">' + fxIcon("extension", 24) + "</div>" +
       '<div class="main"><div class="name">' + rb.esc(e.name) + (e.version ? '<span class="ver">' + rb.esc(e.version) + "</span>" : "") + "</div>" +
       (e.description ? '<div class="desc">' + rb.esc(e.description) + "</div>" : "") +
       (e.folder ? '<div class="folder">' + rb.esc(e.folder) + "</div>" : "") +
       '<div class="acts">' + (e.options && e.enabled ? btn("options", "Options") : "") + btn("remove", "Remove", "danger") + "</div></div>" +
       '<input type="checkbox" class="toggle" data-act="enable" aria-label="' + (e.enabled ? "Turn off " : "Turn on ") + rb.esc(e.name) + '"' +
       (e.enabled ? " checked" : "") + "></div>").join("")
-      : '<div class="empty">No extensions yet. Load the folder of an unpacked extension to add one.</div>';
+      : rb.empty("extension", "No extensions yet", "Load the folder of an unpacked extension to add one.");
   });
   rb.on("extensionAdded", (m) => {
     status(m.ok ? "Added " + m.name : "Could not load the extension: " + m.error, !m.ok);

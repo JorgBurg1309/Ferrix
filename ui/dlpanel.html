@@ -4,45 +4,35 @@
 /*@THEME@*/
 </style>
 <style>
-  html { background: var(--surface); }
-  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
-  body { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
-    padding: 12px 8px 8px; box-sizing: border-box; animation: fx-pop 140ms var(--ease); font-size: 13px;
-    display: flex; flex-direction: column; }
-  @keyframes fx-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-  @media (prefers-reduced-motion: reduce) { body { animation: none; } .bar.indet > div { animation: none; } }
-  h1 { font-size: 14px; font-weight: 600; margin: 0 8px 8px; }
+  body.popover { padding: var(--sp-3) var(--sp-2) var(--sp-2); display: flex; flex-direction: column; }
+  .popover h1 { margin: 0 var(--sp-2) var(--sp-2); }
   #list { flex: 1; overflow: hidden; }
-  .dl { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 8px; border-radius: var(--r-btn); }
+  .dl { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 var(--sp-2); border-radius: var(--r-btn);
+    transition: background-color var(--dur-fast) ease-out; }
   .dl:hover, .dl:focus-within { background: var(--hover); }
-  .ficon { width: 32px; height: 32px; flex: none; border-radius: 8px; background: var(--secondary-soft); color: var(--secondary);
-    font-size: 10px; font-weight: 700; text-transform: uppercase; display: flex; align-items: center; justify-content: center; }
+  .ficon { width: var(--h-ctl); height: var(--h-ctl); flex: none; border-radius: var(--r-btn); background: var(--secondary-soft); color: var(--secondary);
+    font-size: var(--fs-micro); font-weight: var(--fw-semibold); text-transform: uppercase; display: flex; align-items: center; justify-content: center; }
   .info { flex: 1; min-width: 0; }
-  .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+  .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-medium); }
   .dl.openable .name { cursor: pointer; }
   .dl.gone .name { text-decoration: line-through; color: var(--text-muted); }
-  .status { font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .status { font-size: var(--fs-xs); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: var(--sp-0); }
   .status.err { color: var(--danger); }
-  .bar { height: 3px; border-radius: 2px; background: var(--border); margin-top: 5px; overflow: hidden; }
-  .bar > div { height: 100%; background: var(--accent); border-radius: 2px; transition: width 250ms var(--ease); }
+  .bar { height: 3px; border-radius: var(--r-line); background: var(--border); margin-top: 5px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--accent); border-radius: var(--r-line); transition: width var(--dur-fade) var(--ease); }
   .bar.indet > div { width: 30% !important; animation: fx-indet 1.2s linear infinite; }
   @keyframes fx-indet { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
-  .acts { display: flex; gap: 2px; flex: none; }
-  .ib { width: 30px; height: 30px; border: none; border-radius: var(--r-pill); background: transparent; color: var(--text-muted);
-    display: flex; align-items: center; justify-content: center; }
-  .ib:hover { background: var(--hover-strong, var(--hover)); color: var(--text); }
-  .ib:focus-visible, .name:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  .empty { color: var(--text-muted); padding: 18px 8px; text-align: center; }
-  .foot { border-top: 1px solid var(--border); margin: 6px -8px 0; padding: 8px 8px 0; display: flex; }
-  .link { flex: 1; height: 32px; border: none; background: transparent; color: var(--text); font: inherit; text-align: left;
-    padding: 0 8px; border-radius: var(--r-btn); display: flex; align-items: center; gap: 10px; }
-  .link:hover { background: var(--hover); }
-  .link:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  :root.reduce-motion .bar.indet > div { animation: none; }
+  @media (prefers-reduced-motion: reduce) { .bar.indet > div { animation: none; } }
+  .acts { display: flex; gap: var(--sp-0); flex: none; }
+  .name:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .foot { border-top: 1px solid var(--border); margin: 6px calc(-1 * var(--sp-2)) 0; padding: var(--sp-2) var(--sp-2) 0; display: flex; }
+  .foot .item { flex: 1; border: none; background: transparent; font: inherit; text-align: left; }
 </style></head>
-<body role="dialog" aria-labelledby="t">
+<body class="popover" role="dialog" aria-labelledby="t">
 <h1 id="t">Downloads</h1>
 <div id="list" role="list"></div>
-<div class="foot"><button class="link" id="all"><span data-i="external"></span>Show all downloads</button></div>
+<div class="foot"><button class="item" id="all"><span data-i="external"></span>Show all downloads</button></div>
 <script>
 //@ICONS@
 </script>
@@ -62,7 +52,7 @@
     return i ? v.toFixed(1) + " " + u[i] : n + " B";
   }
   const ext = (name) => { const i = name.lastIndexOf("."); return i > 0 ? name.slice(i + 1, i + 5) : "file"; };
-  const btn = (act, icon, label) => '<button class="ib" data-act="' + act + '" title="' + label + '" aria-label="' + label + '">' + fxIcon(icon, 16) + "</button>";
+  const btn = (act, icon, label) => '<button class="ibtn sm round muted" data-act="' + act + '" title="' + label + '" aria-label="' + label + '">' + fxIcon(icon, 16) + "</button>";
 
   function row(d) {
     const active = d.state === "inprogress" || d.state === "paused";
@@ -89,7 +79,7 @@
   }
 
   window.dlState = (items) => {
-    list.innerHTML = items.length ? items.map(row).join("") : '<div class="empty">Files you download appear here</div>';
+    list.innerHTML = items.length ? items.map(row).join("") : '<div class="empty-state compact">' + fxIcon("download", 24) + '<span>No downloads yet</span></div>';
   };
   dlState(S.items);
 
@@ -113,7 +103,7 @@
   document.body.focus();
   window.addEventListener("keydown", (e) => {
     if ((e.key === "ArrowDown" || e.key === "ArrowUp") && document.activeElement === document.body) {
-      const all = [...document.querySelectorAll(".name[data-act], .ib, #all")];
+      const all = [...document.querySelectorAll(".name[data-act], .acts .ibtn, #all")];
       const el = e.key === "ArrowDown" ? all[0] : all[all.length - 1];
       if (el) { el.focus(); e.preventDefault(); }
     }

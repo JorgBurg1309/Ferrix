@@ -4,34 +4,20 @@
 /*@THEME@*/
 </style>
 <style>
-  html { background: var(--surface); }
-  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
-  body { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
-    padding: 14px 16px 12px; box-sizing: border-box; animation: fx-pop 140ms var(--ease); font-size: 13px;
-    display: flex; flex-direction: column; }
-  @keyframes fx-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-  @media (prefers-reduced-motion: reduce) { body { animation: none; } }
-  h1 { font-size: 14px; font-weight: 600; margin: 0 0 4px; }
-  p { margin: 0 0 8px; color: var(--text-muted); font-size: 12px; }
-  #list { flex: 1; overflow: hidden; margin: 0 -8px; }
-  .row { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: var(--r-btn); }
+  body.popover { display: flex; flex-direction: column; }
+  .popover p { margin-bottom: var(--sp-2); }
+  #list { flex: 1; overflow: hidden; margin: 0 calc(-1 * var(--sp-2)); }
+  .row { display: flex; align-items: center; gap: 10px; height: var(--h-row); padding: 0 var(--sp-2); border-radius: var(--r-btn); }
   .row:hover, .row:focus-visible { background: var(--hover); outline: none; }
   .row:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
   .row .ic { color: var(--text-muted); display: flex; }
   .row .u { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--secondary); }
-  .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
-  .btn { height: 30px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--border-strong); background: var(--surface-2);
-    color: var(--text); font: inherit; font-size: 12px; cursor: default; }
-  .btn:hover { background: var(--hover); }
-  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
-  .btn.primary:hover { background: var(--accent-hover); }
-  .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 </style></head>
-<body role="dialog" aria-labelledby="t">
+<body class="popover panel" role="dialog" aria-labelledby="t">
 <h1 id="t">Pop-ups blocked</h1>
-<p>This page tried to open these windows without you asking.</p>
+<p>This site tried to open new windows on its own.</p>
 <div id="list" role="list"></div>
-<div class="actions"><button class="btn" id="done">Done</button><button class="btn primary" id="allow">Always allow on this site</button></div>
+<div class="actions"><button class="btn sm" id="done">Done</button><button class="btn sm primary" id="allow">Always allow on this site</button></div>
 <script>
 //@ICONS@
 </script>
@@ -61,5 +47,6 @@
   window.addEventListener("keydown", (e) => { if (e.key === "Escape") post({ cmd: "menuClose" }); });
   window.addEventListener("blur", () => post({ cmd: "menuClose" }));
   (allow.style.display === "none" ? document.getElementById("done") : allow).focus();
+  fxFitPopup();
 </script>
 </body></html>

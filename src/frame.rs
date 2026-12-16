@@ -36,6 +36,27 @@ use windows::core::BOOL;
 
 const SUBCLASS_ID: usize = 0xFE_77_1C;
 
+/// Windows "Animation effects" (Settings > Accessibility > Visual effects). `RB_REDUCE_MOTION=1`
+/// forces them off (tests).
+pub fn animations_enabled() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
+    };
+    if std::env::var_os("RB_REDUCE_MOTION").is_some_and(|v| v == "1") {
+        return false;
+    }
+    let mut on = BOOL::from(true);
+    unsafe {
+        let _ = SystemParametersInfoW(
+            SPI_GETCLIENTAREAANIMATION,
+            0,
+            Some(&mut on as *mut _ as *mut _),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        );
+    }
+    on.as_bool()
+}
+
 /// Install the custom frame on a top-level window. Returns whether Mica is active.
 pub fn install(hwnd: HWND, dark: bool, private: bool) -> bool {
     unsafe {

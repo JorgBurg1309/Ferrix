@@ -5,23 +5,21 @@
 <style>
   .dl { display: flex; gap: 16px; padding: 16px; border-bottom: 1px solid var(--border); align-items: flex-start; }
   .dl:last-child { border-bottom: none; }
-  .dl .ficon { width: 32px; height: 32px; flex: none; border-radius: 6px; background: var(--input); display: flex; align-items: center;
-    justify-content: center; font-size: 10px; font-weight: 600; color: var(--muted); text-transform: uppercase; overflow: hidden; }
+  .dl .ficon { width: var(--h-ctl); height: var(--h-ctl); flex: none; border-radius: var(--r-btn); background: var(--secondary-soft); display: flex; align-items: center;
+    justify-content: center; font-size: var(--fs-micro); font-weight: var(--fw-semibold); color: var(--secondary); text-transform: uppercase; overflow: hidden; }
   .dl .info { flex: 1; min-width: 0; }
-  .dl .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dl .name { font-weight: var(--fw-semibold); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .dl .name a { color: var(--text); text-decoration: none; cursor: pointer; }
   .dl .name a:hover { text-decoration: underline; }
-  .dl.gone .name { text-decoration: line-through; color: var(--muted); font-weight: 400; }
-  .dl .url { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
-  .dl .status { font-size: 12px; margin-top: 6px; color: var(--muted); }
+  .dl.gone .name { text-decoration: line-through; color: var(--muted); font-weight: var(--fw-regular); }
+  .dl .url { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .dl .status { font-size: var(--fs-xs); margin-top: 6px; color: var(--muted); }
   .dl .status.err { color: var(--danger); }
-  .bar { height: 4px; border-radius: 2px; background: var(--input); margin-top: 8px; overflow: hidden; }
-  .bar div { height: 100%; background: var(--accent); width: 0; transition: width 0.2s; }
+  .bar { height: 4px; border-radius: var(--r-line); background: var(--surface-3); margin-top: var(--sp-2); overflow: hidden; }
+  .bar div { height: 100%; background: var(--accent); width: 0; transition: width var(--dur-fade) var(--ease); }
   .bar.indet div { width: 30%; animation: indet 1.2s infinite linear; }
   @keyframes indet { from { transform: translateX(-100%); } to { transform: translateX(350%); } }
-  .dl .acts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-  .dl .acts button { padding: 4px 12px; font-size: 13px; }
-  .toolbar { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+  .dl .acts { display: flex; gap: var(--sp-1); margin: var(--sp-2) 0 0 calc(-1 * var(--sp-3)); flex-wrap: wrap; }
 </style></head>
 <body>
 <header class="top">
@@ -32,7 +30,7 @@
   </div>
 </header>
 <main>
-  <div class="toolbar"><button class="btn" id="clear">Clear all</button></div>
+  <div class="toolbar"><button class="btn danger" id="clear">Clear list</button></div>
   <div class="card" id="list"></div>
 </main>
 <script>
@@ -63,7 +61,7 @@
   }
 
   function actsHtml(d) {
-    const b = (cls, label, extra) => '<button class="btn ' + (extra || "") + '" data-act="' + cls + '">' + label + "</button>";
+    const b = (cls, label, extra) => '<button class="btn sm quiet ' + (extra || "") + '" data-act="' + cls + '">' + label + "</button>";
     if (d.state === "inprogress") return b("pause", "Pause") + b("cancel", "Cancel", "danger");
     if (d.state === "paused") return b("resume", "Resume") + b("cancel", "Cancel", "danger");
     let s = "";
@@ -85,7 +83,7 @@
     const words = q.value.toLowerCase().split(/\s+/).filter(Boolean);
     const shown = items.filter((d) => words.every((w) => (d.filename + " " + d.url).toLowerCase().includes(w)));
     list.innerHTML = shown.length ? shown.map(rowHtml).join("")
-      : '<div class="empty">' + (items.length ? "No matching downloads" : "Files you download appear here") + "</div>";
+      : (items.length ? rb.empty("search", "No matches", "No download matches \u201c" + q.value + "\u201d.") : rb.empty("download", "No downloads yet", "Files you download show up here."));
   }
 
   rb.on("downloads", (m) => { items = m.items; render(); });

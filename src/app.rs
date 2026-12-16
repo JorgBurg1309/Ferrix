@@ -45,7 +45,7 @@ const PAGE_MENU_PAD: f64 = 14.0;
 const GROUP_MENU_HTML: &str = include_str!("../ui/groupmenu.html");
 const GROUP_MENU_W: f64 = 270.0;
 const GROUP_MENU_H: f64 = 214.0;
-const MENU_H: f64 = 790.0;
+const MENU_H: f64 = 500.0;
 const HOVERCARD_HTML: &str = include_str!("../ui/hovercard.html");
 const HOVERCARD_W: f64 = 280.0;
 /// Height of the hover card's text part, and of the picture (16:9 of the width).
@@ -403,7 +403,7 @@ fn host_of(url: &str) -> Option<String> {
 pub fn page_init_script(token: &str) -> String {
     SHORTCUTS_JS.replace("__RB_TOKEN__", token).replace(
         "/*@@EXTRA@@*/",
-        &CONTENT_JS.replace("/*@@FIND@@*/", FIND_JS),
+        &CONTENT_JS.replace("/*@@FIND@@*/", &crate::design_tokens::inline(FIND_JS)),
     )
 }
 
@@ -4361,7 +4361,7 @@ impl App {
                 o.hwnd(),
                 (width * sf).round() as i32,
                 (height * sf).round() as i32,
-                (12.0 * sf).round() as i32,
+                (10.0 * sf).round() as i32,
             );
             crate::frame::bring_to_top(o.hwnd());
             let _ = o.set_visible(true);

@@ -4,39 +4,26 @@
 /*@THEME@*/
 </style>
 <style>
-  html { background: var(--surface); }
-  html, body { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; }
-  body { background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
-    box-sizing: border-box; display: flex; flex-direction: column; animation: fx-pop 140ms var(--ease); }
-  @keyframes fx-pop { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
-  #top { display: flex; align-items: center; gap: 8px; margin: 10px 10px 6px; padding: 0 12px; height: 38px;
-    border: 1px solid var(--border-strong); border-radius: var(--r-pill); background: var(--surface-2); color: var(--text-muted); }
-  #top:focus-within { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
-  #q:focus, #q:focus-visible { outline: none; box-shadow: none; }
-  #q { flex: 1; border: none; outline: none; background: transparent; color: var(--text); font: inherit; font-size: 14px; }
+  body.popover { padding: 0; display: flex; flex-direction: column; }
+  #top { margin: 10px 10px 6px; height: 38px; padding: 0 var(--sp-3); }
   #list { flex: 1; overflow-y: auto; padding: 0 6px 6px; }
-  .head { font-size: 11px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted);
-    padding: 10px 10px 4px; }
-  .row { display: flex; align-items: center; gap: 10px; height: 44px; padding: 0 6px 0 10px; border-radius: var(--r-btn); cursor: default; }
+  .row { display: flex; align-items: center; gap: 10px; height: var(--h-row-lg); padding: 0 6px 0 10px; border-radius: var(--r-btn); cursor: default;
+    transition: background-color var(--dur-fast) ease-out; }
   .row:hover { background: var(--hover); }
-  .row.sel { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--focus); }
-  .ic { width: 16px; height: 16px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
-  .ic img { width: 16px; height: 16px; }
+  .ic { width: var(--icon); height: var(--icon); flex: none; display: flex; align-items: center; justify-content: center; color: var(--text-muted); }
+  .ic img { width: var(--icon); height: var(--icon); }
   .txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   .t, .u { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .t { font-size: 13px; }
-  .u { font-size: 11.5px; color: var(--text-muted); }
-  .t mark, .u mark { background: none; color: inherit; font-weight: 700; }
-  .tag { font-size: 11px; color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--r-pill); padding: 1px 7px; flex: none; }
+  .t { font-size: var(--fs-sm); }
+  .u { font-size: var(--fs-2xs); color: var(--text-muted); }
+  .t mark, .u mark { background: none; color: inherit; font-weight: var(--fw-semibold); }
+  .tag { font-size: var(--fs-2xs); color: var(--text-muted); border: 1px solid var(--border); border-radius: var(--r-pill); padding: 1px 7px; flex: none; }
   .gdot { width: 8px; height: 8px; border-radius: 50%; background: var(--gc); flex: none; }
-  .x { width: 26px; height: 26px; border: none; border-radius: 50%; background: transparent; color: var(--text-muted);
-    display: flex; align-items: center; justify-content: center; padding: 0; visibility: hidden; flex: none; }
+  .x { visibility: hidden; }
   .row:hover .x, .row.sel .x { visibility: visible; }
-  .x:hover { background: var(--press); color: var(--text); }
-  #empty { padding: 28px 16px; text-align: center; color: var(--text-muted); font-size: 13px; }
 </style></head>
-<body aria-label="Search tabs">
-<div id="top"><i data-icon="search" data-size="16"></i>
+<body class="popover" aria-label="Search tabs">
+<div id="top" class="field"><i data-icon="search" data-size="16"></i>
   <input id="q" type="text" placeholder="Search open and recently closed tabs" aria-label="Search tabs" spellcheck="false"
     role="combobox" aria-controls="list" aria-expanded="true" aria-autocomplete="list"></div>
 <div id="list" role="listbox" aria-label="Tabs"></div>
@@ -83,7 +70,7 @@
       '<span class="ic">' + icon(r) + '</span>' +
       '<span class="txt"><span class="t">' + hl(title, words) + '</span><span class="u">' + hl(r.url, words) + '</span></span>' +
       g + tag +
-      (kind === "open" ? '<button class="x" tabindex="-1" aria-label="Close tab" title="Close tab">' + fxIcon("close", 14) + '</button>' : "") +
+      (kind === "open" ? '<button class="x ibtn sm round muted" tabindex="-1" aria-label="Close tab" title="Close tab">' + fxIcon("close", 14) + '</button>' : "") +
       '</div>';
   }
 
@@ -93,14 +80,14 @@
     rows = [];
     let html = "";
     if (res.open.length) {
-      html += '<div class="head" role="presentation">Open tabs</div>';
+      html += '<div class="menu-head" role="presentation">Open tabs</div>';
       res.open.forEach((r) => { html += row(r, "open", rows.length, words); rows.push({ kind: "open", id: r.id }); });
     }
     if (res.closed.length) {
-      html += '<div class="head" role="presentation">Recently closed</div>';
+      html += '<div class="menu-head" role="presentation">Recently closed</div>';
       res.closed.forEach((r) => { html += row(r, "closed", rows.length, words); rows.push({ kind: "closed", id: r.id }); });
     }
-    if (!rows.length) html = '<div id="empty">No tabs match “' + esc(res.query) + '”</div>';
+    if (!rows.length) html = '<div class="empty-state compact">' + fxIcon("search", 24) + '<span>No tabs match “' + esc(res.query) + '”</span></div>';
     list.innerHTML = html;
     // Without a query, preselect the first tab that is not the current one.
     const first = res.query ? 0 : res.open.findIndex((r) => !r.active);
