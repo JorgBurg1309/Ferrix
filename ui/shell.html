@@ -82,7 +82,14 @@
   /* Bead, the blocker: teal-soft pill left of Downloads; label "Bead" or the blocked count. */
   /* Engine switch (builds with Servo): which engine draws this tab; a click reopens it in the other. */
   #engine-switch { height: 30px; padding: 3px; margin-right: 6px; }
-  #engine-switch > button { padding: 0 10px; font-size: var(--fs-2xs); }
+  #engine-switch > button { padding: 0 10px; font-size: var(--fs-2xs); position: relative; z-index: 1; }
+  /* The "on" pill slides to the chosen engine (renderEngineSwitch sets its place). */
+  #engine-switch { position: relative; }
+  #engine-switch::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: 0; width: var(--pill-w, 0);
+    transform: translateX(var(--pill-x, 0)); border-radius: var(--r-pill); background: var(--seg-on); box-shadow: var(--shadow-seg);
+    transition: transform var(--dur-land) var(--ease-spring), width var(--dur-land) var(--ease-spring); }
+  #engine-switch.still::before { transition: none; }
+  #engine-switch > button[aria-checked="true"] { background: transparent; box-shadow: none; }
   :root.has-engine-switch #engine-badge { display: none !important; }
   #bead { height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; margin-right: 4px; border: none; border-radius: var(--r-pill);
     background: var(--secondary-soft); color: var(--secondary-strong); font-size: var(--fs-xs); font-weight: var(--fw-semibold); flex: none;
@@ -578,6 +585,7 @@
   function renderEngineSwitch(es) {
     const sw = $("engine-switch");
     root.classList.toggle("has-engine-switch", !!es);
+    const appearing = sw.hidden;
     sw.hidden = !es;
     if (!es) return;
     for (const b of sw.querySelectorAll("button")) {
@@ -587,6 +595,13 @@
       b.disabled = !on && !es.can;
       b.title = on ? "This tab uses " + b.textContent : es.can ? "Reopen this tab in " + b.textContent : es.reason;
     }
+    // Slide the pill to the checked engine; it jumps there when the switch first appears.
+    const on = sw.querySelector('[aria-checked="true"]');
+    if (!on) return;
+    sw.classList.toggle("still", appearing);
+    sw.style.setProperty("--pill-x", on.offsetLeft + "px");
+    sw.style.setProperty("--pill-w", on.offsetWidth + "px");
+    if (appearing) { void sw.offsetWidth; sw.classList.remove("still"); }
   }
   $("engine-switch").addEventListener("click", (e) => {
     const b = e.target.closest("button");
