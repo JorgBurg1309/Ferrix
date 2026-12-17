@@ -1,6 +1,6 @@
 //! Bookmarks: a flat, ordered list (the bookmarks bar shows them in order).
 
-use crate::storage::Storage;
+use crate::storage::{Storage, Tombstone, bury, new_guid, now_ms};
 use serde::{Deserialize, Serialize};
 
 pub const BOOKMARKS_FILE: &str = "bookmarks.json";
@@ -14,12 +14,20 @@ pub struct Bookmark {
     pub favicon: Option<String>,
     #[serde(default)]
     pub created: i64,
+    /// Sync identity, the same on every device (`id` is only this device's handle).
+    #[serde(default)]
+    pub guid: String,
+    /// Last change of title or URL (ms), for merging edits from other devices.
+    #[serde(default)]
+    pub modified: i64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Bookmarks {
     items: Vec<Bookmark>,
     next_id: u64,
+    #[serde(default)]
+    deleted: Vec<Tombstone>,
 }
 
 impl Default for Bookmarks {
@@ -27,6 +35,7 @@ impl Default for Bookmarks {
         Bookmarks {
             items: Vec::new(),
             next_id: 1,
+            deleted: Vec::new(),
         }
     }
 }
@@ -37,6 +46,10 @@ impl Bookmarks {
         // Repair next_id if the file was edited by hand.
         let max = b.items.iter().map(|i| i.id).max().unwrap_or(0);
         b.next_id = b.next_id.max(max + 1);
+        for item in b.items.iter_mut().filter(|i| i.guid.is_empty()) {
+            item.guid = new_guid();
+            item.modified = item.created;
+        }
         b
     }
 
@@ -50,12 +63,12 @@ impl Bookmarks {
         &self.items
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn len(&self) -> usize {
         self.items.len()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn is_empty(&self) -> bool {
         self.items.is_empty()
     }
@@ -64,7 +77,7 @@ impl Bookmarks {
         self.items.iter().find(|b| b.url == url)
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn get(&self, id: u64) -> Option<&Bookmark> {
         self.items.iter().find(|b| b.id == id)
     }
@@ -92,6 +105,8 @@ impl Bookmarks {
             url: url.to_string(),
             favicon: favicon.map(str::to_string),
             created: now,
+            guid: new_guid(),
+            modified: now,
         });
         id
     }
@@ -116,15 +131,26 @@ impl Bookmarks {
     }
 
     pub fn remove(&mut self, id: u64) -> bool {
-        let before = self.items.len();
-        self.items.retain(|b| b.id != id);
-        before != self.items.len()
+        self.remove_where(|b| b.id == id)
     }
 
     pub fn remove_url(&mut self, url: &str) -> bool {
+        self.remove_where(|b| b.url == url)
+    }
+
+    fn remove_where(&mut self, gone: impl Fn(&Bookmark) -> bool) -> bool {
+        let now = now_ms();
         let before = self.items.len();
-        self.items.retain(|b| b.url != url);
+        for b in self.items.iter().filter(|b| gone(b)) {
+            bury(&mut self.deleted, b.guid.clone(), now);
+        }
+        self.items.retain(|b| !gone(b));
         before != self.items.len()
+    }
+
+    /// Deleted bookmarks (by guid), for a later sync.
+    pub fn deleted(&self) -> &[Tombstone] {
+        &self.deleted
     }
 
     /// Change title and URL. Fails (false) if the id is unknown, the URL is
@@ -145,6 +171,7 @@ impl Bookmarks {
                 } else {
                     title.trim().to_string()
                 };
+                b.modified = now_ms();
                 true
             }
             None => false,
@@ -179,6 +206,31 @@ impl Bookmarks {
 mod tests {
     use super::*;
     use crate::storage::test_util::TempDir;
+
+    #[test]
+    fn sync_identity_and_tombstones() {
+        let mut b = Bookmarks::default();
+        let a = b.add("A", "https://a.test/", None, 5);
+        b.add("B", "https://b.test/", None, 6);
+        let guid = b.get(a).unwrap().guid.clone();
+        assert_eq!(guid.len(), 32);
+        assert_ne!(guid, b.items()[1].guid);
+        assert!(b.remove(a));
+        assert_eq!(b.deleted().len(), 1);
+        assert_eq!(b.deleted()[0].id, guid);
+        // Files from before sync ids get them on load.
+        let dir = TempDir::new("bm-guid");
+        let s = Storage::on_disk(&dir.0);
+        std::fs::create_dir_all(&dir.0).unwrap();
+        std::fs::write(
+            dir.0.join(BOOKMARKS_FILE),
+            r#"{"items":[{"id":3,"title":"t","url":"u","created":9}],"next_id":4}"#,
+        )
+        .unwrap();
+        let loaded = Bookmarks::load(&s);
+        assert_eq!(loaded.items()[0].guid.len(), 32);
+        assert_eq!(loaded.items()[0].modified, 9);
+    }
 
     #[test]
     fn add_and_dedupe() {

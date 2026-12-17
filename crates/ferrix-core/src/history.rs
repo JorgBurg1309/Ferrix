@@ -1,7 +1,7 @@
 //! Browsing history: one entry per URL with title, favicon, visit count and
 //! last-visit time, most recent first, capped at `MAX_ENTRIES`.
 
-use crate::storage::Storage;
+use crate::storage::{Storage, Tombstone, bury, now_ms};
 use crate::url_util;
 use serde::{Deserialize, Serialize};
 
@@ -37,8 +37,14 @@ pub struct TopSite {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct History {
-    /// Most recently visited first.
+    /// Most recently visited first. The URL is an entry's sync identity.
     entries: Vec<HistoryEntry>,
+    /// Removed URLs, for a later sync.
+    #[serde(default)]
+    deleted: Vec<Tombstone>,
+    /// When all history was last cleared (ms): visits before it are gone on every device.
+    #[serde(default)]
+    cleared: i64,
 }
 
 impl History {
@@ -59,17 +65,17 @@ impl History {
         &self.entries
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn len(&self) -> usize {
         self.entries.len()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn get(&self, url: &str) -> Option<&HistoryEntry> {
         self.entries.iter().find(|e| e.url == url)
     }
@@ -191,6 +197,10 @@ impl History {
 
     /// Remove entries by URL. Returns how many were removed.
     pub fn remove(&mut self, urls: &[String]) -> usize {
+        let now = now_ms();
+        for url in urls {
+            bury(&mut self.deleted, url.clone(), now);
+        }
         let before = self.entries.len();
         self.entries.retain(|e| !urls.contains(&e.url));
         before - self.entries.len()
@@ -198,6 +208,16 @@ impl History {
 
     pub fn clear(&mut self) {
         self.entries.clear();
+        self.deleted.clear();
+        self.cleared = now_ms();
+    }
+
+    pub fn deleted(&self) -> &[Tombstone] {
+        &self.deleted
+    }
+
+    pub fn cleared(&self) -> i64 {
+        self.cleared
     }
 }
 
@@ -205,6 +225,17 @@ impl History {
 mod tests {
     use super::*;
     use crate::storage::test_util::TempDir;
+
+    #[test]
+    fn removals_leave_tombstones() {
+        let mut h = History::default();
+        h.record_visit("https://a.test/", "A", 1);
+        h.remove(&["https://a.test/".to_string()]);
+        assert_eq!(h.deleted()[0].id, "https://a.test/");
+        h.clear();
+        assert!(h.deleted().is_empty());
+        assert!(h.cleared() > 0);
+    }
 
     #[test]
     fn records_and_dedupes() {

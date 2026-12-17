@@ -84,12 +84,12 @@ impl Storage {
         Storage { dir: None }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn is_memory(&self) -> bool {
         self.dir.is_none()
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn dir(&self) -> Option<&std::path::Path> {
         self.dir.as_deref()
     }
@@ -132,7 +132,7 @@ impl Storage {
         }
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     /// Remove a stored file (no-op if missing or memory-only).
     pub fn remove(&self, name: &str) -> io::Result<()> {
         let Some(dir) = &self.dir else {
@@ -171,7 +171,40 @@ pub fn now_ms() -> i64 {
         .map_or(0, |d| d.as_millis() as i64)
 }
 
-#[cfg(test)]
+/// A record deleted at `at` (ms), kept so a later sync can delete it on other devices too.
+#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize)]
+pub struct Tombstone {
+    pub id: String,
+    pub at: i64,
+}
+
+/// Tombstones kept per store, newest last.
+// shortcut: oldest tombstones are dropped past this; when sync lands, drop only those all devices have seen.
+pub const MAX_TOMBSTONES: usize = 1000;
+
+pub fn bury(tombstones: &mut Vec<Tombstone>, id: String, at: i64) {
+    tombstones.retain(|t| t.id != id);
+    tombstones.push(Tombstone { id, at });
+    let extra = tombstones.len().saturating_sub(MAX_TOMBSTONES);
+    tombstones.drain(..extra);
+}
+
+/// A random 128-bit id in hex, unique across devices: the sync identity of a record.
+pub fn new_guid() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let half = || {
+        // RandomState is seeded from the OS once per process, then varies per instance.
+        let mut h = std::collections::hash_map::RandomState::new().build_hasher();
+        h.write_i64(now_ms());
+        h.write_u64(COUNTER.fetch_add(1, Ordering::Relaxed));
+        h.finish()
+    };
+    format!("{:016x}{:016x}", half(), half())
+}
+
+#[cfg(any(test, feature = "test-util"))]
 pub mod test_util {
     use std::path::PathBuf;
 

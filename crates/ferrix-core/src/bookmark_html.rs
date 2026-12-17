@@ -289,6 +289,8 @@ mod tests {
                 url: "https://a.test/?q=1&r=2".into(),
                 favicon: Some("data:image/png;base64,QQ==".into()),
                 created: 1_700_000_000_123,
+                guid: String::new(),
+                modified: 0,
             },
             Bookmark {
                 id: 2,
@@ -296,6 +298,8 @@ mod tests {
                 url: "http://b.test/".into(),
                 favicon: Some("https://b.test/favicon.ico".into()),
                 created: 0,
+                guid: String::new(),
+                modified: 0,
             },
         ];
         let html = export(&items, 1_800_000_000_000);

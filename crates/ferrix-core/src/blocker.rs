@@ -4,14 +4,15 @@
 //! can turn blocking off per site (`allow_site`) or altogether.
 
 use crate::url_util;
-use crate::window::TabId;
+/// Same as the desktop window's tab id.
+pub type TabId = u64;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-pub const EASYLIST: &str = include_str!("../assets/filters/easylist.txt");
-pub const EASYPRIVACY: &str = include_str!("../assets/filters/easyprivacy.txt");
+pub const EASYLIST: &str = include_str!("../../../assets/filters/easylist.txt");
+pub const EASYPRIVACY: &str = include_str!("../../../assets/filters/easyprivacy.txt");
 
 /// Build a matching engine from filter lists (takes a moment for the full lists).
 pub fn build_engine(lists: &[&str]) -> adblock::Engine {
@@ -151,7 +152,7 @@ impl Blocker {
         });
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-util"))]
     pub fn with_rules(rules: &str) -> SharedBlocker {
         let b = Blocker::new(true, &[]);
         let _ = b.engine.set(build_engine(&[rules]));

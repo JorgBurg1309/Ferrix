@@ -3,6 +3,8 @@
 # configuration) stays on disk only: ignore all, then let the kept paths back in.
 /*
 !/src/
+!/crates/
+!/android/
 !/ui/
 !/assets/
 /assets/logo-orb/
