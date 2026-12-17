@@ -3,3 +3,9 @@ target/
 /testdata/
 /dist/
 tools/__pycache__/
+# Installers and other built programs (only built in dist/ and target/, never committed)
+*.exe
+*.msi
+# Local configuration
+.env.local
+.claude/settings.local.json
