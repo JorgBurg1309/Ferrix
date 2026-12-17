@@ -12,6 +12,7 @@ use std::sync::mpsc::{Sender, channel};
 /// Files are written by one background thread, in order, so the UI never waits for the disk.
 enum Job {
     Write { path: PathBuf, bytes: Vec<u8> },
+    Append { path: PathBuf, bytes: Vec<u8> },
     Flush(Sender<()>),
 }
 
@@ -28,6 +29,11 @@ fn writer() -> Option<Sender<Job>> {
                     match job {
                         Job::Write { path, bytes } => {
                             if let Err(e) = write_atomic(&path, &bytes) {
+                                eprintln!("[storage] could not save {}: {e}", path.display());
+                            }
+                        }
+                        Job::Append { path, bytes } => {
+                            if let Err(e) = append(&path, &bytes) {
                                 eprintln!("[storage] could not save {}: {e}", path.display());
                             }
                         }
@@ -53,6 +59,14 @@ pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
     tmp.push(".tmp");
     fs::write(&tmp, bytes)?;
     fs::rename(&tmp, path)
+}
+
+fn append(path: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    fs::OpenOptions::new().create(true).append(true).open(path)?.write_all(bytes)
 }
 
 /// Wait (up to 5 s) until every save asked for so far is on disk. Call before exiting.
@@ -129,6 +143,67 @@ impl Storage {
                 .send(Job::Write { path, bytes })
                 .map_err(|_| io::Error::other("storage writer stopped")),
             None => write_atomic(&path, &bytes),
+        }
+    }
+
+    /// Whether `name` exists on disk (false for memory-only storage).
+    pub fn exists(&self, name: &str) -> bool {
+        self.dir.as_ref().is_some_and(|d| d.join(name).is_file())
+    }
+
+    /// The bytes of `name`, or None if missing or memory-only.
+    pub fn load_bytes(&self, name: &str) -> Option<Vec<u8>> {
+        let dir = self.dir.as_ref()?;
+        flush_writes();
+        fs::read(dir.join(name)).ok()
+    }
+
+    fn send(&self, name: &str, job: impl FnOnce(PathBuf) -> Job) -> io::Result<()> {
+        let Some(dir) = &self.dir else {
+            return Ok(());
+        };
+        let job = job(dir.join(name));
+        match writer() {
+            Some(w) => w.send(job).map_err(|_| io::Error::other("storage writer stopped")),
+            None => match job {
+                Job::Write { path, bytes } => write_atomic(&path, &bytes),
+                Job::Append { path, bytes } => append(&path, &bytes),
+                Job::Flush(_) => Ok(()),
+            },
+        }
+    }
+
+    /// Replace `name` with `bytes` (atomically, by the background writer).
+    pub fn save_bytes(&self, name: &str, bytes: Vec<u8>) -> io::Result<()> {
+        self.send(name, |path| Job::Write { path, bytes })
+    }
+
+    /// Add `bytes` to the end of `name` (by the background writer, after earlier saves).
+    pub fn append_bytes(&self, name: &str, bytes: Vec<u8>) -> io::Result<()> {
+        self.send(name, |path| Job::Append { path, bytes })
+    }
+
+    /// Write `bytes` to `name` now, on this thread; for migrations that must be on disk
+    /// before the old file is moved away.
+    pub fn write_now(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        match &self.dir {
+            Some(dir) => {
+                flush_writes();
+                write_atomic(&dir.join(name), bytes)
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// Rename `from` to `to` (a backup); no-op for memory-only storage or a missing file.
+    pub fn rename(&self, from: &str, to: &str) -> io::Result<()> {
+        let Some(dir) = &self.dir else {
+            return Ok(());
+        };
+        flush_writes();
+        match fs::rename(dir.join(from), dir.join(to)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
         }
     }
 

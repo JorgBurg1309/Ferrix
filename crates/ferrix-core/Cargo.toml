@@ -6,11 +6,17 @@ edition = "2024"
 [dependencies]
 # Ad/tracker blocking with EasyList-style rules; without "single-thread" so the engine is Send + Sync.
 adblock = { version = "0.13.7", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+automerge = "0.12"
 dirs = "7.0.0"
+getrandom = "0.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-url = "2.5.9"
+snow = "0.10"
+url = "2"
 
 [features]
 # Test helpers (temp dirs, test-only accessors) for the tests of crates using ferrix-core.
 test-util = []
+
+[dev-dependencies]
+proptest = "1"

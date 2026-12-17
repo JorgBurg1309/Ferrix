@@ -75,7 +75,7 @@ impl Profile {
         }
     }
 
-    pub fn save_bookmarks(&self) {
+    pub fn save_bookmarks(&mut self) {
         self.bookmarks.save(&self.storage);
     }
 

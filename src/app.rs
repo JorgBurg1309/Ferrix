@@ -1716,7 +1716,7 @@ impl App {
 
     /// After bookmarks change: save, then update every window/page of that profile.
     fn bookmarks_changed(&mut self, private: bool) {
-        self.profile(private).save_bookmarks();
+        self.profile_mut(private).save_bookmarks();
         self.refresh_bookmarks(private);
     }
 

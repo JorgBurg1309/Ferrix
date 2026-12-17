@@ -46,8 +46,10 @@ macro_rules! debug_log {
 pub mod blocker;
 pub mod bookmark_html;
 pub mod bookmarks;
+pub mod crdt;
 pub mod history;
 pub mod omnibox;
 pub mod storage;
+pub mod sync;
 pub mod tab_search;
 pub mod url_util;
