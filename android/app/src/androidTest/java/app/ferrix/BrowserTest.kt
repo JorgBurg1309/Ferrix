@@ -145,4 +145,24 @@ class BrowserTest {
             rule.runOnUiThread { browser.prefs.theme = "system" }
         }
     }
+
+    @Test
+    fun quickNewTabButton() {
+        rule.onNodeWithTag("quickNewTab").performClick()
+        rule.waitForIdle()
+        assertEquals(2, browser.tabs.size)
+        assertTrue(tab.isNewTab)
+    }
+
+    @Test
+    fun addressBarOnTop() {
+        rule.runOnUiThread { browser.prefs.barTop = true }
+        try {
+            open("https://example.com/")
+            rule.onNodeWithTag("addressBar").performClick()
+            rule.onNodeWithTag("addressField").assertExists()
+        } finally {
+            rule.runOnUiThread { browser.editing = false; browser.prefs.barTop = false }
+        }
+    }
 }

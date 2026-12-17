@@ -33,6 +33,7 @@ class Prefs(context: Context) {
     private val beadState = mutableStateOf(p.getBoolean("bead", true))
     private val allowedState = mutableStateOf(p.getStringSet("beadAllowed", emptySet())!!.toSet())
     private val themeState = mutableStateOf(p.getString("theme", "system")!!)
+    private val barTopState = mutableStateOf(p.getBoolean("barTop", false))
 
     var engine: String
         get() = engineState.value
@@ -48,4 +49,8 @@ class Prefs(context: Context) {
     var theme: String
         get() = themeState.value
         set(v) { themeState.value = v; p.edit { putString("theme", v) } }
+    /** The address bar above the page instead of at the bottom. */
+    var barTop: Boolean
+        get() = barTopState.value
+        set(v) { barTopState.value = v; p.edit { putBoolean("barTop", v) } }
 }

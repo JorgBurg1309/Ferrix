@@ -20,13 +20,15 @@ class ScreenshotTest {
     val rule = createAndroidComposeRule<MainActivity>()
 
     private val b get() = rule.activity.browser
+    // "wide-" when run on a screen resized like an unfolded foldable (adb shell wm size).
+    private val prefix = InstrumentationRegistry.getArguments().getString("prefix", "")
 
     private fun shot(name: String) {
         rule.waitForIdle()
         Thread.sleep(800)
         val bmp = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot() ?: return
         val dir = File(rule.activity.getExternalFilesDir(null), "screenshots").apply { mkdirs() }
-        File(dir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        File(dir, "$prefix$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
     private fun ui(block: () -> Unit) {
@@ -71,6 +73,14 @@ class ScreenshotTest {
             Thread.sleep(2000)
             shot("$theme-private-page")
             ui { b.close(b.current!!) }
+            if (prefix.isEmpty()) {
+                // The address bar on top (setting).
+                ui { b.prefs.barTop = true; b.select(b.tabs.first { !it.private && !it.isNewTab }) }
+                shot("$theme-page-top")
+                ui { b.newTab() }
+                shot("$theme-newtab-top")
+                ui { b.prefs.barTop = false }
+            }
             // Last: the menu sheet is its own window, closed with a real Back key.
             rule.onNodeWithTag("menuButton").performClick()
             shot("$theme-menu")

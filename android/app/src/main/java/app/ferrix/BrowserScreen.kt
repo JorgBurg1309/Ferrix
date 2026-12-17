@@ -36,35 +36,35 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.filled.Bookmarks
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.DesktopWindows
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.TravelExplore
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Bookmark
+import androidx.compose.material.icons.filled.Bookmark as FilledBookmark
+import androidx.compose.material.icons.outlined.BookmarkBorder
+import androidx.compose.material.icons.outlined.Bookmarks
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DesktopWindows
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material.icons.outlined.Star
+import androidx.compose.material.icons.outlined.TravelExplore
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -91,7 +91,22 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
@@ -138,21 +153,34 @@ fun BrowserScreen(b: Browser, dark: Boolean = when (b.prefs.theme) {
             else -> b.back()
         }
     }
+    val wide = isWide()
     FerrixTheme(dark, tab.private) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            // The new tab scene runs under the status bar; pages stay clear of the system bars and keyboard.
-            if (tab.isNewTab) NewTabPage(b, dark)
-            else Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) { PageView(b, tab) }
-            val imeOpen = WindowInsets.isImeVisible
-            AnimatedVisibility(
-                visible = (b.barVisible || tab.isNewTab) && !(imeOpen && !b.finding),
-                modifier = Modifier.align(Alignment.BottomCenter),
-                enter = if (b.reduceMotion) EnterTransition.None else slideInVertically { it },
-                exit = if (b.reduceMotion) ExitTransition.None else slideOutVertically { it },
-            ) {
-                if (b.finding) FindBar(b) else AddressBar(b, tab, onMenu = { menu = true })
+            if (wide || b.prefs.barTop) {
+                // Address bar above the page, always shown; on wide screens with a tab strip, like the desktop.
+                Column(Modifier.fillMaxSize()) {
+                    if (wide) WideChrome(b, tab, onMenu = { menu = true }) else AddressBar(b, tab, top = true, onMenu = { menu = true })
+                    if (b.finding) FindBar(b, top = true)
+                    Box(Modifier.weight(1f).fillMaxWidth().consumeWindowInsets(WindowInsets.statusBars)) {
+                        if (tab.isNewTab) NewTabPage(b, dark)
+                        else Box(Modifier.fillMaxSize().navigationBarsPadding().imePadding()) { PageView(b, tab) }
+                    }
+                }
+            } else {
+                // The new tab scene runs under the status bar; pages stay clear of the system bars and keyboard.
+                if (tab.isNewTab) NewTabPage(b, dark)
+                else Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) { PageView(b, tab) }
+                val imeOpen = WindowInsets.isImeVisible
+                AnimatedVisibility(
+                    visible = (b.barVisible || tab.isNewTab) && !(imeOpen && !b.finding),
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                    enter = if (b.reduceMotion) EnterTransition.None else slideInVertically { it },
+                    exit = if (b.reduceMotion) ExitTransition.None else slideOutVertically { it },
+                ) {
+                    if (b.finding) FindBar(b) else AddressBar(b, tab, onMenu = { menu = true })
+                }
             }
-            if (b.editing) EditOverlay(b, tab)
+            if (b.editing) EditOverlay(b, tab, top = wide || b.prefs.barTop)
             when (b.screen) {
                 Screen.Browser -> {}
                 Screen.Tabs -> TabsScreen(b)
@@ -199,66 +227,163 @@ private fun PageView(b: Browser, tab: Tab) {
     )
 }
 
-/** Address bar at the bottom: the site, tab count and menu. Swipe it sideways to change tabs. */
+/** Unfolded foldables and tablets: wide and tall enough for the desktop layout (not a phone on its side). */
 @Composable
-private fun AddressBar(b: Browser, tab: Tab, onMenu: () -> Unit) {
+fun isWide(): Boolean = LocalConfiguration.current.let { it.screenWidthDp >= 600 && it.screenHeightDp >= 480 }
+
+/** Address bar at the bottom (or top): the site, new tab, tab count and menu. */
+@Composable
+private fun AddressBar(b: Browser, tab: Tab, top: Boolean = false, onMenu: () -> Unit) {
     val colors = MaterialTheme.colorScheme
-    val swipe = with(LocalDensity.current) { 64.dp.toPx() }
     Surface(color = colors.surfaceContainer, tonalElevation = 0.dp) {
-        Column(Modifier.navigationBarsPadding()) {
-            if (tab.progress < 100 && !tab.isNewTab) {
-                LinearProgressIndicator(
-                    progress = { tab.progress / 100f },
-                    modifier = Modifier.fillMaxWidth().height(2.dp),
-                    drawStopIndicator = {},
-                )
-            } else HorizontalDivider(color = colors.outlineVariant)
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                var dragged by remember { mutableStateOf(0f) }
-                Row(
-                    Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .background(colors.surfaceContainerHighest, RoundedCornerShape(24.dp))
-                        .pointerInput(tab) {
-                            detectHorizontalDragGestures(
-                                onDragEnd = {
-                                    if (dragged < -swipe) b.switchBy(1) else if (dragged > swipe) b.switchBy(-1)
-                                    dragged = 0f
-                                },
-                            ) { _, d -> dragged += d }
-                        }
-                        .clickable { b.editing = true }
-                        .semantics { contentDescription = "Address bar" }
-                        .testTag("addressBar")
-                        .padding(horizontal = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val icon = when {
-                        tab.private -> Icons.Filled.VisibilityOff
-                        tab.isNewTab -> Icons.Filled.Search
-                        tab.url.startsWith("https://") -> Icons.Filled.Lock
-                        else -> Icons.Filled.Language
-                    }
-                    Icon(icon, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        if (tab.isNewTab) "Search or type address" else displayHost(tab.url),
-                        color = if (tab.isNewTab) colors.onSurfaceVariant else colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
+        Column(if (top) Modifier.statusBarsPadding() else Modifier.navigationBarsPadding()) {
+            if (!top) ProgressLine(tab)
+            Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                AddressPill(b, tab, Modifier.weight(1f))
+                IconButton(onClick = { b.newTab(private = tab.private) }, Modifier.testTag("quickNewTab")) {
+                    Icon(Icons.Outlined.Add, if (tab.private) "New private tab" else "New tab")
                 }
                 val count = b.tabs.count { it.private == tab.private }
                 IconButton(onClick = { b.capture(tab); b.screen = Screen.Tabs }, Modifier.testTag("tabsButton").semantics {
                     contentDescription = "Tabs, $count open"
                 }) {
-                    Box(Modifier.size(22.dp).border(2.dp, colors.onSurface, RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(22.dp).border(1.5.dp, colors.onSurface, RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) {
                         Text(if (count > 99) "99+" else "$count", style = MaterialTheme.typography.labelMedium, color = colors.onSurface)
                     }
                 }
-                IconButton(onClick = onMenu, Modifier.testTag("menuButton")) { Icon(Icons.Filled.MoreVert, "Menu") }
+                IconButton(onClick = onMenu, Modifier.testTag("menuButton")) { Icon(Icons.Outlined.MoreVert, "Menu") }
+            }
+            if (top) ProgressLine(tab)
+        }
+    }
+}
+
+/** The loading progress as a thin copper line, or a hairline when loaded. */
+@Composable
+private fun ProgressLine(tab: Tab) {
+    if (tab.progress < 100 && !tab.isNewTab) {
+        LinearProgressIndicator(
+            progress = { tab.progress / 100f },
+            modifier = Modifier.fillMaxWidth().height(2.dp),
+            drawStopIndicator = {},
+        )
+    } else HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+/** The pill with the site: tap to type, swipe sideways to change tabs. */
+@Composable
+private fun AddressPill(b: Browser, tab: Tab, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val swipe = with(LocalDensity.current) { 64.dp.toPx() }
+    var dragged by remember { mutableStateOf(0f) }
+    Row(
+        modifier
+            .height(48.dp)
+            .background(colors.surfaceContainerHighest, RoundedCornerShape(24.dp))
+            .pointerInput(tab) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        if (dragged < -swipe) b.switchBy(1) else if (dragged > swipe) b.switchBy(-1)
+                        dragged = 0f
+                    },
+                ) { _, d -> dragged += d }
+            }
+            .clickable { b.editing = true }
+            .semantics { contentDescription = "Address bar" }
+            .testTag("addressBar")
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val icon = when {
+            tab.private -> Icons.Outlined.VisibilityOff
+            tab.isNewTab -> Icons.Outlined.Search
+            tab.url.startsWith("https://") -> Icons.Outlined.Lock
+            else -> Icons.Outlined.Language
+        }
+        Icon(icon, null, Modifier.size(18.dp), tint = colors.onSurfaceVariant)
+        Spacer(Modifier.width(12.dp))
+        Text(
+            if (tab.isNewTab) "Search or type address" else displayHost(tab.url),
+            color = if (tab.isNewTab) colors.onSurfaceVariant else colors.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+    }
+}
+
+/** Wide screens: navigation and the address bar on top, the open tabs as pills below, like Ferrix on Windows. */
+@Composable
+private fun WideChrome(b: Browser, tab: Tab, onMenu: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(color = colors.surfaceContainer) {
+        Column(Modifier.statusBarsPadding()) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { tab.webView?.goBack() }, enabled = tab.canGoBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                IconButton(onClick = { tab.webView?.goForward() }, enabled = tab.canGoForward) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, "Forward") }
+                IconButton(onClick = { tab.webView?.reload() }, enabled = !tab.isNewTab) { Icon(Icons.Outlined.Refresh, "Reload") }
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    AddressPill(b, tab, Modifier.widthIn(max = 720.dp).fillMaxWidth())
+                }
+                Spacer(Modifier.width(8.dp))
+                IconButton(onClick = { b.capture(tab); b.screen = Screen.Tabs }, Modifier.testTag("tabsButton")) { Icon(Icons.Outlined.GridView, "All tabs") }
+                IconButton(onClick = onMenu, Modifier.testTag("menuButton")) { Icon(Icons.Outlined.MoreVert, "Menu") }
+            }
+            TabShelf(b, tab)
+            ProgressLine(tab)
+        }
+    }
+}
+
+/** The tab strip of the wide layout: the current tab brightest, a close button on each, then a new tab button. */
+@Composable
+private fun TabShelf(b: Browser, current: Tab) {
+    val colors = MaterialTheme.colorScheme
+    val shown = b.tabs.filter { it.private == current.private }
+    val list = rememberLazyListState()
+    LaunchedEffect(current) { shown.indexOf(current).takeIf { it >= 0 }?.let { list.animateScrollToItem(it) } }
+    LazyRow(
+        state = list,
+        modifier = Modifier.fillMaxWidth().height(48.dp),
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items(shown, key = { it.id }) { t ->
+            val active = t === current
+            Row(
+                Modifier
+                    .widthIn(min = 120.dp, max = 220.dp)
+                    .height(36.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(if (active) colors.surface else colors.surfaceContainerHigh)
+                    .then(if (active) Modifier.border(1.dp, colors.outlineVariant, RoundedCornerShape(18.dp)) else Modifier)
+                    .clickable { b.select(t) }
+                    .semantics { contentDescription = "${t.title.ifEmpty { "New tab" }}${if (active) ", current tab" else ""}" }
+                    .testTag("tabPill")
+                    .padding(start = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (t.isNewTab) Image(painterResource(R.drawable.orb), null, Modifier.size(16.dp))
+                else LetterIcon(t.title, t.url, 16)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    t.title.ifEmpty { if (t.isNewTab) "New tab" else displayHost(t.url) },
+                    Modifier.weight(1f, fill = false),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (active) colors.onSurface else colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                IconButton(onClick = { b.close(t) }, Modifier.size(36.dp)) {
+                    Icon(Icons.Outlined.Close, "Close tab", Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                }
+            }
+        }
+        item(key = "new") {
+            IconButton(onClick = { b.newTab(private = current.private) }, Modifier.testTag("quickNewTab")) {
+                Icon(Icons.Outlined.Add, if (current.private) "New private tab" else "New tab")
             }
         }
     }
@@ -268,9 +393,9 @@ private fun AddressBar(b: Browser, tab: Tab, onMenu: () -> Unit) {
 fun displayHost(url: String): String =
     android.net.Uri.parse(url).host?.removePrefix("www.")?.takeIf { it.isNotEmpty() } ?: url
 
-/** Typing in the address bar: the field sits at the bottom, suggestions above it, nearest first. */
+/** Typing in the address bar: the field sits where the bar is, suggestions run away from it, nearest first. */
 @Composable
-private fun EditOverlay(b: Browser, tab: Tab) {
+private fun EditOverlay(b: Browser, tab: Tab, top: Boolean) {
     val colors = MaterialTheme.colorScheme
     var text by remember { mutableStateOf(TextFieldValue(tab.url, TextRange(0, tab.url.length))) }
     var remote by remember { mutableStateOf(emptyList<String>()) }
@@ -287,7 +412,8 @@ private fun EditOverlay(b: Browser, tab: Tab) {
     val rows: List<Suggestion> = remember(text.text, remote) { b.core.suggest(text.text, remote, b.prefs.engine) }
     Surface(Modifier.fillMaxSize(), color = colors.surface) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-            LazyColumn(Modifier.weight(1f), reverseLayout = true) {
+            if (top) AddressField(text, { text = it }, focus, b, tab, top = true)
+            LazyColumn(Modifier.weight(1f), reverseLayout = !top) {
                 items(rows) { s ->
                     ListItem(
                         headlineContent = { Text(s.title.ifEmpty { s.url }, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -296,13 +422,14 @@ private fun EditOverlay(b: Browser, tab: Tab) {
                         } else null,
                         leadingContent = {
                             Icon(
-                                when (s.kind) {
-                                    "search" -> Icons.Filled.Search
-                                    "bookmark" -> Icons.Filled.Star
-                                    "history" -> Icons.Filled.History
-                                    else -> Icons.Filled.Language
+                                tint = colors.onSurfaceVariant,
+                                imageVector = when (s.kind) {
+                                    "search" -> Icons.Outlined.Search
+                                    "bookmark" -> Icons.Outlined.Star
+                                    "history" -> Icons.Outlined.History
+                                    else -> Icons.Outlined.Language
                                 },
-                                null,
+                                contentDescription = null,
                             )
                         },
                         colors = ListItemDefaults.colors(containerColor = colors.surface),
@@ -310,11 +437,20 @@ private fun EditOverlay(b: Browser, tab: Tab) {
                     )
                 }
             }
-            HorizontalDivider(color = colors.outlineVariant)
+            if (!top) AddressField(text, { text = it }, focus, b, tab)
+        }
+    }
+}
+
+@Composable
+private fun AddressField(text: TextFieldValue, onText: (TextFieldValue) -> Unit, focus: FocusRequester, b: Browser, tab: Tab, top: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    Column {
+            if (!top) HorizontalDivider(color = colors.outlineVariant)
             Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 TextField(
                     value = text,
-                    onValueChange = { text = it },
+                    onValueChange = onText,
                     singleLine = true,
                     placeholder = { Text("Search or type address") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go, autoCorrectEnabled = false),
@@ -326,9 +462,9 @@ private fun EditOverlay(b: Browser, tab: Tab) {
                     ),
                     modifier = Modifier.weight(1f).focusRequester(focus).testTag("addressField"),
                 )
-                IconButton(onClick = { b.editing = false }) { Icon(Icons.Filled.Close, "Cancel") }
+                IconButton(onClick = { b.editing = false }) { Icon(Icons.Outlined.Close, "Cancel") }
             }
-        }
+            if (top) HorizontalDivider(color = colors.outlineVariant)
     }
 }
 
@@ -346,12 +482,12 @@ private suspend fun fetchSuggestions(query: String, engine: String): List<String
 }
 
 @Composable
-private fun FindBar(b: Browser) {
+private fun FindBar(b: Browser, top: Boolean = false) {
     var text by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.navigationBarsPadding().imePadding().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row((if (top) Modifier else Modifier.navigationBarsPadding().imePadding()).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextField(
                 value = text,
                 onValueChange = { text = it; b.find(it) },
@@ -365,9 +501,9 @@ private fun FindBar(b: Browser) {
                 ),
                 modifier = Modifier.weight(1f).focusRequester(focus),
             )
-            IconButton(onClick = { b.findNext(false) }) { Icon(Icons.Filled.KeyboardArrowUp, "Previous match") }
-            IconButton(onClick = { b.findNext(true) }) { Icon(Icons.Filled.KeyboardArrowDown, "Next match") }
-            IconButton(onClick = { b.stopFind() }) { Icon(Icons.Filled.Close, "Close find") }
+            IconButton(onClick = { b.findNext(false) }) { Icon(Icons.Outlined.KeyboardArrowUp, "Previous match") }
+            IconButton(onClick = { b.findNext(true) }) { Icon(Icons.Outlined.KeyboardArrowDown, "Next match") }
+            IconButton(onClick = { b.stopFind() }) { Icon(Icons.Outlined.Close, "Close find") }
         }
     }
 }
@@ -382,9 +518,9 @@ private fun PageMenu(b: Browser, tab: Tab, close: () -> Unit) {
     ModalBottomSheet(onDismissRequest = close, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
       Column(Modifier.verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            IconButton(onClick = { go { tab.webView?.goBack() } }, enabled = tab.canGoBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
-            IconButton(onClick = { go { tab.webView?.goForward() } }, enabled = tab.canGoForward) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Forward") }
-            IconButton(onClick = { go { tab.webView?.reload() } }, enabled = web) { Icon(Icons.Filled.Refresh, "Reload") }
+            IconButton(onClick = { go { tab.webView?.goBack() } }, enabled = tab.canGoBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+            IconButton(onClick = { go { tab.webView?.goForward() } }, enabled = tab.canGoForward) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, "Forward") }
+            IconButton(onClick = { go { tab.webView?.reload() } }, enabled = web) { Icon(Icons.Outlined.Refresh, "Reload") }
             IconButton(
                 onClick = {
                     if (bookmarked) b.core.removeBookmark(tab.url) else b.core.addBookmark(tab.title, tab.url)
@@ -392,7 +528,7 @@ private fun PageMenu(b: Browser, tab: Tab, close: () -> Unit) {
                 },
                 enabled = web,
                 modifier = Modifier.testTag("bookmarkButton"),
-            ) { Icon(if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, if (bookmarked) "Remove bookmark" else "Add bookmark") }
+            ) { Icon(if (bookmarked) Icons.Filled.FilledBookmark else Icons.Outlined.BookmarkBorder, if (bookmarked) "Remove bookmark" else "Add bookmark") }
             IconButton(
                 onClick = {
                     go {
@@ -401,18 +537,18 @@ private fun PageMenu(b: Browser, tab: Tab, close: () -> Unit) {
                     }
                 },
                 enabled = web,
-            ) { Icon(Icons.Filled.Share, "Share") }
+            ) { Icon(Icons.Outlined.Share, "Share") }
         }
         HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        MenuRow(Icons.Filled.Add, "New tab") { go { b.newTab() } }
-        MenuRow(Icons.Filled.VisibilityOff, "New private tab") { go { b.newTab(private = true) } }
-        MenuRow(Icons.Filled.Bookmarks, "Bookmarks") { go { b.screen = Screen.Bookmarks } }
-        MenuRow(Icons.Filled.History, "History") { go { b.screen = Screen.History } }
-        MenuRow(Icons.Filled.Download, "Downloads") { go { ctx.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)) } }
+        MenuRow(Icons.Outlined.Add, "New tab") { go { b.newTab() } }
+        MenuRow(Icons.Outlined.VisibilityOff, "New private tab") { go { b.newTab(private = true) } }
+        MenuRow(Icons.Outlined.Bookmarks, "Bookmarks") { go { b.screen = Screen.Bookmarks } }
+        MenuRow(Icons.Outlined.History, "History") { go { b.screen = Screen.History } }
+        MenuRow(Icons.Outlined.Download, "Downloads") { go { ctx.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)) } }
         if (web) {
-            MenuRow(Icons.Filled.TravelExplore, "Find in page") { go { b.finding = true; b.findResult = 0 to 0 } }
-            MenuRow(Icons.Filled.DesktopWindows, "Desktop site", checked = tab.desktopSite) { go { b.setDesktopSite(tab, !tab.desktopSite) } }
-            MenuRow(Icons.AutoMirrored.Filled.OpenInNew, "Open in other app") {
+            MenuRow(Icons.Outlined.TravelExplore, "Find in page") { go { b.finding = true; b.findResult = 0 to 0 } }
+            MenuRow(Icons.Outlined.DesktopWindows, "Desktop site", checked = tab.desktopSite) { go { b.setDesktopSite(tab, !tab.desktopSite) } }
+            MenuRow(Icons.AutoMirrored.Outlined.OpenInNew, "Open in other app") {
                 go {
                     val view = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(tab.url)).addCategory(Intent.CATEGORY_BROWSABLE)
                     runCatching { ctx.startActivity(Intent.createChooser(view, "Open with")) }
@@ -422,13 +558,13 @@ private fun PageMenu(b: Browser, tab: Tab, close: () -> Unit) {
             if (site != null && b.prefs.bead) {
                 val on = site !in b.prefs.beadAllowed
                 MenuRow(
-                    Icons.Filled.Shield,
+                    Icons.Outlined.Shield,
                     if (on) "Bead: ${tab.blocked} blocked" else "Bead is off for $site",
                     checked = on,
                 ) { go { b.allowSite(tab, on) } }
             }
         }
-        MenuRow(Icons.Filled.Settings, "Settings") { go { b.screen = Screen.Settings } }
+        MenuRow(Icons.Outlined.Settings, "Settings") { go { b.screen = Screen.Settings } }
         Spacer(Modifier.height(16.dp))
       }
     }
@@ -445,12 +581,44 @@ private fun MenuRow(icon: ImageVector, label: String, checked: Boolean? = null, 
     )
 }
 
-/** A round letter tile for a site (no favicons yet). */
+/** A site's letter favicon, as on the desktop: the first letter of its name on one of eight tints,
+ *  picked by a hash of the host so a site always keeps its colour (ui/icons.js fxLetter). */
 @Composable
-fun Monogram(title: String, url: String, size: Int = 40) {
-    val letter = (title.ifBlank { displayHost(url) }.firstOrNull { it.isLetterOrDigit() } ?: '?').uppercaseChar()
+fun LetterIcon(title: String, url: String, size: Int = 40) {
+    val host = android.net.Uri.parse(url).host.orEmpty()
+    val labels = host.split('.').filter { it.isNotEmpty() }
+    var name = ""
+    if (labels.size > 1 && !host.all { it.isDigit() || it == '.' }) {
+        name = labels[labels.size - 2]
+        if (name.length <= 3 && labels.size > 2) name = labels[labels.size - 3]
+    }
+    val letter = (name.ifEmpty { title.ifEmpty { host } }.firstOrNull { it.isLetterOrDigit() } ?: '?').uppercaseChar()
+    var h = 0L
+    for (c in host.ifEmpty { title }) h = (h * 31 + c.code) and 0xFFFFFFFFL
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val (bg, fg) = (if (dark) LetterTintsDark else LetterTintsLight)[(h % 8).toInt()]
     Box(
-        Modifier.size(size.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+        Modifier.size(size.dp).background(Color(bg), RoundedCornerShape((size / 4).dp)),
         contentAlignment = Alignment.Center,
-    ) { Text("$letter", color = MaterialTheme.colorScheme.onPrimaryContainer, style = MaterialTheme.typography.titleMedium) }
+    ) {
+        Text("$letter", color = Color(fg), fontSize = (size * 0.55f).sp, fontWeight = FontWeight.SemiBold, lineHeight = (size * 0.55f).sp)
+    }
+}
+
+// DESIGN.md letter favicon tints (--lf-0…7), background to letter.
+private val LetterTintsLight = listOf(
+    0xFFF7E4D8 to 0xFF9C421B, 0xFFDCEFEF to 0xFF0D4F57, 0xFFEDE6DA to 0xFF6B4A2E, 0xFFE4E1DC to 0xFF3B3530,
+    0xFFE2E6EE to 0xFF2B4468, 0xFFE6E2F0 to 0xFF40357A, 0xFFEAE5CF to 0xFF5A4E1E, 0xFFF9E2CF to 0xFF8A3F0E,
+)
+private val LetterTintsDark = listOf(
+    0xFF3A2A21 to 0xFFE8915F, 0xFF1D3436 to 0xFF5CC1C1, 0xFF3A3024 to 0xFFE3C08F, 0xFF30363B to 0xFFECE7E1,
+    0xFF24304A to 0xFF8AB0F2, 0xFF2E2A44 to 0xFFBCA4F2, 0xFF3A3520 to 0xFFEBC85A, 0xFF3D2A1C to 0xFFF0AE7A,
+)
+
+/** A site's short name for tiles: "en.wikipedia.org" → "Wikipedia". */
+fun siteName(url: String): String {
+    val host = displayHost(url)
+    val labels = host.split('.')
+    val name = if (labels.size > 1) labels[labels.size - 2].let { if (it.length <= 3 && labels.size > 2) labels[labels.size - 3] else it } else host
+    return name.replaceFirstChar { it.uppercaseChar() }
 }

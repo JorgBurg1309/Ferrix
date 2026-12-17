@@ -29,8 +29,9 @@ class MainActivity : ComponentActivity() {
                 "dark" -> true
                 else -> isSystemInDarkTheme()
             } || browser.current?.private == true
-            // The new tab scene is dark in both themes: light status bar icons over it.
-            val darkTop = dark || (browser.current?.isNewTab == true && browser.screen == Screen.Browser && !browser.editing)
+            // The new tab scene is dark in both themes: light status bar icons over it (unless the address bar is on top).
+            val sceneOnTop = !browser.prefs.barTop && !isWide()
+            val darkTop = dark || (sceneOnTop && browser.current?.isNewTab == true && browser.screen == Screen.Browser && !browser.editing)
             // Edge to edge, with status and navigation bar icons that suit the theme.
             LaunchedEffect(dark, darkTop) {
                 fun style(d: Boolean) = if (d) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
