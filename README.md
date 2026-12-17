@@ -12,7 +12,7 @@
 
 ![The Ferrix new tab page: a copper sun over teal waves behind the search box](docs/images/newtab.png)
 
-![Ferrix showing a web page, with a preview of another tab](docs/images/browsing.png)
+![Ferrix showing a web page](docs/images/browsing.png)
 
 ## What you get
 
