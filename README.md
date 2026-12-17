@@ -72,9 +72,9 @@ Ferrix also comes as an Android app (Android 8 or newer), with the same Bead blo
 and sunset new tab page. The address bar sits at the bottom; swipe on it to switch tabs. It has
 tab groups, private tabs, and imports the same bookmarks file as the Windows app.
 
-The Android download will be on the [releases page](https://github.com/JorgBurg1309/Ferrix/releases)
-with the next release. To install it, open the downloaded `.apk` on your phone and allow your
-browser to install apps when Android asks. To make Ferrix your default browser, open Ferrix's
+[Download Ferrix for Android](https://github.com/JorgBurg1309/Ferrix/releases/download/android-v1.0.0/Ferrix-Android.apk)
+(about 17 MB). Open the downloaded `.apk` on your phone and allow your browser to install apps
+when Android asks. To make Ferrix your default browser, open Ferrix's
 **Settings** and tap **Make Ferrix the default browser**.
 
 ## Privacy
