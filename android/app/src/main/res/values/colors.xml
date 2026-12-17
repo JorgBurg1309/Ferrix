@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- DESIGN.md palette: page canvas, and the launcher icon's cream background. -->
+    <color name="icon_background">#F6F3EF</color>
+    <color name="canvas">#F6F3EF</color>
+</resources>

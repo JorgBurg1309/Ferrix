@@ -44,7 +44,9 @@ macro_rules! debug_log {
 }
 
 // Shared with Ferrix for Android; aliased here so `crate::storage` etc. keep working.
-use ferrix_core::{blocker, bookmark_html, bookmarks, history, storage, url_util};
+use ferrix_core::{
+    blocker, bookmark_html, bookmarks, history, omnibox, storage, tab_search, url_util,
+};
 
 mod app;
 mod automation;
@@ -63,7 +65,6 @@ mod ipc;
 mod memory_saver;
 mod nav_errors;
 mod net;
-mod omnibox;
 mod page_menu;
 mod perf;
 mod permissions;
@@ -84,7 +85,6 @@ mod site_data;
 mod spellcheck;
 mod tab_drop;
 mod tab_groups;
-mod tab_search;
 mod tabs;
 mod win_dialogs;
 #[cfg(any(test, feature = "servo-engine"))]

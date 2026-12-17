@@ -1,0 +1,68 @@
+package app.ferrix
+
+import android.app.SearchManager
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.webkit.CookieManager
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+
+class MainActivity : ComponentActivity() {
+    lateinit var browser: Browser
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        installSplashScreen()
+        super.onCreate(savedInstanceState)
+        browser = Browser(this)
+        handle(intent)
+        setContent {
+            val dark = when (browser.prefs.theme) {
+                "light" -> false
+                "dark" -> true
+                else -> isSystemInDarkTheme()
+            } || browser.current?.private == true
+            // The new tab scene is dark in both themes: light status bar icons over it.
+            val darkTop = dark || (browser.current?.isNewTab == true && browser.screen == Screen.Browser && !browser.editing)
+            // Edge to edge, with status and navigation bar icons that suit the theme.
+            LaunchedEffect(dark, darkTop) {
+                fun style(d: Boolean) = if (d) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                enableEdgeToEdge(style(darkTop), style(dark))
+            }
+            BrowserScreen(browser)
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    /** Links from other apps, web searches and shared text each open in a new tab. */
+    private fun handle(intent: Intent?) {
+        val input = when (intent?.action) {
+            Intent.ACTION_VIEW -> intent.dataString
+            Intent.ACTION_WEB_SEARCH -> intent.getStringExtra(SearchManager.QUERY)
+            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
+            else -> null
+        }
+        if (!input.isNullOrBlank()) browser.newTab(input)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        browser.save()
+        browser.core.flush()
+        CookieManager.getInstance().flush()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) browser.destroy()
+        super.onDestroy()
+    }
+}

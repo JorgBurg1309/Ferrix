@@ -1,0 +1,23 @@
+[package]
+name = "ferrix-android"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+# ferrix-core for Kotlin: a shared library for the app, and the bindings generator.
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "ferrix_android"
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[dependencies]
+ferrix-core = { path = "../ferrix-core" }
+serde = { version = "1.0.230", features = ["derive"] }
+uniffi = "0.33"
+
+[features]
+bindgen = ["uniffi/cli"]

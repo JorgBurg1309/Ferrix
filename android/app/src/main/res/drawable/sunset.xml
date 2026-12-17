@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- assets/newtab/sunset.svg as a vector (sea, sun, moon, three waves). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="1600dp" android:height="900dp"
+    android:viewportWidth="1600" android:viewportHeight="900">
+    <path android:fillColor="#0B3D44" android:pathData="M-20,-20h1640v940h-1640z"/>
+    <path android:fillColor="#C8622F" android:pathData="M500,560a300,300 0,1 0,600 0a300,300 0,1 0,-600 0Z"/>
+    <path android:fillColor="#FFFFFF" android:fillAlpha="0.88" android:pathData="M632,400a38,38 0,1 0,76 0a38,38 0,1 0,-76 0Z"/>
+    <path android:fillColor="#1A7F86" android:pathData="M-20 600 C 180 540, 380 540, 580 600 S 980 660, 1180 600 S 1460 545, 1620 575 V920 H-20 Z"/>
+    <path android:fillColor="#136670" android:pathData="M-20 700 C 190 650, 400 650, 610 700 S 1030 750, 1240 700 S 1500 660, 1620 680 V920 H-20 Z"/>
+    <path android:fillColor="#0D4F57" android:pathData="M-20 800 C 200 755, 420 755, 640 800 S 1080 845, 1300 800 S 1540 775, 1620 785 V920 H-20 Z"/>
+</vector>

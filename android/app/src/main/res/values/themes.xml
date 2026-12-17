@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Ferrix" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/canvas</item>
+    </style>
+    <!-- Splash screen: the orb on the page canvas (cream, or dark at night). -->
+    <style name="Theme.Ferrix.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/canvas</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_orb</item>
+        <item name="postSplashScreenTheme">@style/Theme.Ferrix</item>
+    </style>
+</resources>

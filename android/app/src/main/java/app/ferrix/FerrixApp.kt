@@ -1,0 +1,51 @@
+package app.ferrix
+
+import android.app.Application
+import android.content.Context
+import android.os.Looper
+import android.webkit.WebView
+import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.edit
+import uniffi.ferrix_android.Core
+import java.io.File
+
+class FerrixApp : Application() {
+    lateinit var core: Core
+    lateinit var prefs: Prefs
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = Prefs(this)
+        // Bead's filter lists compile on a background thread at the first start, then load from a cache.
+        core = Core(File(filesDir, "profile").path, prefs.bead, prefs.beadAllowed.toList())
+        // Pre-warm: load the WebView engine once the first frame is up, so the first page opens fast.
+        Looper.myQueue().addIdleHandler {
+            WebView(this).destroy()
+            false
+        }
+    }
+}
+
+/** The app's switches (SharedPreferences), as Compose state so screens follow changes. */
+class Prefs(context: Context) {
+    private val p = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val engineState = mutableStateOf(p.getString("engine", "duckduckgo")!!)
+    private val beadState = mutableStateOf(p.getBoolean("bead", true))
+    private val allowedState = mutableStateOf(p.getStringSet("beadAllowed", emptySet())!!.toSet())
+    private val themeState = mutableStateOf(p.getString("theme", "system")!!)
+
+    var engine: String
+        get() = engineState.value
+        set(v) { engineState.value = v; p.edit { putString("engine", v) } }
+    var bead: Boolean
+        get() = beadState.value
+        set(v) { beadState.value = v; p.edit { putBoolean("bead", v) } }
+    /** Sites where Bead is off. */
+    var beadAllowed: Set<String>
+        get() = allowedState.value
+        set(v) { allowedState.value = v; p.edit { putStringSet("beadAllowed", v) } }
+    /** system, light or dark. */
+    var theme: String
+        get() = themeState.value
+        set(v) { themeState.value = v; p.edit { putString("theme", v) } }
+}

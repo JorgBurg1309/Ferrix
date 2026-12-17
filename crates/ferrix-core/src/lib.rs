@@ -47,5 +47,7 @@ pub mod blocker;
 pub mod bookmark_html;
 pub mod bookmarks;
 pub mod history;
+pub mod omnibox;
 pub mod storage;
+pub mod tab_search;
 pub mod url_util;

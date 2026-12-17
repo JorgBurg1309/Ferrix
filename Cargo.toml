@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/ferrix-core"]
+members = [".", "crates/ferrix-core", "crates/ferrix-android"]
 
 [package]
 name = "ferrix"
