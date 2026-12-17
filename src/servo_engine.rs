@@ -1003,7 +1003,7 @@ fn serve_internal(shared: &Shared, load: WebResourceLoad) {
         else {
             return;
         };
-        let (parts, body) = crate::internal_pages::handle(request).into_parts();
+        let (parts, body) = crate::internal_pages::handle(request, shared.private).into_parts();
         (parts.status, parts.headers, body.into_owned())
     };
     let response = servo::WebResourceResponse::new(req.url.clone())

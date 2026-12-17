@@ -13,6 +13,77 @@ pub const LOGO_SMALL_SVG: &str = include_str!("../assets/logo/ferrix-small.svg")
 const COMMON_CSS: &str = include_str!("../ui/pages/common.css");
 const COMMON_JS: &str = include_str!("../ui/pages/common.js");
 const NEWTAB: &str = include_str!("../ui/pages/newtab.html");
+/// The new tab page's "Sunset" background (copper sun over teal waves).
+const SUNSET_SVG: &str = include_str!("../assets/newtab/sunset.svg");
+
+/// The new tab page with its Sunset scene inline (vector: sharp at every display scale).
+fn newtab_html() -> &'static str {
+    static DOC: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DOC.get_or_init(|| NEWTAB.replacen("<!--@SUNSET@-->", &sunset_svg(), 1))
+}
+
+/// The scene as image layers (Servo draws SVG only as images, not inline `<svg>`): sky, sun and
+/// glint in one, then each wave layer on its own (`wave w1`..`w3`, they drift). A wave image is
+/// 20 units wider on each side (the paths reach x -20..1620) so a drifting wave never shows its end.
+fn sunset_svg() -> String {
+    let svg = inline_svg(SUNSET_SVG);
+    let head_end = svg.find('>').map_or(0, |i| i + 1);
+    let head = &svg[..head_end];
+    let (mut base, mut waves) = (String::new(), Vec::new());
+    for line in svg[head_end..].lines().map(str::trim) {
+        if line.starts_with("<path") {
+            waves.push(line);
+        } else if !line.is_empty() && !line.starts_with("</svg") {
+            base.push_str(line);
+        }
+    }
+    let img = |class: &str, head: &str, body: &str| {
+        format!(
+            r#"<img class="{class}" alt="" src="data:image/svg+xml,{}">"#,
+            svg_data(&format!("{head}{body}</svg>"))
+        )
+    };
+    let wave_head = head.replacen(
+        r#"viewBox="0 0 1600 900""#,
+        r#"viewBox="-20 0 1640 900""#,
+        1,
+    );
+    let mut out = img("layer", head, &base);
+    for (n, path) in waves.iter().enumerate() {
+        out.push_str(&img(&format!("layer wave w{}", n + 1), &wave_head, path));
+    }
+    out
+}
+
+/// The new tab background setting (`set_newtab_look`): bit 1 Sunset, bit 2 animated.
+static NEWTAB_LOOK: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(3);
+
+/// The new tab background the settings ask for; pages served from now on start with it.
+pub fn set_newtab_look(sunset: bool, animated: bool) {
+    NEWTAB_LOOK.store(
+        u8::from(sunset) | (u8::from(animated) << 1),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+}
+
+/// The `<html>` class the new tab page starts with, so its first frame already has the right
+/// background in either engine: "sunset" (and "still" when not animated); none in private
+/// windows, which keep their own look.
+fn newtab_class(private: bool) -> &'static str {
+    let look = NEWTAB_LOOK.load(std::sync::atomic::Ordering::Relaxed);
+    match (private, look & 1 != 0, look & 2 != 0) {
+        (true, _, _) | (false, false, _) => "",
+        (false, true, true) => "sunset",
+        (false, true, false) => "sunset still",
+    }
+}
+
+fn with_newtab_class(html: &str, private: bool) -> String {
+    match newtab_class(private) {
+        "" => html.to_string(),
+        c => html.replacen("<html>", &format!(r#"<html class="{c}">"#), 1),
+    }
+}
 const HISTORY: &str = include_str!("../ui/pages/history.html");
 const BOOKMARKS: &str = include_str!("../ui/pages/bookmarks.html");
 const DOWNLOADS: &str = include_str!("../ui/pages/downloads.html");
@@ -36,7 +107,7 @@ pub fn asset(page: &str, path: &str) -> Option<(&'static str, &'static str)> {
         return None;
     }
     let html = match page {
-        "newtab" => NEWTAB,
+        "newtab" => newtab_html(),
         "history" => HISTORY,
         "bookmarks" => BOOKMARKS,
         "downloads" => DOWNLOADS,
@@ -115,6 +186,12 @@ pub fn servo_document(page: &str, initial: &str) -> Option<String> {
     // `<` never appears in JSON outside strings, so this keeps it valid and keeps "</script>"
     // in a title or URL from ending the element.
     let data = initial.replace('<', "\\u003c");
+    let base = if page == "newtab" {
+        // Private windows always use WebView2.
+        with_newtab_class(&base, false)
+    } else {
+        base.to_string()
+    };
     Some(
         base.replacen(
             "/*@MOTION@*/",
@@ -183,8 +260,9 @@ fn motion_prelude(animations: bool) -> String {
     )
 }
 
-/// Custom protocol handler for `rb` (`http://ferrix.<page>/<path>` on Windows).
-pub fn handle(request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
+/// Custom protocol handler for `rb` (`http://ferrix.<page>/<path>` on Windows); `private`: the
+/// webview is in a private window.
+pub fn handle(request: Request<Vec<u8>>, private: bool) -> Response<Cow<'static, [u8]>> {
     let uri = request.uri();
     let host = uri.host().unwrap_or_default();
     let page = host.strip_prefix("ferrix.").unwrap_or(host);
@@ -207,7 +285,11 @@ pub fn handle(request: Request<Vec<u8>>) -> Response<Cow<'static, [u8]>> {
                 "frame-ancestors 'none'; default-src 'self' 'unsafe-inline'; img-src * data:",
             )
             .header(header::CACHE_CONTROL, "no-store")
-            .body(Cow::Borrowed(body.as_bytes()))
+            .body(if page == "newtab" && mime == "text/html" {
+                Cow::Owned(with_newtab_class(body, private).into_bytes())
+            } else {
+                Cow::Borrowed(body.as_bytes())
+            })
             .unwrap(),
         None => Response::builder()
             .status(StatusCode::NOT_FOUND)
@@ -290,6 +372,33 @@ mod tests {
     }
 
     #[test]
+    fn sunset_scene_waves_are_numbered() {
+        let svg = sunset_svg();
+        for n in 1..=3 {
+            assert_eq!(
+                svg.matches(&format!(r#"class="layer wave w{n}""#)).count(),
+                1,
+                "{svg}"
+            );
+        }
+        assert_eq!(svg.matches("<img ").count(), 4, "{svg}");
+        assert_eq!(
+            svg.matches("%3Cpath").count(),
+            3,
+            "one wave per image: {svg}"
+        );
+        assert!(svg.contains("viewBox='-20 0 1640 900'"), "{svg}");
+        assert!(newtab_html().contains(r#"<img class="layer" alt="""#));
+        set_newtab_look(true, false);
+        assert_eq!(newtab_class(false), "sunset still");
+        assert_eq!(newtab_class(true), "");
+        set_newtab_look(false, true);
+        assert_eq!(newtab_class(false), "");
+        set_newtab_look(true, true);
+        assert_eq!(newtab_class(false), "sunset");
+    }
+
+    #[test]
     fn serves_known_pages_and_assets() {
         assert_eq!(asset("newtab", "/").unwrap().0, "text/html");
         assert_eq!(asset("history", "/_rb/common.css").unwrap().0, "text/css");
@@ -303,14 +412,14 @@ mod tests {
             .uri("http://ferrix.newtab/")
             .body(Vec::new())
             .unwrap();
-        let resp = handle(req);
+        let resp = handle(req, false);
         assert_eq!(resp.status(), StatusCode::OK);
         assert_eq!(resp.headers()["X-Frame-Options"], "DENY");
         let req = Request::builder()
             .uri("http://ferrix.newtab/x")
             .body(Vec::new())
             .unwrap();
-        assert_eq!(handle(req).status(), StatusCode::NOT_FOUND);
+        assert_eq!(handle(req, false).status(), StatusCode::NOT_FOUND);
     }
 
     /// Every keyboard shortcut the browser handles is listed on ferrix://shortcuts.

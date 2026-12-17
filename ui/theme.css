@@ -69,6 +69,14 @@
   /* Fill of that margin - 1/255 black, never fully transparent. A child webview shows the window
      backdrop, not the page below, where its pixels have zero alpha. */
   --pop-backdrop: rgba(0, 0, 0, 0.004);
+  /* New tab "Sunset" scene (assets/newtab/sunset.svg): artwork, the same in light and dark. Light
+     text on the sky and on dark glass (tiles, pills); contrast.rs checks it on sky, sun and waves. */
+  --sunset-sky: #0B3D44; --sunset-text: #F3EEE7; --sunset-text-strong: #FFFFFF;
+  --sunset-glass: rgba(6, 36, 41, 0.55); --sunset-glass-hover: rgba(6, 36, 41, 0.72);
+  --sunset-edge: rgba(243, 238, 231, 0.22); --sunset-edge-hover: rgba(243, 238, 231, 0.5);
+  --sunset-press: rgba(243, 238, 231, 0.18);
+  --shadow-sunset-field: 0 2px 6px rgba(0, 0, 0, 0.18), 0 12px 32px rgba(0, 0, 0, 0.28);
+  --shadow-sunset-tile: 0 8px 22px rgba(0, 0, 0, 0.28);
   /* Radii. */
   --r-pill: 999px; --r-sm: 6px; --r-btn: 8px; --r-menu: 10px; --r-card: 12px; --r-panel: 14px; --r-tile: 16px; --r-line: 2px;
   /* Motion: one easing for things that appear/move, one for things that leave; four durations. */

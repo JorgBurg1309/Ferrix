@@ -253,4 +253,49 @@ mod tests {
             .collect();
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
+
+    /// The new tab's Sunset scene (assets/newtab/sunset.svg, ui/pages/newtab.html): the light
+    /// text (#F3EEE7) on the sky, and on the dark glass of tiles and pills wherever they can sit
+    /// (sky, sun, waves), meets WCAG AA (4.5:1).
+    #[test]
+    fn sunset_new_tab_text_meets_wcag_aa() {
+        let theme = include_str!("../ui/theme.css");
+        let svg = include_str!("../assets/newtab/sunset.svg");
+        let text = (0xF3, 0xEE, 0xE7);
+        assert!(
+            theme.contains("--sunset-text: #F3EEE7;"),
+            "light text changed: update this test"
+        );
+        let sky = parse_hex("#0B3D44").unwrap();
+        let sun = parse_hex("#C8622F").unwrap();
+        let waves = ["#1A7F86", "#136670", "#0D4F57"].map(|c| parse_hex(c).unwrap());
+        for c in ["#0B3D44", "#C8622F", "#1A7F86", "#136670", "#0D4F57"] {
+            assert!(
+                svg.contains(c),
+                "{c} is no longer in the artwork: update this test"
+            );
+        }
+        // Wordmark and empty space: straight on the sky.
+        assert!(
+            ratio(text, sky) >= 4.5,
+            "text on sky {:.2}",
+            ratio(text, sky)
+        );
+        // Tiles and pills: rgba(6, 36, 41, a) over each background, a = 0.55 (rest) / 0.72 (hover).
+        assert!(
+            theme.contains("--sunset-glass: rgba(6, 36, 41, 0.55);")
+                && theme.contains("--sunset-glass-hover: rgba(6, 36, 41, 0.72);")
+        );
+        let over = |bg: (u8, u8, u8), a: f64| {
+            let mix = |g: u8, b: u8| (f64::from(g) * a + f64::from(b) * (1.0 - a)).round() as u8;
+            (mix(6, bg.0), mix(36, bg.1), mix(41, bg.2))
+        };
+        // (Never over the white glint: the layout keeps tiles below it, newtab.html placeScene.)
+        for bg in [sky, sun, waves[0], waves[1], waves[2]] {
+            for a in [0.55, 0.72] {
+                let r = ratio(text, over(bg, a));
+                assert!(r >= 4.5, "text on glass {a} over {bg:?}: {r:.2}");
+            }
+        }
+    }
 }

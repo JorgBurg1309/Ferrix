@@ -132,14 +132,16 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                 "capture" => {
                     // `capture name`: the window as DWM composes it (Windows Graphics Capture,
                     // tools/wgc), GPU child windows such as Servo's included; no overlay, and the
-                    // window does not have to be in front.
-                    let out = if arg.contains('/') {
-                        format!("{arg}.png")
+                    // window does not have to be in front. `capture name title-end`: the window whose
+                    // title ends with that (default "Ferrix"; "Ferrix (Private)" for a private one).
+                    let (name, title) = arg.split_once(' ').unwrap_or((&arg, "Ferrix"));
+                    let out = if name.contains('/') {
+                        format!("{name}.png")
                     } else {
-                        format!("shots/{arg}.png")
+                        format!("shots/{name}.png")
                     };
                     let st = std::process::Command::new("tools/wgc/target/release/wgc.exe")
-                        .arg(&out)
+                        .args([out.as_str(), title])
                         .output();
                     log(&format!(
                         "capture {out}: {}",

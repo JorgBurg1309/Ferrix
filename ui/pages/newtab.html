@@ -65,8 +65,51 @@
   .private-note b { color: var(--text); }
   html.private .private-note { display: block; }
   html.private .hint, html.private .bead { display: none; }
+
+  /* Sunset background (setting "New tab background", default): the scene fills the page behind
+     everything; the same artwork in light and dark mode, never in private windows (served with
+     class "sunset", internal_pages::newtab_class). Text on it is light; contrast in contrast.rs. */
+  .scene { display: none; position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
+  /* Everything else above the scene (a negative z-index scene went below the page background in
+     Servo). The search box keeps its own z-index 2 (its suggestions cover the tiles). */
+  html.sunset .brand, html.sunset .tiles, html.sunset .hint, html.sunset .bead, html.sunset .restore { position: relative; z-index: 1; }
+  /* Each layer covers the page like preserveAspectRatio "xMidYMax slice": 1600x900 scaled by
+     max(W/1600, H/900), centred, bottom-aligned. Wave images are 1640 units wide (see sunset_svg). */
+  .scene .layer { position: absolute; bottom: 0; left: 50%; display: block; height: max(56.25vw, 100vh);
+    width: max(100vw, calc(100vh * 16 / 9)); transform: translateX(-50%); }
+  .scene .wave { width: calc(max(100vw, calc(100vh * 16 / 9)) * 1.025); }
+  html.sunset { background: var(--sunset-sky); }
+  html.sunset body { background: transparent; }
+  html.sunset .scene { display: block; }
+  /* The three wave layers drift left and right, each at its own pace (transform only). */
+  @keyframes fx-drift { from { transform: translateX(calc(-50% - 10px)); } to { transform: translateX(calc(-50% + 10px)); } }
+  html.sunset .wave { animation: fx-drift 12s ease-in-out infinite alternate; }
+  html.sunset .w2 { animation-duration: 16s; animation-delay: -5s; }
+  html.sunset .w3 { animation-duration: 20s; animation-delay: -9s; }
+  html.still .wave, html.reduce-motion .wave { animation: none; }
+  @media (prefers-reduced-motion: reduce) { .wave { animation: none !important; } }
+  html.sunset .brand .word { color: var(--sunset-text); }
+  /* The search box: a solid pill (white; dark mode #1F2326 - the theme's surface) with a soft shadow. */
+  html.sunset .search, html.sunset .search:hover { background: var(--surface); box-shadow: var(--shadow-sunset-field); }
+  html.sunset .search:focus-within { box-shadow: var(--shadow-sunset-field), inset 0 0 0 2px var(--accent); }
+  html.sunset .search.focus-within { box-shadow: var(--shadow-sunset-field), inset 0 0 0 2px var(--accent); }
+  /* Tiles: dark glass. A white tint failed AA for light text where a tile sits on the copper sun;
+     this one keeps every tile above 4.5:1 on sky, sun and waves. */
+  html.sunset .tile { background: var(--sunset-glass); color: var(--sunset-text); box-shadow: inset 0 0 0 1px var(--sunset-edge); }
+  html.sunset .tile:hover { background: var(--sunset-glass-hover); transform: translateY(-1px);
+    box-shadow: inset 0 0 0 1px var(--sunset-edge-hover), var(--shadow-sunset-tile); }
+  html.sunset .tile:focus-visible { outline: 2px solid var(--sunset-text); outline-offset: 2px; }
+  html.sunset .tile .rm { color: var(--sunset-text); }
+  html.sunset .tile .rm:hover { background: var(--sunset-press); color: var(--sunset-text-strong); }
+  /* Lines under the tiles sit on the waves: each on its own dark pill. */
+  html.sunset .bead, html.sunset .hint .empty-state, html.sunset .restore { color: var(--sunset-text); background: var(--sunset-glass);
+    border-radius: var(--r-pill); padding: 6px 14px; }
+  html.sunset .hint .empty-state { flex-direction: row; gap: 8px; }
+  html.sunset .hint .empty-state .fx-icon { color: var(--sunset-text); }
+  html.sunset .restore:hover { background: var(--sunset-glass-hover); color: var(--sunset-text-strong); }
 </style></head>
 <body>
+  <div class="scene" aria-hidden="true"><!--@SUNSET@--></div>
   <div class="brand"><img src="/_rb/logo.svg" alt=""><h1 class="word" style="margin:0">Ferrix</h1></div>
   <div class="searchwrap" id="wrap">
     <form class="search" id="f" role="search">
@@ -165,7 +208,29 @@
     rb.send({ cmd: "newtab.hide", site: lastRemoved });
     showToast();
   });
+  // Sunset: the search box sits just above the sun and the tiles start below the sun's glint.
+  // The artwork (1600x900, anchored at the bottom, "slice") scales by max(W/1600, H/900).
+  const brand = document.querySelector(".brand");
+  const placeScene = () => {
+    const root = document.documentElement;
+    if (!root.classList.contains("sunset") || root.classList.contains("private")) {
+      brand.style.marginTop = $("tiles").style.marginTop = "";
+      return;
+    }
+    const W = innerWidth, H = innerHeight, s = Math.max(W / 1600, H / 900);
+    const sunTop = H - (900 - 260) * s;             // the sun: cy 560, r 300
+    const glintBottom = H - (900 - 400 - 38) * s;   // the glint: cy 400, r 38
+    const brandH = brand.offsetHeight, gap = 30, searchH = wrap.offsetHeight;
+    const top = Math.max(24, sunTop - 18 - searchH - gap - brandH);
+    brand.style.marginTop = top + "px";
+    $("tiles").style.marginTop = Math.max(36, glintBottom + 20 - (top + brandH + gap + searchH)) + "px";
+  };
+  addEventListener("resize", placeScene);
+  placeScene();
   rb.on("newtab", (m) => {
+    const root = document.documentElement;
+    root.classList.toggle("sunset", m.background !== "plain" && !root.classList.contains("private"));
+    root.classList.toggle("still", m.animated === false);
     if (m.engineName && q.placeholder !== "Search " + m.engineName + " or type a web address") {
       q.placeholder = "Search " + m.engineName + " or type a web address";
       // Servo draws a changed placeholder only when the field is rebuilt (its type changes).
@@ -185,6 +250,7 @@
     $("bead").classList.toggle("off", !m.blockerOn);
     $("bead").textContent = m.blockerOn === undefined ? "" : !m.blockerOn ? "Bead is off: ads and trackers are not blocked"
       : "Bead blocked " + n.toLocaleString(rb.locale) + (n === 1 ? " tracker" : " trackers") + " this week";
+    placeScene();
   });
   rb.send({ cmd: "newtab.data" });
 </script>

@@ -80,6 +80,10 @@ pub struct Settings {
     pub default_engine: crate::engine::EngineKind,
     /// Ferrix's own pages (ferrix://) are drawn by Servo (builds with Servo, normal windows).
     pub servo_internal_pages: bool,
+    /// New tab background: "sunset" (the scene) or "plain".
+    pub newtab_background: String,
+    /// The Sunset scene's waves drift slowly.
+    pub newtab_animated: bool,
 }
 
 impl Default for Settings {
@@ -108,6 +112,8 @@ impl Default for Settings {
             memory_saver_minutes: crate::memory_saver::DEFAULT_MINUTES,
             default_engine: Default::default(),
             servo_internal_pages: true,
+            newtab_background: "sunset".into(),
+            newtab_animated: true,
             clear_on_exit: false,
         }
     }

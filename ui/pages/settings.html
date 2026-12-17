@@ -126,6 +126,14 @@
         <div class="label">Show Home button<div class="muted">In the toolbar, next to Reload. Alt+Home works either way.</div></div>
         <input type="checkbox" class="toggle" id="homebtn">
       </div>
+      <div class="set">
+        <div class="label">New tab background<div class="muted">Private windows keep their own look.</div></div>
+        <div class="seg" id="ntbg-seg" aria-label="New tab background"><button data-value="sunset">Sunset</button><button data-value="plain">Plain</button></div>
+      </div>
+      <div class="set">
+        <div class="label">Animated new tab background<div class="muted">The waves drift slowly. Still when Windows' animation effects are off.</div></div>
+        <input type="checkbox" class="toggle" id="ntanim">
+      </div>
     </div>
   </section>
 
@@ -265,6 +273,9 @@
     $("engine").value = m.searchEngine;
     setTheme(m.themeSetting);
     $("homebtn").checked = !!m.showHomeButton;
+    setNtbg(m.newtabBackground === "plain" ? "plain" : "sunset");
+    $("ntanim").checked = m.newtabAnimated !== false;
+    $("ntanim").disabled = m.newtabBackground === "plain";
     $("bmbar").checked = m.showBookmarksBar;
     $("restore").checked = m.restoreSession;
     $("suggest").checked = m.searchSuggestions;
@@ -347,6 +358,8 @@
   $("engine").onchange = () => set("searchEngine", $("engine").value);
   const setTheme = rb.segmented($("theme-seg"), (v) => set("theme", v));
   $("homebtn").onchange = () => set("showHomeButton", $("homebtn").checked);
+  const setNtbg = rb.segmented($("ntbg-seg"), (v) => { set("newtabBackground", v); $("ntanim").disabled = v === "plain"; });
+  $("ntanim").onchange = () => set("newtabAnimated", $("ntanim").checked);
   $("bmbar").onchange = () => set("showBookmarksBar", $("bmbar").checked);
   $("vtabs").onchange = () => set("verticalTabs", $("vtabs").checked);
   $("restore").onchange = () => set("restoreSession", $("restore").checked);

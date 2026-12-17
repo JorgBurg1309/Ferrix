@@ -1299,8 +1299,8 @@ impl App {
                 self.blocker.privacy_signals(private),
             ))
             .with_initialization_script(crate::spellcheck::script(spell_check))
-            .with_custom_protocol(url_util::INTERNAL_SCHEME.into(), |_id, req| {
-                internal_pages::handle(req)
+            .with_custom_protocol(url_util::INTERNAL_SCHEME.into(), move |_id, req| {
+                internal_pages::handle(req, private)
             })
             .with_ipc_handler(move |req| {
                 let url = req.uri().to_string();
@@ -1409,6 +1409,12 @@ impl App {
     ) -> Option<TabId> {
         let kind = self.engine_for(url, self.is_private(wid));
         self.create_tab_with(wid, url, index, activate, kind, None)
+    }
+
+    /// Tell the page server which new tab background to start new tab pages with.
+    pub fn apply_newtab_look(&self) {
+        let s = &self.profile.settings;
+        internal_pages::set_newtab_look(s.newtab_background != "plain", s.newtab_animated);
     }
 
     /// Load what Servo's first tab needs from the GPU side off the UI thread, while the window
@@ -2348,18 +2354,15 @@ impl App {
         for (i, sw) in windows.into_iter().enumerate() {
             let pinned = sw.pinned;
             let tab_count = sw.tabs.len();
-            let wid = match first.filter(|_| i == 0) {
-                Some(wid) => {
-                    for (j, u) in sw.tabs.iter().enumerate() {
-                        self.create_tab(wid, u, None, j == 0);
-                    }
-                    self.after_change(wid);
-                    Some(wid)
+            let wid = if let Some(wid) = first.filter(|_| i == 0) {
+                for (j, u) in sw.tabs.iter().enumerate() {
+                    self.create_tab(wid, u, None, j == 0);
                 }
-                None => {
-                    self.next_geometry = Some((sw.usable_bounds(screens), sw.maximized));
-                    self.open_window(target, false, sw.tabs.clone())
-                }
+                self.after_change(wid);
+                Some(wid)
+            } else {
+                self.next_geometry = Some((sw.usable_bounds(screens), sw.maximized));
+                self.open_window(target, false, sw.tabs.clone())
             };
             if let Some(wid) = wid {
                 opened = true;
@@ -3195,6 +3198,8 @@ impl App {
             "memorySaver": crate::memory_saver::normalize(s.memory_saver_minutes),
             "defaultEngine": s.default_engine,
             "servoInternalPages": s.servo_internal_pages,
+            "newtabBackground": s.newtab_background,
+            "newtabAnimated": s.newtab_animated,
             "servoAvailable": crate::engine::EngineKind::Servo.available(),
             "defaultBrowser": crate::win_register::is_default(),
             "registeredWithWindows": crate::win_register::is_registered(),
@@ -3265,6 +3270,22 @@ impl App {
                     eprintln!("[default] registering with Windows failed");
                 }
                 crate::win_register::open_default_apps();
+            }
+            "newtabBackground" | "newtabAnimated" => {
+                // One look for every window (private windows never show the scene).
+                let s = &mut self.profile.settings;
+                if key == "newtabAnimated" {
+                    s.newtab_animated = as_bool;
+                } else if as_str == "sunset" || as_str == "plain" {
+                    s.newtab_background = as_str.clone();
+                }
+                let (bg, anim) = (s.newtab_background.clone(), s.newtab_animated);
+                if let Some(p) = self.private_profile.as_mut() {
+                    p.settings.newtab_background = bg;
+                    p.settings.newtab_animated = anim;
+                }
+                self.apply_newtab_look();
+                self.refresh_newtabs(false);
             }
             "servoInternalPages" => {
                 // One setting for both kinds of window; it applies to pages opened from now on.
@@ -4589,6 +4610,8 @@ impl App {
             "hidden": p.settings.newtab_hidden.len(),
             "blockerOn": p.settings.block_ads,
             "blockedWeek": self.blocker.blocked_week(crate::blocker::today()),
+            "background": if p.settings.newtab_background == "plain" { "plain" } else { "sunset" },
+            "animated": p.settings.newtab_animated,
         });
         self.send_to_tab(tab, msg);
     }
@@ -5521,8 +5544,7 @@ impl App {
                 let pending = self
                     .windows
                     .get_mut(&wid)
-                    .map(|w| std::mem::take(&mut w.pending_tabs))
-                    .unwrap_or_default();
+                    .map_or_default(|w| std::mem::take(&mut w.pending_tabs));
                 for (i, u) in pending.iter().enumerate() {
                     self.create_tab(wid, u, None, i == 0);
                 }
