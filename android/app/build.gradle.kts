@@ -8,6 +8,11 @@ plugins {
 val repo: File = rootDir.parentFile
 val rustOut = layout.buildDirectory.dir("rust")
 val ndkVersionUsed = "30.0.16248370"
+// Release signing lives outside the repo (never commit it): ~/.ferrix/keystore.properties with
+// storeFile, storePassword, keyAlias, keyPassword. Without it, release builds are unsigned.
+val releaseKeyFile = File(System.getProperty("user.home"), ".ferrix/keystore.properties")
+val releaseKey: Map<String, String>? = if (!releaseKeyFile.exists()) null else
+    releaseKeyFile.readLines().filter { "=" in it }.associate { it.substringBefore("=").trim() to it.substringAfter("=").trim() }
 
 android {
     namespace = "app.ferrix"
@@ -27,8 +32,15 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
 
+    if (releaseKey != null) signingConfigs.create("release") {
+        storeFile = file(releaseKey.getValue("storeFile"))
+        storePassword = releaseKey.getValue("storePassword")
+        keyAlias = releaseKey.getValue("keyAlias")
+        keyPassword = releaseKey.getValue("keyPassword")
+    }
     buildTypes {
         release {
+            if (releaseKey != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
