@@ -8,11 +8,11 @@
   <a href="https://github.com/JorgBurg1309/Ferrix/releases/latest/download/Ferrix-Setup.exe"><img src="docs/images/download.svg" width="300" height="52" alt="Download Ferrix for Windows"></a>
 </p>
 
-<p align="center">Version 1.0.0 · @SIZE@ · Windows 10 and 11, 64-bit</p>
+<p align="center">Version 1.0.0 · about 33 MB · Windows 10 and 11, 64-bit</p>
 
 ![The Ferrix new tab page: a copper sun over teal waves behind the search box](docs/images/newtab.png)
 
-![Ferrix showing a web page](docs/images/browsing.png)
+![Ferrix showing a web page, with a preview of another tab](docs/images/browsing.png)
 
 ## What you get
 
@@ -21,7 +21,8 @@
 - **Tab groups and tabs on the side.** Give groups a name and a color, fold them away, or move
   your tabs to a sidebar.
 - **Light and dark mode.** Ferrix follows Windows, or you pick one.
-- **Private windows.** Nothing you do in them is saved once you close them.
+- **Private windows.** Their history, cookies and other data are gone once you close them. Files
+  you download stay.
 - **Your bookmarks from your old browser,** brought over from a bookmarks file.
 - **Servo, an optional second engine.** It is experimental: you can try it on any tab, and switch
   back with one click.
@@ -78,8 +79,9 @@ What Ferrix stores, and where:
 
 What leaves your PC, besides the pages you visit:
 
-- **Search suggestions.** While you type in the address bar, what you type is sent to your search
-  engine (DuckDuckGo unless you choose another) to get suggestions. Web addresses are not sent.
+- **Search suggestions.** While you type in the address bar or the new tab search box, what you
+  type is sent to your search engine (DuckDuckGo unless you choose another) to get suggestions.
+  Text that looks like a web address, such as `example.com`, is not sent.
   Turn this off in Settings > **Search** > **Search suggestions**.
 - **Microsoft's safety checks.** Ferrix uses the web engine built into Windows, made by Microsoft.
   Like in Microsoft Edge, Microsoft Defender SmartScreen checks sites and downloads, and your
