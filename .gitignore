@@ -1,12 +1,32 @@
-target/
-/shots/
-/testdata/
-/dist/
-tools/__pycache__/
-# Installers and other built programs (only built in dist/ and target/, never committed)
+# Only what builds, installs and documents Ferrix is kept in git. Everything else in the working
+# folder (notes, plans, test scripts and data, screenshots, design drafts, local tools and
+# configuration) stays on disk only: ignore all, then let the kept paths back in.
+/*
+!/src/
+!/ui/
+!/assets/
+/assets/logo-orb/
+!/build.rs
+!/Cargo.toml
+!/Cargo.lock
+!/installer/
+!/.gitignore
+!/.gitattributes
+!/README.md
+!/THIRD-PARTY-LICENSES
+!/LICENSE
+!/docs/
+/docs/*
+!/docs/SERVO_SETUP.md
+!/docs/BUILDING.md
+!/docs/images/
+!/tools/
+/tools/*
+!/tools/build_installer.sh
+!/tools/gen_licenses.py
+!/tools/servo_env.sh
+
+# Built programs and local configuration, wherever they are
 *.exe
 *.msi
-# Local configuration
-.env.local
-.claude/settings.local.json
-/tools/wgc/target/
+.env*

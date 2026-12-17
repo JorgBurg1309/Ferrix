@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="52" viewBox="0 0 300 52" role="img" aria-label="Download Ferrix for Windows">
+  <rect width="300" height="52" rx="26" fill="#B24E22"/>
+  <path d="M38 15v15m0 0l-6-6m6 6l6-6M30 36h16" fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="166" y="32" text-anchor="middle" fill="#FFFFFF" font-family="Segoe UI, system-ui, -apple-system, Helvetica, Arial, sans-serif" font-size="17" font-weight="600">Download Ferrix for Windows</text>
+</svg>
