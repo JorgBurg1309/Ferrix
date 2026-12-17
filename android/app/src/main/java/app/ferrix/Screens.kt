@@ -56,6 +56,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -304,6 +305,7 @@ private fun PageRow(p: Page, supporting: String, open: () -> Unit, delete: () ->
         supportingContent = { Text(supporting, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingContent = { Monogram(p.title, p.url) },
         trailingContent = { IconButton(onClick = delete) { Icon(Icons.Filled.Delete, deleteLabel) } },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = Modifier.clickable(onClick = open),
     )
 }
@@ -405,6 +407,7 @@ fun SettingsScreen(b: Browser) {
 
             Section("Bead")
             ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 headlineContent = { Text("Block ads and trackers") },
                 supportingContent = { Text("The same filter lists as Ferrix for Windows") },
                 trailingContent = { Switch(prefs.bead, onCheckedChange = null) },
@@ -412,6 +415,7 @@ fun SettingsScreen(b: Browser) {
             )
             for (site in prefs.beadAllowed.sorted()) {
                 ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     headlineContent = { Text(site) },
                     supportingContent = { Text("Bead is off here") },
                     trailingContent = { IconButton(onClick = { b.core.allowSite(false, site, false); b.core.allowSite(true, site, false); prefs.beadAllowed -= site }) { Icon(Icons.Filled.Delete, "Turn Bead back on for $site") } },
@@ -427,12 +431,13 @@ fun SettingsScreen(b: Browser) {
             }
 
             Section("Browsing data")
-            ListItem(headlineContent = { Text("Clear browsing data") }, modifier = Modifier.clickable { clearing = true })
-            ListItem(headlineContent = { Text("Import bookmarks") }, supportingContent = { Text("From an HTML file other browsers export") }, modifier = Modifier.clickable { import.launch(arrayOf("text/html")) })
-            ListItem(headlineContent = { Text("Export bookmarks") }, modifier = Modifier.clickable { export.launch("bookmarks.html") })
+            ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text("Clear browsing data") }, modifier = Modifier.clickable { clearing = true })
+            ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text("Import bookmarks") }, supportingContent = { Text("From an HTML file other browsers export") }, modifier = Modifier.clickable { import.launch(arrayOf("text/html")) })
+            ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text("Export bookmarks") }, modifier = Modifier.clickable { export.launch("bookmarks.html") })
 
             Section("Default browser")
             ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                 headlineContent = { Text("Make Ferrix the default browser") },
                 supportingContent = { Text("Opens Android's default apps settings") },
                 modifier = Modifier.clickable { runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } },
