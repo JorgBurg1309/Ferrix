@@ -32,12 +32,12 @@
   .drag-fill { flex: 1; align-self: stretch; min-width: 8px; }
 
   /* address bar: centered pill, --surface-2 fill with a 1px inset ring; focus = 2px accent ring */
-  #omnibox { position: relative; height: var(--h-omni); display: flex; align-items: center; gap: 8px; padding: 0 4px 0 14px;
+  #omnibox { position: relative; height: var(--h-omni); display: flex; align-items: center; gap: 8px; padding: 0 4px 0 16px;
     background: var(--surface-2); border-radius: var(--r-pill); border: none; box-shadow: inset 0 0 0 1px var(--border);
     transition: box-shadow var(--dur-fast) ease-out, background-color var(--dur-fast) ease-out; min-width: 0; overflow: hidden; }
   #omnibox:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
   #omnibox.focus { box-shadow: inset 0 0 0 2px var(--accent); background: var(--surface); }
-  #omnibox.internal { padding-left: 5px; }
+  #omnibox.internal { padding-left: 4px; }
   #sec { display: flex; align-items: center; gap: 4px; color: var(--text-muted); flex: none; border-radius: var(--r-pill); }
   /* Internal pages: a copper "Ferrix" chip (logo + word) instead of an icon. */
   #sec.internal { height: 26px; gap: 6px; padding: 0 10px; margin-left: 0; background: var(--accent-soft); color: var(--accent-hover);
@@ -49,7 +49,7 @@
   #sec.secure { color: var(--secondary); }
   /* Which engine draws the page (phase 3): a small teal pill, only for Servo tabs. */
   #engine-badge { flex: none; height: 20px; padding: 0 8px; margin-right: 4px; border: 1px solid var(--secondary); border-radius: var(--r-pill);
-    background: transparent; color: var(--secondary); font: var(--fw-semibold) var(--fs-2xs)/18px var(--font); letter-spacing: 0.02em; cursor: default; }
+    background: transparent; color: var(--secondary); font: var(--fw-medium) var(--fs-2xs)/18px var(--font); letter-spacing: 0.02em; cursor: default; }
   #engine-badge:hover { background: var(--hover); }
   #engine-badge:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   #engine-badge[hidden] { display: none; }
@@ -58,11 +58,11 @@
   #sec:not([data-security="none"]):not(.internal) { cursor: default; padding: 3px 4px; margin-left: -4px; transition: background-color var(--dur-fast) ease-out; }
   #sec:not([data-security="none"]):hover { background: var(--hover); }
   #sec:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  #sec .label { font-size: var(--fs-xs); font-weight: var(--fw-semibold); padding-right: 4px; }
+  #sec .label { font-size: var(--fs-xs); font-weight: var(--fw-medium); padding-right: 4px; }
   #address { flex: 1; min-width: 0; height: 100%; border: none; outline: none; background: transparent; font-size: var(--fs-md);
     color: var(--text); user-select: text; -webkit-user-select: text; }
   #address::placeholder { color: var(--text-muted); }
-  #zoom-ind { display: none; font-size: var(--fs-2xs); font-weight: var(--fw-semibold); color: var(--text-muted); background: var(--surface-2);
+  #zoom-ind { display: none; font-size: var(--fs-2xs); font-weight: var(--fw-medium); color: var(--text-muted); background: var(--surface-2);
     border-radius: var(--r-pill); padding: 2px 8px; border: none; }
   #zoom-ind.show { display: block; }
   #popup-ind { display: none; width: 28px; height: 28px; border-radius: var(--r-pill); color: var(--warning); }
@@ -87,18 +87,18 @@
   #engine-switch { position: relative; }
   #engine-switch::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: 0; width: var(--pill-w, 0);
     transform: translateX(var(--pill-x, 0)); border-radius: var(--r-pill); background: var(--seg-on); box-shadow: var(--shadow-seg);
-    transition: transform var(--dur-land) var(--ease-spring), width var(--dur-land) var(--ease-spring); }
+    transition: transform var(--dur-land) var(--ease-out-soft), width var(--dur-land) var(--ease-out-soft); }
   #engine-switch.still::before { transition: none; }
   #engine-switch > button[aria-checked="true"] { background: transparent; box-shadow: none; }
   :root.has-engine-switch #engine-badge { display: none !important; }
   #bead { height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; margin-right: 4px; border: none; border-radius: var(--r-pill);
-    background: var(--secondary-soft); color: var(--secondary-strong); font-size: var(--fs-xs); font-weight: var(--fw-semibold); flex: none;
+    background: var(--secondary-soft); color: var(--secondary-strong); font-size: var(--fs-xs); font-weight: var(--fw-medium); flex: none;
     font-variant-numeric: tabular-nums; transition: filter var(--dur-fast) ease-out, background-color var(--dur-fast) ease-out; }
   #bead:hover { filter: brightness(0.96); }
   :root.dark #bead:hover, :root.private #bead:hover { filter: brightness(1.15); }
   #bead.off { background: var(--surface-3); color: var(--text-muted); }
   #private-badge { display: none; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: var(--r-pill);
-    background: var(--accent-soft); color: var(--accent); font-size: var(--fs-xs); font-weight: var(--fw-semibold); margin-right: 4px; }
+    background: var(--accent-soft); color: var(--accent); font-size: var(--fs-xs); font-weight: var(--fw-medium); margin-right: 4px; }
   :root.private #private-badge { display: flex; }
   /* Short confirmation ("Screenshot saved"): a toast floating under the toolbar buttons, over the
      right end of the tab shelf, so nothing in the toolbar moves. */
@@ -138,7 +138,7 @@
   /* Every tab is --tab-w wide (200px) and only shrinks when the shelf runs out of room (layoutTabs). */
   /* One height for every tab (--h-tab); the sidebar switches the token, not the rules. */
   :root.vertical { --h-tab: var(--h-tab-side); }
-  .tab { position: relative; display: flex; align-items: center; gap: 8px; height: var(--h-tab); padding: 0 5px 0 10px; box-sizing: border-box;
+  .tab { position: relative; display: flex; align-items: center; gap: 8px; height: var(--h-tab); padding: 0 4px 0 10px; box-sizing: border-box;
     flex: none; width: var(--tab-w); min-width: 36px; border-radius: var(--r-pill); color: var(--text-muted); cursor: default;
     transition: background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out, box-shadow var(--dur-fast) ease-out, translate var(--dur-fast) var(--ease); }
   /* Hovering a tab lifts it one device pixel or two (--lift: whole device px, set by the script). */
@@ -148,7 +148,7 @@
   .tab:not(.active) { background: var(--tab-idle); box-shadow: inset 0 0 0 1px var(--tab-idle-ring); }
   .tab:not(.active):hover { background: var(--tab-idle-hover); color: var(--text); }
   .tab.active { background: var(--tab-active); color: var(--text); box-shadow: var(--tab-active-ring); }
-  .tab.active .title { font-weight: var(--fw-semibold); }
+  .tab.active .title { font-weight: var(--fw-medium); }
   .tab .icon { width: 16px; height: 16px; flex: none; display: flex; align-items: center; justify-content: center; }
   .tab .icon img { width: 16px; height: 16px; }
   .tab .icon .spinner { width: 14px; height: 14px; }
@@ -190,13 +190,11 @@
     background: color-mix(in srgb, var(--gc) 14%, transparent); box-shadow: inset 0 0 0 2px var(--gc); transition: opacity var(--dur-slow) var(--ease); }
   .gtrack.drop-target .gbg::after { opacity: 1; animation: fx-glow var(--dur-pulse) var(--ease) var(--dur-slow) infinite; }
   @keyframes fx-glow { 50% { opacity: 0.55; } }
-  .gchip.fx-bounce { animation: fx-bounce var(--dur-land) var(--ease-spring); }
   .gchip.fx-gulp { animation: fx-gulp var(--dur-gulp) var(--ease); }
-  @keyframes fx-bounce { 45% { scale: 1.1; } }
-  @keyframes fx-gulp { 30% { scale: 1.18; } 65% { scale: 0.94; } }
+  @keyframes fx-gulp { 40% { scale: 1.06; } }
   .gtabs { display: contents; }
   .gchip { display: flex; align-items: center; gap: 6px; height: 24px; max-width: 140px; padding: 0 10px; flex: none;
-    border-radius: var(--r-pill); background: var(--gc); color: var(--on-grp); font-size: var(--fs-2xs); font-weight: var(--fw-semibold);
+    border-radius: var(--r-pill); background: var(--gc); color: var(--on-grp); font-size: var(--fs-2xs); font-weight: var(--fw-medium);
     cursor: default; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; align-self: center; margin: 0 2px 0 0;
     transition: filter var(--dur-fast); }
   .gchip:hover { filter: brightness(1.08); }
@@ -209,7 +207,7 @@
   .gchip .chev, .gchip .vonly, .gchip .dot { display: none; }
   /* New tabs pop in, closed ones shrink away (the scale property, so it adds to a slide). The neighbours
      slide in place with the strip's FLIP animation. */
-  .tab.enter { animation: fx-tab-in var(--dur-land) var(--ease-spring); }
+  .tab.enter { animation: fx-tab-in var(--dur-land) var(--ease-out-soft); }
   .tab.leaving { animation: fx-tab-out var(--dur-base) ease-in forwards; pointer-events: none; }
   @keyframes fx-tab-in { from { opacity: 0; scale: 0.8; } to { opacity: 1; scale: 1; } }
   @keyframes fx-tab-out { to { opacity: 0; scale: 0.8; } }
@@ -284,10 +282,10 @@
 
   /* ---------- bookmarks bar ---------- */
   #bmbar { position: absolute; left: 0; right: 0; height: var(--bm-h); display: none;
-    align-items: center; gap: 2px; padding: 0 14px 4px; overflow: hidden; }
+    align-items: center; gap: 2px; padding: 0 16px 4px; overflow: hidden; }
   :root.vertical #bmbar { left: var(--side-w); }
   :root.show-bmbar #bmbar { display: flex; }
-  .bm { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 9px; border-radius: var(--r-sm); max-width: 190px;
+  .bm { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 8px; border-radius: var(--r-sm); max-width: 190px;
     border: none; background: transparent; font-size: var(--fs-xs); color: var(--text); flex: none; transition: background-color var(--dur-fast); }
   .bm:hover { background: var(--hover); }
   /* Pressed state for the window controls that are not shared components. */
@@ -303,7 +301,7 @@
   #findbar { position: absolute; left: 0; right: 0; height: var(--find-h); display: none; align-items: center; justify-content: flex-end; padding: 0 12px; }
   :root.show-find #findbar { display: flex; }
   #find-wrap { display: flex; align-items: center; gap: 2px; background: var(--surface); border: none;
-    border-radius: var(--r-pill); padding: 0 4px 0 14px; width: 420px; height: var(--h-omni); box-shadow: var(--shadow-tab), inset 0 0 0 1px var(--border); }
+    border-radius: var(--r-pill); padding: 0 4px 0 16px; width: 420px; height: var(--h-omni); box-shadow: var(--shadow-tab), inset 0 0 0 1px var(--border); }
   #find-wrap:focus-within { box-shadow: var(--shadow-tab), inset 0 0 0 2px var(--accent); }
   #find-input { flex: 1; border: none; outline: none; background: transparent; color: var(--text); font-size: var(--fs-sm); height: 100%;
     user-select: text; -webkit-user-select: text; min-width: 0; }
@@ -980,7 +978,7 @@
   // (dragOverlay), so nothing else can take the mouse. Where the gap goes is decided in Rust
   // (tab_drop.rs) from the strip's fresh layout; the other tabs slide aside (FLIP, transform only).
   // At release Rust decides the drop from the release position alone (rb.dragDropped), the copy
-  // springs into the gap, and the state machine returns to idle.
+  // slides into the gap, and the state machine returns to idle.
   const DRAG_FSM = {
     idle: { press: "pressed" },
     pressed: { start: "dragging", release: "idle", cancel: "idle" },
@@ -1085,14 +1083,14 @@
     dg.held = groupOfEl(el);
     flipFrom(before, el);
   }
-  // The group the dragged tab would join lights up (and its label bounces once).
+  // The group the dragged tab would join lights up.
   function highlight(gid) {
     if (gid === dg.hl) return;
     const old = chipOf(dg.hl);
     if (old) old.parentNode.classList.remove("drop-target");
     dg.hl = gid;
     const chip = chipOf(gid);
-    if (chip) { chip.parentNode.classList.add("drop-target"); retrigger(chip, "fx-bounce"); }
+    if (chip) chip.parentNode.classList.add("drop-target");
   }
 
   // ---- the state machine
@@ -1108,7 +1106,7 @@
     else onIdle(from);
     return true;
   }
-  // Cancel: pressed -> idle, dragging -> dropping (the tab springs back), dropping -> idle.
+  // Cancel: pressed -> idle, dragging -> dropping (the tab slides back), dropping -> idle.
   const cancelDrag = (why) => { if (dg.state !== "idle") fire("cancel", { why }); };
 
   function onPressed({ e, tab }) {
@@ -1216,11 +1214,11 @@
     if (dg.state !== "dropping" || token !== dg.token || dg.mode !== "drop" || dg.landing) return;
     clearTimeout(dg.landTimer);
     if (z) placeGap(z.index, z.group); else gapBackHome();
-    // Joining a group: its label gulps the tab in.
+    // Joining a group: its label swells briefly.
     if (z && z.group != null && z.group !== dg.originGroup) retrigger(chipOf(z.group), "fx-gulp");
     land();
   };
-  // The copy springs into the gap (a short fade with animations off), then idle.
+  // The copy slides into the gap (a short fade with animations off), then idle.
   function land() {
     if (dg.landing || dg.state !== "dropping") return;
     dg.landing = true;
@@ -1230,7 +1228,7 @@
     if (reducedMotion()) { dg.el.classList.remove("placeholder"); g.classList.add("fade"); g.style.opacity = "0"; }
     else {
       g.style.opacity = "";
-      g.style.transition = "transform var(--dur-land) var(--ease-spring)";
+      g.style.transition = "transform var(--dur-land) var(--ease-out-soft)";
       g.style.transform = "translate(" + (r.left - b.left) + "px," + (r.top - b.top) + "px)";
     }
     dg.doneTimer = setTimeout(() => fire("done"), reducedMotion() ? 140 : 240);

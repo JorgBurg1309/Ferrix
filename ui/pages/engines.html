@@ -3,16 +3,17 @@
 <link rel="stylesheet" href="/_rb/theme.css"><link rel="stylesheet" href="/_rb/common.css">
 <script src="/_rb/icons.js"></script><script src="/_rb/common.js"></script>
 <style>
-  .engine-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 20px 0; }
+  .engine-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 16px 20px 0; }
   .engine-head h2 { margin: 0; min-height: 0; padding: 0; border: none; font-size: var(--fs-md); color: var(--text); }
-  .card > p { margin: 8px 20px 14px; line-height: 1.5; }
-  .card > p:first-child { margin-top: 14px; }
+  .card > p { margin: 8px 20px 16px; line-height: 1.5; }
+  .card > p:first-child { margin-top: 16px; }
   .card > ul { margin: 12px 20px 16px; }
   .version { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .version + .version:not(:empty)::before { content: "\00B7"; margin-right: 10px; }
   table { width: 100%; border-collapse: collapse; margin-top: 8px; }
   table { margin-top: 0; }
   th, td { text-align: left; padding: 10px 20px; border-top: 1px solid var(--row-line); }
-  th { font-weight: var(--fw-semibold); color: var(--text-muted); border-top: none; }
+  th { font-weight: var(--fw-medium); color: var(--text-muted); border-top: none; }
   td.yes { color: var(--secondary); }
   td.no { color: var(--text-muted); }
   ul { padding-left: 20px; }
@@ -28,13 +29,13 @@
   </div>
 
   <div class="card">
-    <div class="engine-head"><h2>WebView2</h2><span class="badge accent">Default</span><span class="version" id="wv2-version"></span></div>
+    <div class="engine-head"><h2>WebView2</h2><span class="version">Default</span><span class="version" id="wv2-version"></span></div>
     <p>The web engine that comes with Windows (the WebView2 runtime). Every site works and every Ferrix feature is available.
       Private windows always use it.</p>
   </div>
 
   <div class="card">
-    <div class="engine-head"><h2>Servo</h2><span class="badge secondary">Experimental</span><span class="version" id="servo-version"></span></div>
+    <div class="engine-head"><h2>Servo</h2><span class="version">Experimental</span><span class="version" id="servo-version"></span></div>
     <p>A web engine written in Rust, like Ferrix itself. It starts quickly and uses little memory, but it is young:
       many sites draw incompletely or not at all, and several browser features are not available in Servo tabs yet.
       If a page does not work, reopen it in WebView2. Ferrix's own pages (like this one) are drawn by Servo

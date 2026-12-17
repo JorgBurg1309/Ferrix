@@ -11,14 +11,14 @@
     transition: background-color var(--dur-fast) ease-out; }
   .dl:hover, .dl:focus-within { background: var(--hover); }
   .ficon { width: var(--h-ctl); height: var(--h-ctl); flex: none; border-radius: var(--r-btn); background: var(--secondary-soft); color: var(--secondary);
-    font-size: var(--fs-micro); font-weight: var(--fw-semibold); text-transform: uppercase; display: flex; align-items: center; justify-content: center; }
+    font-size: var(--fs-2xs); font-weight: var(--fw-medium); display: flex; align-items: center; justify-content: center; }
   .info { flex: 1; min-width: 0; }
   .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: var(--fw-medium); }
   .dl.openable .name { cursor: pointer; }
   .dl.gone .name { text-decoration: line-through; color: var(--text-muted); }
   .status { font-size: var(--fs-xs); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: var(--sp-0); }
   .status.err { color: var(--danger); }
-  .bar { height: 3px; border-radius: var(--r-line); background: var(--border); margin-top: 5px; overflow: hidden; }
+  .bar { height: 3px; border-radius: var(--r-line); background: var(--border); margin-top: 4px; overflow: hidden; }
   /* Progress moves the full-width fill along (transform), clipped by the track. */
   .bar > div { height: 100%; background: var(--accent); border-radius: var(--r-line); transition: transform var(--dur-fade) var(--ease); }
   .bar.indet > div { width: 30% !important; animation: fx-indet 1.2s linear infinite; }

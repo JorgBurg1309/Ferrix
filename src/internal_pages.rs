@@ -24,9 +24,11 @@ fn newtab_html() -> &'static str {
 
 /// The scene as image layers (Servo draws SVG only as images, not inline `<svg>`): sky, sun and
 /// glint in one, then each wave layer on its own (`wave w1`..`w3`, they drift). A wave image is
-/// 20 units wider on each side (the paths reach x -20..1620) so a drifting wave never shows its end.
+/// 20 units wider on each side (the paths reach x -20..1620) so a drifting wave never shows its end,
+/// and stretches with its box (newtab.html widens it on wide screens).
 fn sunset_svg() -> String {
-    let svg = inline_svg(SUNSET_SVG);
+    // A warm glint instead of the artwork's white: muted in dark mode, white turns a cold gray.
+    let svg = inline_svg(SUNSET_SVG).replace("#FFFFFF", "#F7D9C0");
     let head_end = svg.find('>').map_or(0, |i| i + 1);
     let head = &svg[..head_end];
     let (mut base, mut waves) = (String::new(), Vec::new());
@@ -43,11 +45,13 @@ fn sunset_svg() -> String {
             svg_data(&format!("{head}{body}</svg>"))
         )
     };
-    let wave_head = head.replacen(
-        r#"viewBox="0 0 1600 900""#,
-        r#"viewBox="-20 0 1640 900""#,
-        1,
-    );
+    let wave_head = head
+        .replacen(
+            r#"viewBox="0 0 1600 900""#,
+            r#"viewBox="-20 0 1640 900""#,
+            1,
+        )
+        .replacen("xMidYMax slice", "none", 1);
     let mut out = img("layer", head, &base);
     for (n, path) in waves.iter().enumerate() {
         out.push_str(&img(&format!("layer wave w{}", n + 1), &wave_head, path));
@@ -388,6 +392,11 @@ mod tests {
             "one wave per image: {svg}"
         );
         assert!(svg.contains("viewBox='-20 0 1640 900'"), "{svg}");
+        assert_eq!(
+            svg.matches("preserveAspectRatio='none'").count(),
+            3,
+            "waves stretch to the page width: {svg}"
+        );
         assert!(newtab_html().contains(r#"<img class="layer" alt="""#));
         set_newtab_look(true, false);
         assert_eq!(newtab_class(false), "sunset still");

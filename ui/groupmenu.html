@@ -8,8 +8,8 @@
   #name { display: block; width: calc(100% - 8px); margin: 0 4px; }
   #colors { display: flex; gap: 6px; padding: 10px 6px 8px; }
   .sw { width: 22px; height: 22px; border-radius: 50%; border: none; padding: 0; background: var(--gc); cursor: default;
-    display: flex; align-items: center; justify-content: center; color: var(--on-grp); transition: transform var(--dur-fast) var(--ease); }
-  .sw:hover { transform: scale(1.1); }
+    display: flex; align-items: center; justify-content: center; color: var(--on-grp); transition: filter var(--dur-fast) ease-out; }
+  .sw:hover { filter: brightness(1.08); }
   .sw .fx-icon { visibility: hidden; }
   .sw[aria-checked="true"] .fx-icon { visibility: visible; }
   .sw:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

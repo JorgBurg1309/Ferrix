@@ -65,8 +65,10 @@
   /* 1/255 black, never fully transparent: a child webview shows the window backdrop, not the page
      below, where its pixels have zero alpha (the shell's drag catcher). */
   --pop-backdrop: rgba(0, 0, 0, 0.004);
-  /* New tab "Sunset" scene (assets/newtab/sunset.svg): artwork, the same in light and dark. Light
-     text on the sky and on dark glass (tiles, pills); contrast.rs checks it on sky, sun and waves. */
+  /* New tab "Sunset" scene (assets/newtab/sunset.svg): artwork, the same in light and dark,
+     muted by --sunset-dim on top. Light text on the sky and on dark glass (tiles, pills);
+     contrast.rs checks it on sky, sun and waves. */
+  --sunset-dim: rgba(70, 74, 74, 0.25);
   --sunset-sky: #0B3D44; --sunset-text: #F3EEE7; --sunset-text-strong: #FFFFFF;
   --sunset-glass: rgba(6, 36, 41, 0.55); --sunset-glass-hover: rgba(6, 36, 41, 0.72);
   --sunset-edge: rgba(243, 238, 231, 0.22); --sunset-edge-hover: rgba(243, 238, 231, 0.5);
@@ -81,9 +83,9 @@
   /* Motion: one easing for things that appear/move, one for things that leave; four durations. */
   --ease: cubic-bezier(.2, .8, .2, 1); --ease-in: cubic-bezier(.4, 0, 1, 1);
   --dur-fast: 120ms; --dur-base: 140ms; --dur-slow: 180ms; --dur-fade: 300ms;
-  /* Tab strip motion (tab drag, open, close) - transform and opacity only. A spring overshoots a
-     little. --dur-reduced is the short fade used instead when animations are off. */
-  --ease-spring: cubic-bezier(.34, 1.56, .64, 1); --ease-out-soft: cubic-bezier(.22, 1, .36, 1);
+  /* Tab strip motion (tab drag, open, close) - transform and opacity only, no overshoot.
+     --dur-reduced is the short fade used instead when animations are off. */
+  --ease-out-soft: cubic-bezier(.22, 1, .36, 1);
   --dur-flip: 180ms; --dur-land: 220ms; --dur-gulp: 300ms; --dur-pulse: 1400ms; --dur-reduced: 120ms;
   --pop-rise: 4px;
   /* Page layout. */
@@ -112,7 +114,8 @@
   --scrollbar: rgba(236, 231, 225, 0.25); --scrollbar-hover: rgba(236, 231, 225, 0.42);
   --mica-wash: rgba(22, 25, 27, 0.55);
   --page-bg: #1B1E21; --card-ring: #2C3236; --row-hover: #23272A; --row-line: #2C3236; --track: #16191B;
-  --secondary-strong: #5CC1C1; --seg-on: #30363B; --knob: #ECE7E1; --tile-bg: rgba(236, 231, 225, 0.05);
+  --secondary-strong: #5CC1C1; --seg-on: #30363B; --knob: #ECE7E1; --tile-bg: rgba(236, 231, 225, 0.05); --sunset-dim: rgba(22, 25, 27, 0.55);
+  --shadow-sunset-field: inset 0 0 0 1px rgba(243, 238, 231, 0.16), 0 2px 6px rgba(0, 0, 0, 0.18), 0 12px 32px rgba(0, 0, 0, 0.28);
   --shadow-tab: 0 0 0 1px #363D42; --shadow-hero: 0 0 0 1px #363D42, 0 6px 20px rgba(0, 0, 0, 0.3);
   --shadow-seg: 0 0 0 1px #4A5258;
   
@@ -169,7 +172,8 @@
     --scrollbar: rgba(236, 231, 225, 0.25); --scrollbar-hover: rgba(236, 231, 225, 0.42);
     --mica-wash: rgba(22, 25, 27, 0.55);
     --page-bg: #1B1E21; --card-ring: #2C3236; --row-hover: #23272A; --row-line: #2C3236; --track: #16191B;
-    --secondary-strong: #5CC1C1; --seg-on: #30363B; --knob: #ECE7E1; --tile-bg: rgba(236, 231, 225, 0.05);
+    --secondary-strong: #5CC1C1; --seg-on: #30363B; --knob: #ECE7E1; --tile-bg: rgba(236, 231, 225, 0.05); --sunset-dim: rgba(22, 25, 27, 0.55);
+  --shadow-sunset-field: inset 0 0 0 1px rgba(243, 238, 231, 0.16), 0 2px 6px rgba(0, 0, 0, 0.18), 0 12px 32px rgba(0, 0, 0, 0.28);
     --shadow-tab: 0 0 0 1px #363D42; --shadow-hero: 0 0 0 1px #363D42, 0 6px 20px rgba(0, 0, 0, 0.3);
     --shadow-seg: 0 0 0 1px #4A5258;
     
@@ -215,12 +219,12 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* Text button: pill, 32px (.sm 28px). Variants: .primary, .danger, .quiet. */
 .btn { height: var(--h-ctl); padding: 0 var(--sp-4); border-radius: var(--r-pill); border: 1px solid var(--border);
   background: var(--surface); color: var(--text); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2);
-  font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap; cursor: pointer; flex: none;
+  font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; cursor: pointer; flex: none;
   transition: background-color var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out; }
 .btn.sm { height: var(--h-ctl-sm); padding: 0 var(--sp-3); }
 .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
 .btn:active { background: var(--surface-3); }
-.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary { font-weight: var(--fw-semibold); background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn.primary:active { filter: brightness(0.94); }
 .btn.danger { color: var(--danger); }
@@ -270,27 +274,26 @@ input::placeholder { color: var(--text-muted); }
 @keyframes fx-spin { to { transform: rotate(360deg); } }
 
 /* ---------- Small parts ---------- */
-/* Badge: small outlined pill label (.accent / .secondary). */
+/* Badge: small outlined pill label (.secondary). */
 .badge { display: inline-flex; align-items: center; height: 20px; padding: 0 var(--sp-2); border-radius: var(--r-pill);
-  border: 1px solid var(--border-strong); color: var(--text-muted); font-size: var(--fs-2xs); font-weight: var(--fw-semibold); flex: none; white-space: nowrap; }
-.badge.accent { border-color: var(--accent); color: var(--accent); }
+  border: 1px solid var(--border-strong); color: var(--text-muted); font-size: var(--fs-2xs); font-weight: var(--fw-medium); flex: none; white-space: nowrap; }
 .badge.secondary { border-color: var(--secondary); color: var(--secondary); }
 /* Key cap for shortcuts. */
 .kbd, kbd { display: inline-flex; align-items: center; height: 22px; padding: 0 var(--sp-2); border-radius: var(--r-sm); font: inherit;
-  font-size: var(--fs-xs); font-weight: var(--fw-semibold); background: var(--surface-2); border: 1px solid var(--border);
+  font-size: var(--fs-xs); font-weight: var(--fw-medium); background: var(--surface-2); border: 1px solid var(--border);
   box-shadow: inset 0 -1px 0 var(--border); color: var(--text); white-space: nowrap; }
-code { font-family: var(--font-mono); font-size: var(--fs-xs); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 1px 5px; }
+code { font-family: var(--font-mono); font-size: var(--fs-xs); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 1px 4px; }
 /* Section label: sentence case, muted, semibold. */
 /* Empty state: icon, title, hint. <div class="empty-state"><i data-icon="history"></i><b>Title</b><span>Hint</span></div> */
 .empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-1);
   padding: var(--sp-7) var(--sp-4); color: var(--text-muted); font-size: var(--fs-sm); }
 .empty-state .fx-icon { width: 32px; height: 32px; margin-bottom: var(--sp-2); color: var(--text-muted); opacity: 0.6; }
-.empty-state b { color: var(--text); font-size: var(--fs-md); font-weight: var(--fw-semibold); }
+.empty-state b { color: var(--text); font-size: var(--fs-md); font-weight: var(--fw-medium); }
 .empty-state.compact { padding: var(--sp-4) var(--sp-2); }
 .empty-state.compact .fx-icon { width: 24px; height: 24px; margin-bottom: var(--sp-1); }
 /* Toast: short confirmation floating over the UI (no layout shift). */
 .toast { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 var(--sp-3); border-radius: var(--r-pill);
-  background: var(--secondary-soft); color: var(--secondary); font-size: var(--fs-xs); font-weight: var(--fw-semibold); white-space: nowrap;
+  background: var(--secondary-soft); color: var(--secondary); font-size: var(--fs-xs); font-weight: var(--fw-medium); white-space: nowrap;
   box-shadow: var(--shadow); opacity: 0; transform: translateY(calc(-1 * var(--pop-rise))); pointer-events: none;
   transition: opacity var(--dur-slow) var(--ease), transform var(--dur-slow) var(--ease); }
 .toast.show { opacity: 1; transform: none; }
@@ -327,7 +330,7 @@ body.popover.manual { padding: 0; }
 .item.off:hover { background: transparent; }
 .sep { height: 1px; background: var(--border); margin: var(--sp-1) 6px; flex: none; }
 .menu-head { display: flex; align-items: flex-end; height: 28px; padding: 0 10px var(--sp-1); font-size: var(--fs-xs);
-  font-weight: var(--fw-semibold); color: var(--text-muted); }
+  font-weight: var(--fw-medium); color: var(--text-muted); }
 /* Selected row in a list driven by arrow keys (address bar, tab search). */
 .row.sel { background: var(--accent-soft); }
 
@@ -346,7 +349,7 @@ body.popover.manual { padding: 0; }
 .seg > button { border: none; background: transparent; color: var(--text-muted); padding: 0 var(--sp-3); border-radius: var(--r-pill);
   font-size: var(--fs-xs); white-space: nowrap; cursor: pointer; transition: background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out; }
 .seg > button:hover { color: var(--text); }
-.seg > button[aria-checked="true"] { background: var(--seg-on); color: var(--text); font-weight: var(--fw-semibold); box-shadow: var(--shadow-seg); }
+.seg > button[aria-checked="true"] { background: var(--seg-on); color: var(--text); font-weight: var(--fw-medium); box-shadow: var(--shadow-seg); }
 .seg > button:focus-visible { outline-offset: 0; }
 .seg > button:disabled { opacity: 0.45; cursor: default; }
 .seg > button:disabled:hover { color: var(--text-muted); }
@@ -363,7 +366,7 @@ body.popover.manual { padding: 0; }
 .listbox [role="option"] { display: flex; align-items: center; gap: var(--sp-2); height: var(--h-row); padding: 0 10px; border-radius: var(--r-btn);
   font-size: var(--fs-sm); white-space: nowrap; cursor: default; }
 .listbox [role="option"]:hover, .listbox [role="option"].active { background: var(--hover); }
-.listbox [role="option"][aria-selected="true"] { color: var(--accent); font-weight: var(--fw-semibold); }
+.listbox [role="option"][aria-selected="true"] { color: var(--accent); font-weight: var(--fw-medium); }
 .listbox [role="option"] .fx-icon { margin-left: auto; }
 
 /* ---------- Reduced motion: Windows "Animation effects" off, or prefers-reduced-motion ---------- */

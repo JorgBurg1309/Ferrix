@@ -266,35 +266,37 @@ mod tests {
             theme.contains("--sunset-text: #F3EEE7;"),
             "light text changed: update this test"
         );
-        let sky = parse_hex("#0B3D44").unwrap();
-        let sun = parse_hex("#C8622F").unwrap();
-        let waves = ["#1A7F86", "#136670", "#0D4F57"].map(|c| parse_hex(c).unwrap());
         for c in ["#0B3D44", "#C8622F", "#1A7F86", "#136670", "#0D4F57"] {
             assert!(
                 svg.contains(c),
                 "{c} is no longer in the artwork: update this test"
             );
         }
-        // Wordmark and empty space: straight on the sky.
-        assert!(
-            ratio(text, sky) >= 4.5,
-            "text on sky {:.2}",
-            ratio(text, sky)
-        );
         // Tiles and pills: rgba(6, 36, 41, a) over each background, a = 0.55 (rest) / 0.72 (hover).
         assert!(
             theme.contains("--sunset-glass: rgba(6, 36, 41, 0.55);")
                 && theme.contains("--sunset-glass-hover: rgba(6, 36, 41, 0.72);")
         );
-        let over = |bg: (u8, u8, u8), a: f64| {
-            let mix = |g: u8, b: u8| (f64::from(g) * a + f64::from(b) * (1.0 - a)).round() as u8;
-            (mix(6, bg.0), mix(36, bg.1), mix(41, bg.2))
+        let over = |top: (u8, u8, u8), a: f64, bg: (u8, u8, u8)| {
+            let mix = |t: u8, b: u8| (f64::from(t) * a + f64::from(b) * (1.0 - a)).round() as u8;
+            (mix(top.0, bg.0), mix(top.1, bg.1), mix(top.2, bg.2))
         };
-        // (Never over the white glint: the layout keeps tiles below it, newtab.html placeScene.)
-        for bg in [sky, sun, waves[0], waves[1], waves[2]] {
-            for a in [0.55, 0.72] {
-                let r = ratio(text, over(bg, a));
-                assert!(r >= 4.5, "text on glass {a} over {bg:?}: {r:.2}");
+        // The artwork is muted by --sunset-dim (light mode, dark mode).
+        assert!(
+            theme.contains("--sunset-dim: rgba(70, 74, 74, 0.25);")
+                && theme.contains("--sunset-dim: rgba(22, 25, 27, 0.55);")
+        );
+        for (dim, da) in [((70, 74, 74), 0.25), ((22, 25, 27), 0.55)] {
+            let muted = |c: &str| over(dim, da, parse_hex(c).unwrap());
+            // Wordmark and empty space: straight on the sky.
+            let r = ratio(text, muted("#0B3D44"));
+            assert!(r >= 4.5, "text on sky {r:.2}");
+            // (Never over the white glint: the layout keeps tiles below it, newtab.html placeScene.)
+            for c in ["#0B3D44", "#C8622F", "#1A7F86", "#136670", "#0D4F57"] {
+                for a in [0.55, 0.72] {
+                    let r = ratio(text, over((6, 36, 41), a, muted(c)));
+                    assert!(r >= 4.5, "text on glass {a} over {c}: {r:.2}");
+                }
             }
         }
     }

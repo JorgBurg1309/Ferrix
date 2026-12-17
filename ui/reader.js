@@ -148,7 +148,7 @@
     .swatch.light { background: {{--reader-light-bg}}; color: {{--reader-light-fg}}; } .swatch.sepia { background: {{--reader-sepia-bg}}; color: {{--reader-sepia-fg}}; } .swatch.dark { background: {{--reader-dark-bg}}; color: {{--reader-dark-fg}}; }
     .sep { width: 1px; height: 20px; background: var(--line); margin: 0 4px; }
     article { max-width: 680px; margin: 0 auto; padding: 40px 24px 96px; font-size: var(--size); line-height: 1.65; }
-    .site { color: var(--muted); font: {{--fw-semibold}} {{--fs-sm}} {{--font}}; text-transform: uppercase; letter-spacing: .04em; }
+    .site { color: var(--muted); font: {{--fw-medium}} {{--fs-sm}} {{--font}}; }
     h1.title { font-size: 1.9em; line-height: 1.2; margin: 8px 0 10px; }
     .meta { color: var(--muted); font-size: .8em; margin-bottom: 28px; padding-bottom: 20px; border-bottom: 1px solid var(--line); }
     .content h1, .content h2, .content h3, .content h4 { line-height: 1.3; margin: 1.4em 0 .5em; }

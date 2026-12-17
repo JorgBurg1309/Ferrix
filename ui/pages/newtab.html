@@ -5,7 +5,7 @@
 <style>
   /* Flat canvas, no gradients (DESIGN.md §13). */
   body { display: flex; flex-direction: column; align-items: center; min-height: 100vh; background: var(--page-bg); }
-  .brand { margin-top: 108px; display: flex; align-items: center; gap: 14px; margin-bottom: 30px; }
+  .brand { margin-top: 108px; display: flex; align-items: center; gap: 16px; margin-bottom: 32px; }
   @media (min-height: 900px) { .brand { margin-top: 16vh; } }
   .brand img { width: 52px; height: 52px; }
   .brand .word { font: var(--fw-semibold) var(--fs-3xl)/1 var(--font-display); letter-spacing: -0.02em; }
@@ -20,7 +20,7 @@
   .sugg { display: none; position: absolute; left: 0; right: 0; top: var(--h-hero); padding: 4px 6px 8px; box-sizing: border-box;
     background: var(--surface); border-radius: 0 0 calc(var(--h-hero) / 2) calc(var(--h-hero) / 2); box-shadow: var(--shadow-hero); clip-path: inset(0 -40px -40px -40px); }
   .searchwrap.open .sugg { display: block; }
-  .sugg .row { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 14px; border-radius: var(--r-btn);
+  .sugg .row { display: flex; align-items: center; gap: 12px; height: 38px; padding: 0 16px; border-radius: var(--r-btn);
     font-size: var(--fs-md); white-space: nowrap; overflow: hidden; cursor: pointer; }
   .sugg .row:hover { background: var(--hover); }
   .sugg .row.sel { background: var(--accent-soft); }
@@ -31,7 +31,7 @@
   .sugg .u { min-width: 0; overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; color: var(--text-muted); font-size: var(--fs-sm); }
   .sugg .row[data-kind="search"] .u { color: var(--text-muted); }
   /* 4×2 grid of shortcut tiles: 16px radius, translucent white, letter favicon. */
-  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; width: 620px; max-width: 90vw; margin-top: 36px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; width: 620px; max-width: 90vw; margin-top: 36px; }
   .tiles:empty { display: none; }
   .tile { position: relative; height: 92px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
     padding: 0 8px; border-radius: var(--r-tile); text-decoration: none; color: var(--text); background: var(--tile-bg);
@@ -49,7 +49,7 @@
   .restore { margin-top: 16px; }
   .restore[hidden] { display: none; }
   .snackbar { position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
-    display: flex; align-items: center; gap: 16px; padding: 8px 8px 8px 18px; border-radius: var(--r-pill);
+    display: flex; align-items: center; gap: 16px; padding: 8px 8px 8px 20px; border-radius: var(--r-pill);
     background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow); font-size: var(--fs-sm);
     transition: opacity var(--dur-slow) var(--ease), transform var(--dur-slow) var(--ease); }
   .snackbar.show { opacity: 1; transform: translate(-50%, 0); pointer-events: auto; }
@@ -67,17 +67,20 @@
   html.private .hint, html.private .bead { display: none; }
 
   /* Sunset background (setting "New tab background", default): the scene fills the page behind
-     everything; the same artwork in light and dark mode, never in private windows (served with
+     everything; the same artwork in light and dark mode (muted by --sunset-dim), never in private windows (served with
      class "sunset", internal_pages::newtab_class). Text on it is light; contrast in contrast.rs. */
   .scene { display: none; position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
   /* Everything else above the scene (a negative z-index scene went below the page background in
      Servo). The search box keeps its own z-index 2 (its suggestions cover the tiles). */
   html.sunset .brand, html.sunset .tiles, html.sunset .hint, html.sunset .bead, html.sunset .restore { position: relative; z-index: 1; }
-  /* Each layer covers the page like preserveAspectRatio "xMidYMax slice": 1600x900 scaled by
-     max(W/1600, H/900), centred, bottom-aligned. Wave images are 1640 units wide (see sunset_svg). */
-  .scene .layer { position: absolute; bottom: 0; left: 50%; display: block; height: max(56.25vw, 100vh);
-    width: max(100vw, calc(100vh * 16 / 9)); transform: translateX(-50%); }
+  /* The 1600x900 artwork is scaled by the page height, centred, so the sun is whole on any screen
+     (the sky color fills the sides). The waves stretch to the page width on wider screens; their
+     images are 1640 units wide (see sunset_svg). */
+  .scene .layer { position: absolute; bottom: 0; left: 50%; display: block; height: 100vh;
+    width: calc(100vh * 16 / 9); transform: translateX(-50%); }
   .scene .wave { width: calc(max(100vw, calc(100vh * 16 / 9)) * 1.025); }
+  /* Mutes the artwork's colors: a little in light mode, more in dark mode. */
+  .scene::after { content: ""; position: absolute; inset: 0; background: var(--sunset-dim); }
   html.sunset { background: var(--sunset-sky); }
   html.sunset body { background: transparent; }
   html.sunset .scene { display: block; }
@@ -103,7 +106,7 @@
   html.sunset .tile .rm:hover { background: var(--sunset-press); color: var(--sunset-text-strong); }
   /* Lines under the tiles sit on the waves: each on its own dark pill. */
   html.sunset .bead, html.sunset .hint .empty-state, html.sunset .restore { color: var(--sunset-text); background: var(--sunset-glass);
-    border-radius: var(--r-pill); padding: 6px 14px; }
+    border-radius: var(--r-pill); padding: 6px 16px; }
   html.sunset .hint .empty-state { flex-direction: row; gap: 8px; }
   html.sunset .hint .empty-state .fx-icon { color: var(--sunset-text); }
   html.sunset .restore:hover { background: var(--sunset-glass-hover); color: var(--sunset-text-strong); }
@@ -209,7 +212,7 @@
     showToast();
   });
   // Sunset: the search box sits just above the sun and the tiles start below the sun's glint.
-  // The artwork (1600x900, anchored at the bottom, "slice") scales by max(W/1600, H/900).
+  // The artwork (1600x900, anchored at the bottom) scales by the page height.
   const brand = document.querySelector(".brand");
   const placeScene = () => {
     const root = document.documentElement;
@@ -217,10 +220,10 @@
       brand.style.marginTop = $("tiles").style.marginTop = "";
       return;
     }
-    const W = innerWidth, H = innerHeight, s = Math.max(W / 1600, H / 900);
+    const H = innerHeight, s = H / 900;
     const sunTop = H - (900 - 260) * s;             // the sun: cy 560, r 300
     const glintBottom = H - (900 - 400 - 38) * s;   // the glint: cy 400, r 38
-    const brandH = brand.offsetHeight, gap = 30, searchH = wrap.offsetHeight;
+    const brandH = brand.offsetHeight, gap = 32, searchH = wrap.offsetHeight;
     const top = Math.max(24, sunTop - 18 - searchH - gap - brandH);
     brand.style.marginTop = top + "px";
     $("tiles").style.marginTop = Math.max(36, glintBottom + 20 - (top + brandH + gap + searchH)) + "px";
