@@ -86,6 +86,9 @@ class Browser(private val activity: ComponentActivity) {
     var fileRequest by mutableStateOf<WebChromeClient.FileChooserParams?>(null)
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var nextId = 1L
+    /** "Remove animations" (animator scale 0): slides become cuts. */
+    val reduceMotion get() =
+        android.provider.Settings.Global.getFloat(activity.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
     init {
         dropPrivateProfile()

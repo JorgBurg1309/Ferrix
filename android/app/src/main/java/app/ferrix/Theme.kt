@@ -54,7 +54,7 @@ private val Private = Dark.copy(
     primary = Color(0xFF5CC1C1), onPrimary = Color(0xFF00363A),
     primaryContainer = Color(0xFF1D3C40), onPrimaryContainer = Color(0xFFCDEDED),
     background = Color(0xFF0E1E22), surface = Color(0xFF13282D),
-    surfaceVariant = Color(0xFF1A3238), surfaceTint = Color(0xFF5CC1C1),
+    surfaceVariant = Color(0xFF1A3238), onSurfaceVariant = Color(0xFFB4C4C6), surfaceTint = Color(0xFF5CC1C1),
     outlineVariant = Color(0xFF24434A),
     surfaceBright = Color(0xFF213C42), surfaceDim = Color(0xFF0B181B),
     surfaceContainerLowest = Color(0xFF0B181B), surfaceContainerLow = Color(0xFF0E1E22),

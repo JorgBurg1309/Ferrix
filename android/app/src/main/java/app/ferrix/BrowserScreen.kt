@@ -7,6 +7,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -32,6 +34,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -142,8 +146,8 @@ fun BrowserScreen(b: Browser, dark: Boolean = when (b.prefs.theme) {
             AnimatedVisibility(
                 visible = (b.barVisible || tab.isNewTab) && !(imeOpen && !b.finding),
                 modifier = Modifier.align(Alignment.BottomCenter),
-                enter = slideInVertically { it },
-                exit = slideOutVertically { it },
+                enter = if (b.reduceMotion) EnterTransition.None else slideInVertically { it },
+                exit = if (b.reduceMotion) ExitTransition.None else slideOutVertically { it },
             ) {
                 if (b.finding) FindBar(b) else AddressBar(b, tab, onMenu = { menu = true })
             }
@@ -374,6 +378,7 @@ private fun PageMenu(b: Browser, tab: Tab, close: () -> Unit) {
     var bookmarked by remember(tab.url) { mutableStateOf(web && b.core.isBookmarked(tab.url)) }
     fun go(action: () -> Unit) { close(); action() }
     ModalBottomSheet(onDismissRequest = close, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
+      Column(Modifier.verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
             IconButton(onClick = { go { tab.webView?.goBack() } }, enabled = tab.canGoBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
             IconButton(onClick = { go { tab.webView?.goForward() } }, enabled = tab.canGoForward) { Icon(Icons.AutoMirrored.Filled.ArrowForward, "Forward") }
@@ -423,6 +428,7 @@ private fun PageMenu(b: Browser, tab: Tab, close: () -> Unit) {
         }
         MenuRow(Icons.Filled.Settings, "Settings") { go { b.screen = Screen.Settings } }
         Spacer(Modifier.height(16.dp))
+      }
     }
 }
 
