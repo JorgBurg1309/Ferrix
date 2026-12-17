@@ -66,6 +66,17 @@ The uninstaller asks whether to also delete your browsing data: history, bookmar
 passwords and settings. If you say no, they stay in `%LOCALAPPDATA%\Ferrix` and Ferrix finds them
 again if you reinstall it. To remove them later, delete that folder.
 
+## Ferrix for Android
+
+Ferrix also comes as an Android app (Android 8 or newer), with the same Bead blocker, bookmarks
+and sunset new tab page. The address bar sits at the bottom; swipe on it to switch tabs. It has
+tab groups, private tabs, and imports the same bookmarks file as the Windows app.
+
+The Android download will be on the [releases page](https://github.com/JorgBurg1309/Ferrix/releases)
+with the next release. To install it, open the downloaded `.apk` on your phone and allow your
+browser to install apps when Android asks. To make Ferrix your default browser, open Ferrix's
+**Settings** and tap **Make Ferrix the default browser**.
+
 ## Privacy
 
 What Ferrix stores, and where:

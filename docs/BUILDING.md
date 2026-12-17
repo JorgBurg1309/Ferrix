@@ -96,19 +96,50 @@ default download folder.
 | `src/window.rs`, `frame.rs`, `float.rs` | Per-window state and layout; custom title bar and Mica; popup windows |
 | `src/wv2.rs` | Direct WebView2 calls that wry does not expose |
 | `src/engine.rs`, `servo_engine.rs`, `win_keys.rs` | The `Engine` trait per tab (WebView2 and Servo), Servo tabs and their keyboard input |
-| `src/tabs.rs`, `tab_groups.rs`, `tab_search.rs`, `closed_tabs.rs` | Tab models |
-| `src/url_util.rs`, `omnibox.rs` | Address bar input to URL or search, suggestions, `ferrix://` URLs |
-| `src/history.rs`, `bookmarks.rs`, `downloads.rs`, `settings.rs`, `session.rs` | Data models |
-| `src/storage.rs`, `profile.rs` | JSON persistence (background writer; memory-only for private windows) |
-| `src/blocker.rs`, `popups.rs`, `permissions.rs`, `site_data.rs`, `privacy_signals.rs` | Privacy features |
+| `src/tabs.rs`, `tab_groups.rs`, `closed_tabs.rs` | Tab models |
+| `src/downloads.rs`, `settings.rs`, `session.rs` | Data models |
+| `src/profile.rs` | Profile folder; memory-only storage for private windows |
+| `src/popups.rs`, `permissions.rs`, `site_data.rs`, `privacy_signals.rs` | Privacy features |
 | `src/reader.rs`, `screenshot.rs`, `save_page.rs`, `pip.rs`, `spellcheck.rs` | Page features |
-| `src/extensions.rs`, `bookmark_html.rs`, `win_register.rs`, `single_instance.rs` | Extensions, import/export, Windows integration |
+| `src/extensions.rs`, `win_register.rs`, `single_instance.rs` | Extensions, Windows integration |
 | `src/internal_pages.rs`, `ipc.rs` | `ferrix://` pages; messages between the UI/pages and Rust |
 | `src/automation.rs` | Driver for scripted UI test runs (`RB_SCRIPT`) |
+| `crates/ferrix-core/` | Shared with Android: Bead (`blocker.rs`), history, bookmarks and their HTML import/export, JSON storage, address bar input and suggestions (`url_util.rs`, `omnibox.rs`, `tab_search.rs`) |
+| `crates/ferrix-android/` | ferrix-core for Kotlin, through UniFFI |
+| `android/` | The Android app (Kotlin, Jetpack Compose, Android System WebView) |
 | `ui/` | Browser UI (`shell.html`, menus and panels), injected scripts and Ferrix's pages |
 | `assets/` | Logo and icons, the bundled EasyList and EasyPrivacy filter lists, the new tab artwork |
 | `installer/` | Inno Setup script |
 | `tools/` | Installer build, license list, Servo build environment |
+
+## Android
+
+The Android app is in `android/`; it builds `crates/ferrix-core` for the phone with cargo-ndk and
+calls it through UniFFI. Pages are drawn by the Android System WebView.
+
+Requirements:
+
+- JDK 21 (`JAVA_HOME`), the Android SDK with platform 37.2, build tools 37 and NDK 30.0.16248370
+  (`android/local.properties`: `sdk.dir=C:/Android/Sdk`).
+- `cargo install cargo-ndk` and `rustup target add aarch64-linux-android x86_64-linux-android`.
+
+```sh
+cd android
+./gradlew assembleDebug          # Rust for arm64-v8a and x86_64, Kotlin bindings, debug APK
+./gradlew installDebug           # onto a running emulator or a phone with USB debugging
+./gradlew testDebugUnitTest      # Kotlin unit tests
+./gradlew connectedDebugAndroidTest   # UI tests on the emulator or phone (need internet)
+./gradlew assembleRelease bundleRelease   # release APK and AAB
+```
+
+Release builds are signed with the key described in `~/.ferrix/keystore.properties` (keys `storeFile`,
+`storePassword`, `keyAlias`, `keyPassword`); without that file they are unsigned. Keep the keystore out
+of the repo. The outputs are in `android/app/build/outputs/apk/release/` and `bundle/release/`.
+
+`ScreenshotTest` saves every screen in light and dark on the device. Run it with
+`./gradlew installDebug installDebugAndroidTest`, then
+`adb shell am instrument -w -e class app.ferrix.ScreenshotTest app.ferrix.test/androidx.test.runner.AndroidJUnitRunner`,
+and `adb pull /sdcard/Android/data/app.ferrix/files/screenshots`.
 
 ## Licenses
 
