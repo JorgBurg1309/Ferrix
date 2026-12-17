@@ -129,7 +129,7 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                     ));
                     continue;
                 }
-                "capture" => {
+                "capture" | "screencap" => {
                     // `capture name`: the window as DWM composes it (Windows Graphics Capture,
                     // tools/wgc), GPU child windows such as Servo's included; no overlay, and the
                     // window does not have to be in front. `capture name title-end`: the window whose
@@ -140,8 +140,14 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                     } else {
                         format!("shots/{name}.png")
                     };
+                    // `screencap`: as on screen, popup windows over it included (window in front).
+                    let mode = if cmd == "screencap" {
+                        "screen"
+                    } else {
+                        "window"
+                    };
                     let st = std::process::Command::new("tools/wgc/target/release/wgc.exe")
-                        .args([out.as_str(), title])
+                        .args([out.as_str(), title, mode])
                         .output();
                     log(&format!(
                         "capture {out}: {}",

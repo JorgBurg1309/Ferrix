@@ -365,15 +365,6 @@ mod tests {
         assert!(checked >= 1, "no tab height rule found");
     }
 
-    /// The popup webviews' shadow margins are the same in Rust (bounds) and CSS (padding).
-    #[test]
-    fn popup_margins_match_the_css() {
-        use crate::window::{POP_MB, POP_MT, POP_MX};
-        let css = include_str!("../ui/theme.css");
-        let line = format!("--pop-mt: {POP_MT}px; --pop-mx: {POP_MX}px; --pop-mb: {POP_MB}px;");
-        assert!(css.contains(&line), "theme.css should have `{line}`");
-    }
-
     /// Shadows with blur (elevation) come only from the `--shadow-*` tokens in theme.css; other
     /// files may only draw blur-free rings and lines (`inset 0 0 0 1px var(--border)`).
     #[test]

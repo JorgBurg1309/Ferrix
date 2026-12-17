@@ -48,6 +48,8 @@ const GROUP_MENU_H: f64 = 214.0;
 const MENU_H: f64 = 500.0;
 const HOVERCARD_HTML: &str = include_str!("../ui/hovercard.html");
 const HOVERCARD_W: f64 = 280.0;
+/// Space between the hover card's edge and its picture (ui/hovercard.html #thumb margin).
+const HOVERCARD_INSET: f64 = 4.0;
 /// Height of the hover card's text part, and of the picture (16:9 of the width).
 const HOVERCARD_TEXT_H: f64 = 62.0;
 const HOVERCARD_THUMB_H: f64 = 158.0;
@@ -1109,37 +1111,39 @@ impl App {
         let top = y.min((size.height - height).max(0.0)).max(0.0);
         let theme = self.wry_theme();
         let proxy = self.proxy.clone();
-        let popup = Self::builder(
-            &mut self.web_context,
-            &mut self.private_context,
-            &self.envs,
-            private,
-        )
-        // Same for every webview: they share one engine environment (ferrix://extensions).
-        .with_browser_extensions_enabled(true)
-        .with_html(html)
-        .with_bounds(crate::window::pop_rect(left, top, width, height))
-        .with_ipc_handler(move |req| {
-            let _ = proxy.send_event(UserEvent::PopupIpc {
-                window: wid,
-                body: req.into_body(),
-            });
-        })
-        .with_navigation_handler(|url| !(url.starts_with("http") || url.starts_with("file")))
-        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
-        .with_browser_accelerator_keys(false)
-        .with_default_context_menus(false)
-        .with_hotkeys_zoom(false)
-        .with_incognito(private)
-        .with_theme(theme)
-        // Transparent around the panel: the panel draws its own corners and shadow.
-        .with_transparent(true)
-        .with_background_color((0, 0, 0, 0))
-        .with_focused(true)
-        .build_as_child(&self.windows[&wid].window);
+        let background = self.popup_background(wid);
+        let (owner, sf) = (w.hwnd(), w.window.scale_factor());
+        let (web_context, private_context, envs) =
+            (&mut self.web_context, &mut self.private_context, &self.envs);
+        let popup = crate::float::Floating::new(owner, true, |host| {
+            Self::builder(web_context, private_context, envs, private)
+                // Same for every webview: they share one engine environment (ferrix://extensions).
+                .with_browser_extensions_enabled(true)
+                .with_html(crate::float::mark_document(&html))
+                .with_ipc_handler(move |req| {
+                    let _ = proxy.send_event(UserEvent::PopupIpc {
+                        window: wid,
+                        body: req.into_body(),
+                    });
+                })
+                .with_navigation_handler(|url| {
+                    !(url.starts_with("http") || url.starts_with("file"))
+                })
+                .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+                .with_browser_accelerator_keys(false)
+                .with_default_context_menus(false)
+                .with_hotkeys_zoom(false)
+                .with_incognito(private)
+                .with_theme(theme)
+                // Opaque, in its own window: Windows draws the corners and the shadow (float.rs).
+                .with_background_color(background)
+                .with_focused(true)
+                .build_as_child(host)
+        });
         match popup {
             Ok(p) => {
-                let _ = p.focus();
+                p.place(sf, left, top, width, height);
+                p.set_visible(true);
                 if let Some(w) = self.windows.get_mut(&wid) {
                     w.popup = Some(p);
                 }
@@ -1162,25 +1166,13 @@ impl App {
         };
         let sf = w.window.scale_factor();
         let size = w.window.inner_size().to_logical::<f64>(sf);
-        let Ok(b) = p.bounds() else {
-            return;
-        };
-        // `h` is the panel's height; the webview adds the shadow margins around it.
-        use crate::window::{POP_MB, POP_MT};
-        let pos = b.position.to_logical::<f64>(sf);
-        let cur = b.size.to_logical::<f64>(sf);
-        let panel_top = pos.y + POP_MT;
-        let panel = h
-            .ceil()
-            .clamp(40.0, (size.height - panel_top - 8.0).max(120.0));
-        let height = panel + POP_MT + POP_MB;
-        if (height - cur.height).abs() < 1.0 {
+        // `h` is the panel's height.
+        let (x, y, width, cur) = p.rect();
+        let height = h.ceil().clamp(40.0, (size.height - y - 8.0).max(120.0));
+        if (height - cur).abs() < 1.0 {
             return;
         }
-        let _ = p.set_bounds(wry::Rect {
-            position: b.position,
-            size: wry::dpi::LogicalSize::new(cur.width, height).into(),
-        });
+        p.place(sf, x, y, width, height);
     }
 
     /// Give the keyboard back to the active page (after a popup that belongs to it).
@@ -1572,6 +1564,13 @@ impl App {
     /// `focus`: false while the tab is held in the tab strip (a press that may become a drag);
     /// the strip keeps the keyboard focus until the press ends.
     fn activate_index_focus(&mut self, wid: WindowId, idx: usize, focus: bool) {
+        // The tab that stops being shown: a fresh picture for its hover card, while it is visible.
+        if let Some(w) = self.windows.get(&wid)
+            && w.tabs.active_index() != idx
+            && let Some(t) = w.active_tab().filter(|t| !t.loading)
+        {
+            self.capture_thumb(t.id, t.engine.as_ref());
+        }
         self.close_menu(wid);
         self.hide_hovercard(wid);
         self.hide_omni(wid);
@@ -3574,6 +3573,7 @@ impl App {
                 }
             }
             UserEvent::PopupIpc { window, body } => match Msg::parse(&body) {
+                Some((Msg::HovercardSize { id, h }, _)) => self.size_hovercard(window, id, h),
                 Some((Msg::MenuAction { action, .. }, _)) if action.starts_with("perm:") => {
                     self.answer_permission(window, action == "perm:allow");
                 }
@@ -4433,11 +4433,20 @@ impl App {
             return;
         }
         let proxy = self.proxy.clone();
-        engine.thumbnail(Box::new(move |data| {
-            if let Some(data) = data {
-                let _ = proxy.send_event(UserEvent::Thumbnail { tab, data });
-            }
-        }));
+        // As wide as the card shows it, in device pixels (sharp on high-DPI screens).
+        let scale = self
+            .window_of_tab(tab)
+            .and_then(|wid| self.windows.get(&wid))
+            .map_or(1.0, |w| w.window.scale_factor());
+        let width = ((HOVERCARD_W - 2.0 * HOVERCARD_INSET) * scale).ceil() as u32;
+        engine.thumbnail(
+            width,
+            Box::new(move |data| {
+                if let Some(data) = data {
+                    let _ = proxy.send_event(UserEvent::Thumbnail { tab, data });
+                }
+            }),
+        );
     }
 
     /// Capture a tab's picture when it is the active (visible) tab of its window.
@@ -4457,7 +4466,7 @@ impl App {
             && w.hovercard_tab.take().is_some()
             && let Some(c) = &w.hovercard
         {
-            let _ = c.set_visible(false);
+            c.set_visible(false);
         }
     }
 
@@ -4479,11 +4488,10 @@ impl App {
             return;
         };
         let active = w.active_tab().map(|a| a.id) == Some(id);
-        let thumb = if active || t.loading {
-            None
-        } else {
-            t.thumb.clone()
-        };
+        // The page on screen needs no picture; another tab shows its last picture, or (suspended,
+        // never loaded, private) a plain placeholder with its icon and site.
+        let thumb = if active { None } else { t.thumb.clone() };
+        let placeholder = !active && thumb.is_none();
         let group = t
             .group
             .and_then(|g| w.groups.iter().find(|x| x.id == g))
@@ -4497,28 +4505,27 @@ impl App {
             "audible": t.audible,
             "muted": t.muted,
             "group": group,
+            "id": id,
             "thumb": thumb,
+            "placeholder": placeholder,
+            "favicon": t.favicon,
             "dark": self.is_dark(wid),
             "private": w.private,
         });
-        let height = HOVERCARD_TEXT_H
-            + if thumb.is_some() {
-                HOVERCARD_THUMB_H
-            } else {
-                0.0
-            };
+        // Until the card reports its height (size_hovercard): the tallest it can be.
+        let height = HOVERCARD_TEXT_H + HOVERCARD_THUMB_H;
         let size = w
             .window
             .inner_size()
             .to_logical::<f64>(w.window.scale_factor());
         let left = x.clamp(0.0, (size.width - HOVERCARD_W - 4.0).max(0.0));
         let top = y.clamp(0.0, (size.height - height - 4.0).max(0.0));
-        let bounds = crate::window::pop_rect(left, top, HOVERCARD_W, height);
+        let sf = w.window.scale_factor();
         let script = js_call("show", &state);
         if w.hovercard.is_none() {
             let html = crate::internal_pages::compose(HOVERCARD_HTML)
                 .replace("__STATE__", &state.to_string());
-            let card = self.build_overlay(wid, html, bounds, false);
+            let card = self.build_overlay(wid, html, true);
             match card {
                 Ok(c) => {
                     if let Some(w) = self.windows.get_mut(&wid) {
@@ -4536,11 +4543,27 @@ impl App {
         };
         w.hovercard_tab = Some(id);
         if let Some(c) = &w.hovercard {
-            use wry::WebViewExtWindows;
-            let _ = c.set_bounds(bounds);
+            // Moving from one tab's card to the next: it stays up and only its content and size
+            // change. A hidden card is shown when it reports its size, so it never shows the
+            // previous tab's content or a wrong size.
+            let (_, _, _, h) = c.rect();
+            c.place(sf, left, top, HOVERCARD_W, h);
             let _ = c.evaluate_script(&script);
-            crate::frame::bring_to_top(c.hwnd());
-            let _ = c.set_visible(true);
+        }
+    }
+
+    /// The hover card for `id` is laid out at `h` CSS px: fit the window to it and show it.
+    fn size_hovercard(&mut self, wid: WindowId, id: u64, h: f64) {
+        let Some(w) = self.windows.get(&wid) else {
+            return;
+        };
+        if w.hovercard_tab != Some(id) || w.popup.is_some() {
+            return;
+        }
+        if let Some(c) = &w.hovercard {
+            let (x, y, width, _) = c.rect();
+            c.place(w.window.scale_factor(), x, y, width, h.ceil().max(1.0));
+            c.set_visible(true);
         }
     }
 
@@ -4550,10 +4573,11 @@ impl App {
         &mut self,
         wid: WindowId,
         html: String,
-        bounds: wry::Rect,
         ipc: bool,
-    ) -> wry::Result<WebView> {
+    ) -> wry::Result<crate::float::Floating> {
         let private = self.windows[&wid].private;
+        let background = self.popup_background(wid);
+        let owner = self.windows[&wid].hwnd();
         let mut b = Self::builder(
             &mut self.web_context,
             &mut self.private_context,
@@ -4562,8 +4586,7 @@ impl App {
         )
         // Same for every webview: they share one engine environment (ferrix://extensions).
         .with_browser_extensions_enabled(true)
-        .with_html(html)
-        .with_bounds(bounds)
+        .with_html(crate::float::mark_document(&html))
         .with_visible(false)
         .with_focused(false)
         .with_navigation_handler(|url| !(url.starts_with("http") || url.starts_with("file")))
@@ -4572,9 +4595,8 @@ impl App {
         .with_browser_accelerator_keys(false)
         .with_hotkeys_zoom(false)
         .with_incognito(private)
-        // Transparent around the panel: the panel draws its own corners and shadow.
-        .with_transparent(true)
-        .with_background_color((0, 0, 0, 0));
+        // Opaque, in its own window: Windows draws the corners and the shadow (float.rs).
+        .with_background_color(background);
         if ipc {
             let proxy = self.proxy.clone();
             b = b.with_ipc_handler(move |req| {
@@ -4584,7 +4606,18 @@ impl App {
                 });
             });
         }
-        b.build_as_child(&self.windows[&wid].window)
+        crate::float::Floating::new(owner, false, |host| b.build_as_child(host))
+    }
+
+    /// The first-paint color of a popup's webview: the panel's surface (theme.css --surface).
+    fn popup_background(&self, wid: WindowId) -> (u8, u8, u8, u8) {
+        if self.windows.get(&wid).is_some_and(|w| w.private) {
+            (0x15, 0x29, 0x2E, 255)
+        } else if self.is_dark(wid) {
+            (0x1F, 0x23, 0x26, 255)
+        } else {
+            (0xFF, 0xFF, 0xFF, 255)
+        }
     }
 
     fn hide_omni(&mut self, wid: WindowId) {
@@ -4593,7 +4626,7 @@ impl App {
         {
             w.omni_rows.clear();
             if let Some(o) = &w.omni {
-                let _ = o.set_visible(false);
+                o.set_visible(false);
                 let _ = o.evaluate_script("hidden()");
             }
         }
@@ -4745,7 +4778,6 @@ impl App {
             return;
         }
         let height = sugg.rows.len() as f64 * OMNI_ROW_H + 2.0 * OMNI_PAD + 2.0;
-        let bounds = crate::window::pop_rect(x, y, width, height);
         let state = json!({
             "rows": rows, "text": text.trim(),
             "dark": dark, "private": private,
@@ -4753,7 +4785,7 @@ impl App {
         });
         if w.omni.is_none() {
             let html = crate::internal_pages::compose(OMNI_HTML).replace("__STATE__", "null");
-            match self.build_overlay(wid, html, bounds, true) {
+            match self.build_overlay(wid, html, true) {
                 Ok(o) => {
                     if let Some(w) = self.windows.get_mut(&wid) {
                         w.omni = Some(o);
@@ -4771,11 +4803,9 @@ impl App {
         };
         w.omni_rows = sugg.rows;
         if let Some(o) = &w.omni {
-            use wry::WebViewExtWindows;
-            let _ = o.set_bounds(bounds);
+            o.place(w.window.scale_factor(), x, y, width, height);
             let _ = o.evaluate_script(&js_call("show", &state));
-            crate::frame::bring_to_top(o.hwnd());
-            let _ = o.set_visible(true);
+            o.set_visible(true);
         }
     }
 

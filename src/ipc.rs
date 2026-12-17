@@ -108,6 +108,11 @@ pub enum Msg {
         #[serde(default)]
         y: f64,
     },
+    /// The hover card for tab `id` is laid out and `h` CSS px tall (from the card itself).
+    HovercardSize {
+        id: u64,
+        h: f64,
+    },
     /// The address bar text changed while typing: suggest. The dropdown goes under
     /// the address bar, whose client rect is (`x`, `y`, `w`) with `y` its bottom edge.
     /// `complete`: inline completion is wanted (the user did not just delete text).

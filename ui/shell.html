@@ -921,7 +921,7 @@
     clearTimeout(hover.timer);
     hover.id = tab.dataset.id;
     const warm = hover.up || Date.now() - hover.lastHide < 400;
-    hover.timer = setTimeout(() => { if (hover.id === tab.dataset.id && tab.isConnected) showCard(tab); }, warm ? 0 : 550);
+    hover.timer = setTimeout(() => { if (hover.id === tab.dataset.id && tab.isConnected) showCard(tab); }, warm ? 0 : 400);
   });
   tabsEl.addEventListener("pointerleave", hideCard);
   // Refresh the picture of the page on screen while it is still visible.

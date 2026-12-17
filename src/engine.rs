@@ -201,8 +201,8 @@ pub trait Engine {
 
     /// A PNG picture of the visible page or the whole page (None: it failed).
     fn screenshot(&self, area: crate::screenshot::Area, done: Box<dyn FnOnce(Option<Vec<u8>>)>);
-    /// A small picture of the visible page as a `data:` URL, for the tab hover card.
-    fn thumbnail(&self, done: Box<dyn FnOnce(Option<String>)>);
+    /// A picture of the visible page `width` px wide as a `data:` URL, for the tab hover card.
+    fn thumbnail(&self, width: u32, done: Box<dyn FnOnce(Option<String>)>);
     /// The developer tools window of this page is open.
     fn devtools_open(&self) -> bool {
         false
@@ -284,9 +284,14 @@ impl Engine for WebView {
     fn screenshot(&self, area: crate::screenshot::Area, done: Box<dyn FnOnce(Option<Vec<u8>>)>) {
         crate::wv2::capture_page(self, area, done);
     }
-    fn thumbnail(&self, done: Box<dyn FnOnce(Option<String>)>) {
+    fn thumbnail(&self, width: u32, done: Box<dyn FnOnce(Option<String>)>) {
+        // The capture is the whole visible page at device pixels: scaled down here.
         crate::wv2::capture_preview(self, false, move |bytes| {
-            done(bytes.map(|b| format!("data:image/jpeg;base64,{}", crate::wv2::base64(&b))));
+            done(
+                bytes
+                    .and_then(|b| image::load_from_memory(&b).ok())
+                    .and_then(|img| thumb_data(&img, width)),
+            );
         });
     }
     fn devtools_open(&self) -> bool {
@@ -294,8 +299,42 @@ impl Engine for WebView {
     }
 }
 
+/// A hover-card picture: the whole page `img` scaled down to `width` px wide (its aspect kept),
+/// as a JPEG `data:` URL - a few tens of KB, not a full screenshot.
+pub fn thumb_data(img: &image::DynamicImage, width: u32) -> Option<String> {
+    Some(format!(
+        "data:image/jpeg;base64,{}",
+        crate::wv2::base64(&thumb_jpeg(img, width)?)
+    ))
+}
+
+fn thumb_jpeg(img: &image::DynamicImage, width: u32) -> Option<Vec<u8>> {
+    let w = width.clamp(1, img.width().max(1));
+    let h = (u64::from(img.height()) * u64::from(w) / u64::from(img.width().max(1))).max(1);
+    let small = image::imageops::thumbnail(img, w, u32::try_from(h).ok()?);
+    let rgb = image::DynamicImage::ImageRgba8(small).to_rgb8();
+    let mut out = std::io::Cursor::new(Vec::new());
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 85)
+        .encode_image(&rgb)
+        .ok()?;
+    Some(out.into_inner())
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn thumbnails_keep_the_whole_page_width() {
+        let page = image::DynamicImage::ImageRgba8(image::RgbaImage::from_pixel(
+            1920,
+            1080,
+            image::Rgba([200, 100, 50, 255]),
+        ));
+        let bytes = super::thumb_jpeg(&page, 544).unwrap();
+        let small = image::load_from_memory(&bytes).unwrap();
+        assert_eq!((small.width(), small.height()), (544, 306));
+        assert!(bytes.len() < 60_000, "{} bytes", bytes.len());
+    }
+
     #[test]
     fn private_windows_use_webview2() {
         let url = "https://example.com/";

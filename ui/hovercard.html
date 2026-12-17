@@ -4,31 +4,48 @@
 /*@THEME@*/
 </style>
 <style>
-  body.popover.manual { display: flex; flex-direction: column; overflow: hidden; }
-  #thumb { height: 158px; flex: none; background: var(--surface-2) left top / 190% auto no-repeat; border-bottom: 1px solid var(--border); }
-  #text { flex: 1; padding: 9px var(--sp-3) 0; display: flex; flex-direction: column; gap: var(--sp-1); min-height: 0; }
-  #title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* The card is its own window (src/float.rs), sized to #card's height, which it reports. */
+  body.popover.manual { overflow: hidden; height: auto; }
+  #text { padding: 10px var(--sp-3) 8px; display: flex; flex-direction: column; gap: var(--sp-1); }
+  #title { font-size: var(--fs-sm); font-weight: var(--fw-semibold); line-height: 17px; overflow: hidden;
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
   #meta { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--text-muted); min-width: 0; }
   #meta .fx-icon { flex: none; }
   #host { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; }
   #meta .warn { color: var(--warning); }
   .gdot { width: 8px; height: 8px; border-radius: 50%; background: var(--gc); flex: none; }
+  /* The page picture: its whole width, scaled down, top-aligned; inset 4px (HOVERCARD_INSET) with
+     the card's corner radius minus that inset. */
+  #thumb, #ph { margin: 0 4px 4px; border-radius: var(--r-float-inner); overflow: hidden; background: var(--surface-2); }
+  #thumb img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+  html.square #thumb, html.square #ph { border-radius: 0; }
+  /* No picture (suspended, never loaded, private): the site's icon and name. */
+  #ph { height: 72px; display: flex; align-items: center; justify-content: center; gap: var(--sp-2); color: var(--text-muted); font-size: var(--fs-xs); }
+  #ph img, #ph .letter { width: 20px; height: 20px; border-radius: var(--r-sm); flex: none; }
+  #ph .letter { display: grid; place-items: center; background: var(--surface-3); color: var(--text); font-weight: var(--fw-semibold); }
+  [hidden] { display: none !important; }
 </style></head>
-<body class="popover manual fade" aria-hidden="true">
-<div id="thumb" hidden></div>
+<body class="popover manual" aria-hidden="true">
+<div id="card">
 <div id="text"><div id="title"></div><div id="meta"></div></div>
+<div id="thumb" hidden><img id="shot" alt=""></div>
+<div id="ph" hidden></div>
+</div>
 <script>
 //@ICONS@
 </script>
 <script>
   const esc = (v) => String(v == null ? "" : v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  window.show = (s) => {
+  const post = (m) => window.ipc.postMessage(JSON.stringify(m));
+  const $ = (id) => document.getElementById(id);
+  let current = 0;
+  // Card width minus the picture's inset: the picture box's width (HOVERCARD_W - 2 * 4).
+  const PIC_W = 272;
+  window.show = async (s) => {
+    current = s.id;
     document.documentElement.classList.toggle("dark", !!s.dark && !s.private);
     document.documentElement.classList.toggle("private", !!s.private);
-    const thumb = document.getElementById("thumb");
-    thumb.hidden = !s.thumb;
-    thumb.style.backgroundImage = s.thumb ? 'url("' + s.thumb + '")' : "";
-    document.getElementById("title").textContent = s.title || "New Tab";
+    $("title").textContent = s.title || "New Tab";
     let meta = "";
     if (s.url) {
       meta += s.secure ? fxIcon("lock", 14) : (s.url.startsWith("http://") ? '<span class="warn">' + fxIcon("warn", 14) + "</span>" : "");
@@ -37,8 +54,28 @@
     if (s.group) meta += '<span class="gdot" style="--gc: var(--grp-' + esc(s.group.color) + ')"></span>' + (s.group.name ? "<span>" + esc(s.group.name) + "</span>" : "");
     if (s.muted) meta += fxIcon("volumeOff", 14);
     else if (s.audible) meta += fxIcon("volume", 14);
-    document.getElementById("meta").innerHTML = meta;
-    document.body.classList.remove("in"); void document.body.offsetWidth; document.body.classList.add("in");
+    $("meta").innerHTML = meta;
+    const shot = $("shot");
+    if (s.thumb) {
+      if (shot.getAttribute("src") !== s.thumb) {
+        shot.src = s.thumb;
+        try { await shot.decode(); } catch (e) { /* shown at the fallback height */ }
+        if (current !== s.id) return;
+      }
+      // As tall as the page's shape asks at this width, within limits (cover crops the bottom).
+      const ratio = shot.naturalWidth ? shot.naturalHeight / shot.naturalWidth : 0.56;
+      $("thumb").style.height = Math.round(Math.min(170, Math.max(90, PIC_W * ratio))) + "px";
+    }
+    $("thumb").hidden = !s.thumb;
+    $("ph").hidden = !s.placeholder;
+    if (s.placeholder) {
+      const host = s.host || "";
+      $("ph").innerHTML = (s.favicon ? '<img alt="" src="' + esc(s.favicon) + '">'
+        : '<span class="letter">' + esc((host.replace(/^www\./, "")[0] || "F").toUpperCase()) + "</span>")
+        + "<span>" + esc(host || "New tab page") + "</span>";
+    }
+    // Laid out now (offsetHeight); the window is shown at this height.
+    post({ cmd: "hovercardSize", id: s.id, h: $("card").offsetHeight });
   };
   const S = __STATE__;
   if (S) show(S);

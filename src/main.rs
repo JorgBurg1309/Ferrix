@@ -56,6 +56,7 @@ mod download_hook;
 mod downloads;
 mod engine;
 mod extensions;
+mod float;
 mod frame;
 mod history;
 mod internal_pages;

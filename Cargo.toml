@@ -22,12 +22,12 @@ servo = { version = "=0.6.0", optional = true }
 # Servo draws with OpenGL ES; on Windows through ANGLE (Direct3D 11), WGL failed (SERVO_SETUP.md).
 surfman = { version = "0.13", optional = true, features = ["sm-angle-builtin", "sm-angle-default"] }
 euclid = { version = "0.22", optional = true }
-image = { version = "0.25", optional = true, default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 rustls = { version = "0.23", optional = true, default-features = false, features = ["aws_lc_rs", "std"] }
 
 [features]
 default = []
-servo-engine = ["dep:servo", "dep:surfman", "dep:euclid", "dep:image", "dep:rustls"]
+servo-engine = ["dep:servo", "dep:surfman", "dep:euclid", "dep:rustls"]
 
 # Filter matching runs for every request: keep it fast in debug builds too.
 [profile.dev.package.adblock]

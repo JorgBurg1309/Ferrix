@@ -598,22 +598,12 @@ impl Engine for ServoTab {
             done(r.ok().and_then(|img| encode(&img, image::ImageFormat::Png)));
         });
     }
-    fn thumbnail(&self, done: Box<dyn FnOnce(Option<String>)>) {
+    fn thumbnail(&self, width: u32, done: Box<dyn FnOnce(Option<String>)>) {
+        // Servo's own frame (the colors it draws), scaled down to the card's size.
         self.webview.take_screenshot(None, move |r| {
-            let data = r.ok().and_then(|img| {
-                let w = 320u32.min(img.width().max(1));
-                let h =
-                    (u64::from(img.height()) * u64::from(w) / u64::from(img.width().max(1))) as u32;
-                let small = image::imageops::thumbnail(&img, w, h.max(1));
-                let rgb = image::DynamicImage::ImageRgba8(small).to_rgb8();
-                let mut out = std::io::Cursor::new(Vec::new());
-                rgb.write_to(&mut out, image::ImageFormat::Jpeg).ok()?;
-                Some(format!(
-                    "data:image/jpeg;base64,{}",
-                    crate::wv2::base64(&out.into_inner())
-                ))
-            });
-            done(data);
+            done(r.ok().and_then(|img| {
+                crate::engine::thumb_data(&image::DynamicImage::ImageRgba8(img), width)
+            }));
         });
     }
 }

@@ -149,7 +149,7 @@ pub struct BrowserWindow {
     /// Script calls queued until the chrome webview reports ready.
     pub pending_chrome_js: Vec<String>,
     /// The ⋮ menu popup, when open.
-    pub popup: Option<WebView>,
+    pub popup: Option<crate::float::Floating>,
     /// When the popup last closed (to make the ⋮ button toggle).
     pub popup_closed_at: Option<std::time::Instant>,
     /// Tabs in a left sidebar instead of the shelf.
@@ -159,11 +159,11 @@ pub struct BrowserWindow {
     /// Tab groups of this window (members are adjacent tabs).
     pub groups: Vec<crate::tab_groups::TabGroup>,
     /// Hover card shown over a tab (created on first use, then shown/hidden).
-    pub hovercard: Option<WebView>,
+    pub hovercard: Option<crate::float::Floating>,
     /// The tab the hover card currently describes.
     pub hovercard_tab: Option<TabId>,
     /// Address bar suggestions dropdown (created on first use, then shown/hidden).
-    pub omni: Option<WebView>,
+    pub omni: Option<crate::float::Floating>,
     /// The rows the dropdown shows (empty when hidden).
     pub omni_rows: Vec<crate::omnibox::Suggestion>,
     /// The last address bar input: text, dropdown position (x, y, width), complete flag.
@@ -475,21 +475,6 @@ pub fn in_tab_drop_zone(
         y < inset + COMMAND_H || x <= SIDEBAR_W
     } else {
         y <= inset + COMMAND_H + SHELF_H
-    }
-}
-
-/// Transparent margin around every popup panel (menus, address suggestions, hover card…), where
-/// the panel's CSS shadow is drawn: top, sides, bottom in logical px. The same values are
-/// `--pop-mt`, `--pop-mx`, `--pop-mb` in ui/theme.css (a test keeps them equal).
-pub const POP_MT: f64 = 4.0;
-pub const POP_MX: f64 = 16.0;
-pub const POP_MB: f64 = 28.0;
-
-/// Bounds of the (transparent) webview of a popup whose panel is at `x`, `y`, `w` × `h`.
-pub fn pop_rect(x: f64, y: f64, w: f64, h: f64) -> wry::Rect {
-    wry::Rect {
-        position: wry::dpi::LogicalPosition::new(x - POP_MX, y - POP_MT).into(),
-        size: wry::dpi::LogicalSize::new(w + 2.0 * POP_MX, h + POP_MT + POP_MB).into(),
     }
 }
 

@@ -30,7 +30,6 @@
   --shadow-tab: 0 1px 2px rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.06);
   --shadow-hero: 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 20px rgba(60, 40, 20, 0.08);
   --shadow-seg: 0 1px 2px rgba(0, 0, 0, 0.08);
-  --shadow-pop: 0 1px 3px rgba(60, 40, 20, 0.10), 0 8px 20px rgba(60, 40, 20, 0.16);
   /* Letter favicons (sites without an icon) - eight soft tints that sit next to copper and teal. */
   --lf-0-bg: #F7E4D8; --lf-0-fg: #9C421B; --lf-1-bg: #DCEFEF; --lf-1-fg: #0D4F57;
   --lf-2-bg: #EDE6DA; --lf-2-fg: #6B4A2E; --lf-3-bg: #E4E1DC; --lf-3-fg: #3B3530;
@@ -63,11 +62,8 @@
   /* Every tab (normal, pinned, grouped, active) is --h-tab high; a group's track adds a 2px ring
      around its tabs. The sidebar (vertical tabs) sets its own row height in ui/shell.html. */
   --h-tab: 28px; --h-tab-track: calc(var(--h-tab) + 4px); --h-tab-side: 34px;
-  /* Transparent margin of popup webviews around their panel, for --shadow-pop - top, sides, bottom,
-     the same numbers as POP_MT, POP_MX, POP_MB in src/window.rs. */
-  --pop-mt: 4px; --pop-mx: 16px; --pop-mb: 28px;
-  /* Fill of that margin - 1/255 black, never fully transparent. A child webview shows the window
-     backdrop, not the page below, where its pixels have zero alpha. */
+  /* 1/255 black, never fully transparent: a child webview shows the window backdrop, not the page
+     below, where its pixels have zero alpha (the shell's drag catcher). */
   --pop-backdrop: rgba(0, 0, 0, 0.004);
   /* New tab "Sunset" scene (assets/newtab/sunset.svg): artwork, the same in light and dark. Light
      text on the sky and on dark glass (tiles, pills); contrast.rs checks it on sky, sun and waves. */
@@ -78,6 +74,9 @@
   --shadow-sunset-field: 0 2px 6px rgba(0, 0, 0, 0.18), 0 12px 32px rgba(0, 0, 0, 0.28);
   --shadow-sunset-tile: 0 8px 22px rgba(0, 0, 0, 0.28);
   /* Radii. */
+  /* Floating popups: Windows 11 rounds their windows by 8px (DWMWCP_ROUND, src/float.rs); a
+     picture inset 4px in one (hover card) gets 8 - 4. */
+  --r-float: 8px; --r-float-inner: 4px;
   --r-pill: 999px; --r-sm: 6px; --r-btn: 8px; --r-menu: 10px; --r-card: 12px; --r-panel: 14px; --r-tile: 16px; --r-line: 2px;
   /* Motion: one easing for things that appear/move, one for things that leave; four durations. */
   --ease: cubic-bezier(.2, .8, .2, 1); --ease-in: cubic-bezier(.4, 0, 1, 1);
@@ -116,7 +115,7 @@
   --secondary-strong: #5CC1C1; --seg-on: #30363B; --knob: #ECE7E1; --tile-bg: rgba(236, 231, 225, 0.05);
   --shadow-tab: 0 0 0 1px #363D42; --shadow-hero: 0 0 0 1px #363D42, 0 6px 20px rgba(0, 0, 0, 0.3);
   --shadow-seg: 0 0 0 1px #4A5258;
-  --shadow-pop: 0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.5);
+  
   /* Tabs - idle a step above the backdrop, hover a step more, the active tab clearly the brightest. */
   --tab-idle: #252A2E; --tab-idle-hover: #2D3337; --tab-idle-ring: rgba(255, 255, 255, 0.05);
   --tab-active: #3A4045; --tab-active-side: #3A4045; --tab-active-ring: 0 0 0 1px rgba(255, 255, 255, 0.10);
@@ -144,7 +143,7 @@
   --secondary-strong: #E8915F; --seg-on: #233D44; --knob: #E6EFEF; --tile-bg: rgba(230, 239, 239, 0.05);
   --shadow-tab: 0 0 0 1px #2A464D; --shadow-hero: 0 0 0 1px #2A464D, 0 6px 20px rgba(0, 0, 0, 0.35);
   --shadow-seg: 0 0 0 1px #3B5A62;
-  --shadow-pop: 0 1px 3px rgba(0, 0, 0, 0.4), 0 8px 20px rgba(0, 0, 0, 0.55);
+  
   /* Tabs - the same steps on the private teal. */
   --tab-idle: #1A3137; --tab-idle-hover: #213A41; --tab-idle-ring: rgba(255, 255, 255, 0.05);
   --tab-active: #2B4950; --tab-active-side: #2B4950; --tab-active-ring: 0 0 0 1px rgba(230, 239, 239, 0.12);
@@ -173,7 +172,7 @@
     --secondary-strong: #5CC1C1; --seg-on: #30363B; --knob: #ECE7E1; --tile-bg: rgba(236, 231, 225, 0.05);
     --shadow-tab: 0 0 0 1px #363D42; --shadow-hero: 0 0 0 1px #363D42, 0 6px 20px rgba(0, 0, 0, 0.3);
     --shadow-seg: 0 0 0 1px #4A5258;
-    --shadow-pop: 0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.5);
+    
     --tab-idle: #252A2E; --tab-idle-hover: #2D3337; --tab-idle-ring: rgba(255, 255, 255, 0.05);
     --tab-active: #3A4045; --tab-active-side: #3A4045; --tab-active-ring: 0 0 0 1px rgba(255, 255, 255, 0.10);
     --lf-0-bg: #3A2A21; --lf-0-fg: #E8915F; --lf-1-bg: #1D3436; --lf-1-fg: #5CC1C1;
@@ -297,22 +296,16 @@ code { font-family: var(--font-mono); font-size: var(--fs-xs); background: var(-
 .toast.show { opacity: 1; transform: none; }
 
 /* ---------- Popovers and menus (popup windows: <body class="popover">) ---------- */
-/* A popup's webview is transparent and larger than its panel by the --pop-m* margins: the panel
-   (body) draws its own anti-aliased corners and --shadow-pop into them, at the device pixel ratio.
-   (A window region used to clip the panel: 1-bit corners and no room for a shadow.) The margin
-   is filled with --pop-backdrop: pixels with zero alpha would show the window backdrop instead
-   of the page and toolbar below. */
-html:has(> body.popover) { background: var(--pop-backdrop); padding: var(--pop-mt) var(--pop-mx) var(--pop-mb); box-sizing: border-box; }
+/* A popup is an opaque window of its own the size of its panel (src/float.rs): Windows rounds its
+   corners and draws its shadow (Windows 11). Where it does not round them (Windows 10, html.square)
+   the panel draws a square border. A popup appears at once, like Windows' own menus. */
+html:has(> body.popover) { background: var(--surface); }
 html:has(> body.popover), body.popover { margin: 0; height: 100%; overflow: hidden; user-select: none; -webkit-user-select: none; cursor: default; }
-body.popover { box-sizing: border-box; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--r-menu);
-  box-shadow: var(--shadow-pop); padding: 6px; font-size: var(--fs-sm); animation: fx-pop var(--dur-base) var(--ease); }
+body.popover { box-sizing: border-box; background: var(--surface); color: var(--text); padding: 6px; font-size: var(--fs-sm); }
+html.square body.popover { border: 1px solid var(--border-strong); }
 body.popover.panel { padding: var(--sp-3) var(--sp-4); }
-/* Popups that stay open and re-show (address bar dropdown, hover card) replay the entry with .in. */
-body.popover.manual { animation: none; padding: 0; }
-body.popover.manual.in { animation: fx-pop var(--dur-base) var(--ease); }
-body.popover.manual.fade.in { animation: fx-fade var(--dur-fast) var(--ease); }
+body.popover.manual { padding: 0; }
 @keyframes fx-pop { from { opacity: 0; transform: translateY(calc(-1 * var(--pop-rise))); } to { opacity: 1; transform: none; } }
-@keyframes fx-fade { from { opacity: 0; } to { opacity: 1; } }
 .popover h1 { font-size: var(--fs-md); font-weight: var(--fw-semibold); margin: 0 0 var(--sp-1); line-height: var(--lh-tight);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .popover p, .popover .hint { margin: 0; color: var(--text-muted); font-size: var(--fs-xs); line-height: 16px; }

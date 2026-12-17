@@ -61,7 +61,6 @@
         (r.url && r.kind !== "search" ? '<span class="u">' + hl(r.url.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, ""), words) + "</span>" : "") +
         kind + "</div>";
     }).join("");
-    if (!shown) { document.body.classList.remove("in"); void document.body.offsetWidth; document.body.classList.add("in"); }
     shown = true;
   };
   window.select = (i) => {
