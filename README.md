@@ -2,13 +2,15 @@
 
 <h1 align="center">Ferrix</h1>
 
-<p align="center">A calm, private web browser for Windows. Filters the noise.</p>
+<p align="center">A calm, private web browser for Windows and Android. Filters the noise.</p>
 
 <p align="center">
   <a href="https://github.com/JorgBurg1309/Ferrix/releases/latest/download/Ferrix-Setup.exe"><img src="docs/images/download.svg" width="300" height="52" alt="Download Ferrix for Windows"></a>
+  <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/android-v1.0.0/Ferrix-Android.apk"><img src="docs/images/download-android.svg" width="300" height="52" alt="Download Ferrix for Android"></a>
 </p>
 
-<p align="center">Version 1.0.0 · about 33 MB · Windows 10 and 11, 64-bit</p>
+<p align="center">Windows: version 1.0.0 · about 33 MB · Windows 10 and 11, 64-bit<br>
+Android: version 1.0.0 · about 17 MB · Android 8 or newer</p>
 
 ![The Ferrix new tab page: a copper sun over teal waves behind the search box](docs/images/newtab.png)
 
@@ -68,14 +70,33 @@ again if you reinstall it. To remove them later, delete that folder.
 
 ## Ferrix for Android
 
-Ferrix also comes as an Android app (Android 8 or newer), with the same Bead blocker, bookmarks
-and sunset new tab page. The address bar sits at the bottom; swipe on it to switch tabs. It has
-tab groups, private tabs, and imports the same bookmarks file as the Windows app.
+<p>
+  <img src="docs/images/android-newtab.png" width="240" alt="Ferrix for Android: the new tab page with the copper sun">
+  <img src="docs/images/android-browsing.png" width="240" alt="Ferrix for Android showing a web page, with the address bar at the bottom">
+  <img src="docs/images/android-tabs.png" width="240" alt="Ferrix for Android: open tabs as a grid of cards">
+</p>
 
-[Download Ferrix for Android](https://github.com/JorgBurg1309/Ferrix/releases/download/android-v1.0.0/Ferrix-Android.apk)
-(about 17 MB). Open the downloaded `.apk` on your phone and allow your browser to install apps
-when Android asks. To make Ferrix your default browser, open Ferrix's
-**Settings** and tap **Make Ferrix the default browser**.
+The same Bead blocker, bookmarks and sunset new tab page, made for your phone:
+
+- **The address bar sits at the bottom,** in reach of your thumb, and hides while you scroll.
+  Swipe on it to switch tabs.
+- **Tabs as cards.** Swipe a card away to close it, or long-press it to put it in a group.
+- **Private tabs** keep no history, and their cookies are deleted when you close the last one.
+- **Bead per site,** bookmarks, history, find in page, downloads and a desktop site switch in
+  the menu.
+
+To install it:
+
+1. On your phone, tap **Download Ferrix for Android** above.
+2. Open the downloaded `Ferrix-Android.apk`. If Android asks, allow your browser to install apps.
+3. Tap **Install**, then **Open**.
+
+To make Ferrix your default browser, open its menu, choose **Settings** and tap
+**Make Ferrix the default browser**. To bring your bookmarks over, copy the bookmarks file from
+your old browser (see above) to the phone, then tap **Import bookmarks** in Settings.
+
+To uninstall, press and hold the Ferrix icon and choose **Uninstall**. This also deletes its
+history, bookmarks and settings.
 
 ## Privacy
 
@@ -99,6 +120,11 @@ What leaves your PC, besides the pages you visit:
   Windows privacy settings for diagnostic data apply to it.
 - **Pages in Servo** are loaded by Servo directly. Servo has no reporting of its own.
 
+On Android, Ferrix keeps its data inside the app, where other apps cannot read it. Search
+suggestions work the same way as on Windows: addresses are never sent, and private tabs send
+nothing. There is no switch to turn them off yet. Pages are drawn by Android System WebView, made
+by Google, which checks sites with Google Safe Browsing.
+
 Ferrix itself does not send usage data, crash reports or anything else to its makers. The ad
 and tracker lists come with Ferrix and are updated with new versions; Ferrix does not download
 them. You can also ask sites not to track you in Settings > **Privacy and security**. This is off
@@ -107,7 +133,7 @@ by default, and sites decide whether to honor it.
 ## Need help?
 
 Open an issue on [GitHub Issues](https://github.com/JorgBurg1309/Ferrix/issues). Say which
-Windows version you use and what happened, step by step.
+Windows or Android version you use and what happened, step by step.
 
 ---
 

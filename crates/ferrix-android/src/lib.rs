@@ -85,6 +85,12 @@ pub fn resolve_input(input: String, engine_id: String) -> Option<String> {
     url_util::resolve_input(&input, engine(&engine_id))
 }
 
+/// Whether typed text may go to the search engine for suggestions: never an address.
+#[uniffi::export]
+pub fn wants_remote(typed: String) -> bool {
+    omnibox::wants_remote(&typed)
+}
+
 /// Where the search engine's suggestions for `query` come from.
 #[uniffi::export]
 pub fn suggest_url(query: String, engine_id: String) -> String {

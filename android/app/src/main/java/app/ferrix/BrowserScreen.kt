@@ -111,6 +111,7 @@ import uniffi.ferrix_android.Suggestion
 import uniffi.ferrix_android.parseSuggestions
 import uniffi.ferrix_android.siteKey
 import uniffi.ferrix_android.suggestUrl
+import uniffi.ferrix_android.wantsRemote
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -277,10 +278,11 @@ private fun EditOverlay(b: Browser, tab: Tab) {
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(text.text) {
         remote = emptyList()
-        // No search engine suggestions in private tabs: typed words stay on the phone.
-        if (text.text.isBlank() || tab.private) return@LaunchedEffect
+        // No search engine suggestions in private tabs, nor for addresses (the page's own URL is
+        // the starting text): what is sent never reveals a site the user visits.
+        if (tab.private || !wantsRemote(text.text)) return@LaunchedEffect
         delay(150)
-        remote = fetchSuggestions(text.text, b.prefs.engine)
+        remote = fetchSuggestions(text.text.trim().trimStart('?').trim(), b.prefs.engine)
     }
     val rows: List<Suggestion> = remember(text.text, remote) { b.core.suggest(text.text, remote, b.prefs.engine) }
     Surface(Modifier.fillMaxSize(), color = colors.surface) {
