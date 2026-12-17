@@ -1859,9 +1859,14 @@ dependencies = [
 name = "ferrix-android"
 version = "1.0.0"
 dependencies = [
+ "dpi",
+ "euclid",
  "ferrix-core",
+ "raw-window-handle",
  "serde",
+ "servo",
  "uniffi",
+ "url",
 ]
 
 [[package]]

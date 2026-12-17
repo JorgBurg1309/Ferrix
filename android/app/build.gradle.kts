@@ -28,9 +28,7 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // The phones and emulators ferrix-core is built for.
-        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
-    }
+        }
 
     if (releaseKey != null) signingConfigs.create("release") {
         storeFile = file(releaseKey.getValue("storeFile"))
@@ -40,6 +38,9 @@ android {
     }
     buildTypes {
         release {
+            // Release downloads are for phones and tablets: arm64-v8a covers practically every one from
+            // the last eight years, and Servo is built once.
+            ndk { abiFilters += "arm64-v8a" }
             if (releaseKey != null) signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
@@ -47,19 +48,38 @@ android {
         }
     }
     buildFeatures { compose = true }
+    // Native libraries compressed in the APK: with Servo they are ~100 MB uncompressed.
+    packaging { jniLibs { useLegacyPackaging = true } }
     sourceSets["main"].jniLibs.directories.add(rustOut.get().dir("jniLibs").asFile.path)
     sourceSets["main"].kotlin.directories.add(rustOut.get().dir("kotlin").asFile.path)
 }
 
+// Servo for "Servo engine" tabs (experimental): -Pferrix.servo=true. Needs LLVM for bindgen
+// (docs/SERVO_SETUP.md; -Pferrix.llvm=<folder>, default ~/tools/llvm) and a much longer build.
+val withServo = providers.gradleProperty("ferrix.servo").map { it.toBoolean() }.getOrElse(false)
+val llvmBin = providers.gradleProperty("ferrix.llvm").getOrElse(System.getProperty("user.home") + "/tools/llvm") + "/bin"
+
+// Debug builds also run on the x86_64 emulator; a release build (APK or AAB) is arm64-v8a only.
+val releaseBuild = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+val abis = if (releaseBuild) listOf("arm64-v8a") else listOf("arm64-v8a", "x86_64")
+
 val cargoNdk by tasks.registering(Exec::class) {
-    description = "Builds ferrix-android for arm64-v8a and x86_64."
+    description = "Builds ferrix-android for the phone (arm64-v8a) and, in debug builds, the emulator (x86_64)."
     workingDir = repo
     environment("ANDROID_NDK_HOME", androidComponents.sdkComponents.sdkDirectory.get().dir("ndk/$ndkVersionUsed").asFile.path)
+    if (withServo) {
+        environment("LIBCLANG_PATH", llvmBin)
+        environment("PATH", llvmBin + File.pathSeparator + providers.environmentVariable("PATH").getOrElse(""))
+    }
     commandLine(
-        "cargo", "ndk", "-t", "arm64-v8a", "-t", "x86_64", "-P", "26",
-        "-o", rustOut.get().dir("jniLibs").asFile.path,
-        "build", "-p", "ferrix-android", "--release",
+        listOf("cargo", "ndk") + abis.flatMap { listOf("-t", it) } + listOf(
+            "-P", "26",
+            "-o", rustOut.get().dir("jniLibs").asFile.path,
+            "build", "-p", "ferrix-android", "--profile", "android",
+        ) + (if (withServo) listOf("--features", "servo", "--link-libcxx-shared") else emptyList()),
     )
+    inputs.property("servo", withServo)
+    inputs.property("abis", abis)
     inputs.dir(repo.resolve("crates"))
     inputs.dir(repo.resolve("assets/filters"))
     outputs.dir(rustOut.map { it.dir("jniLibs") })

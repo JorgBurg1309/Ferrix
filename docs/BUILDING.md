@@ -106,7 +106,7 @@ default download folder.
 | `src/automation.rs` | Driver for scripted UI test runs (`RB_SCRIPT`) |
 | `crates/ferrix-core/` | Shared with Android: Bead (`blocker.rs`), history, bookmarks and their HTML import/export, JSON storage, address bar input and suggestions (`url_util.rs`, `omnibox.rs`, `tab_search.rs`) |
 | `crates/ferrix-android/` | ferrix-core for Kotlin, through UniFFI |
-| `android/` | The Android app (Kotlin, Jetpack Compose, Android System WebView) |
+| `android/` | The Android app (Kotlin, Jetpack Compose, Android System WebView; Servo tabs in `ServoView.kt` and `crates/ferrix-android/src/servo_android.rs`) |
 | `ui/` | Browser UI (`shell.html`, menus and panels), injected scripts and Ferrix's pages |
 | `assets/` | Logo and icons, the bundled EasyList and EasyPrivacy filter lists, the new tab artwork |
 | `installer/` | Inno Setup script |
@@ -129,8 +129,13 @@ cd android
 ./gradlew installDebug           # onto a running emulator or a phone with USB debugging
 ./gradlew testDebugUnitTest      # Kotlin unit tests
 ./gradlew connectedDebugAndroidTest   # UI tests on the emulator or phone (need internet)
-./gradlew assembleRelease bundleRelease   # release APK and AAB
+./gradlew assembleRelease bundleRelease   # release APK and AAB (arm64-v8a only)
 ```
+
+With `-Pferrix.servo=true` the library includes Servo for "Servo engine" tabs (from the page
+menu, experimental). It needs the LLVM from [`SERVO_SETUP.md`](SERVO_SETUP.md) (`-Pferrix.llvm=<folder>`,
+default `~/tools/llvm`), downloads a prebuilt SpiderMonkey for Android, and makes the APK much larger.
+`BrowserTest.servoShowsAPage` only runs in such a build.
 
 Release builds are signed with the key described in `~/.ferrix/keystore.properties` (keys `storeFile`,
 `storePassword`, `keyAlias`, `keyPassword`); without that file they are unsigned. Keep the keystore out

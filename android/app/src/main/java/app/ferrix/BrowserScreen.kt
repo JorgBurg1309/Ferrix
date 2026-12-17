@@ -127,6 +127,9 @@ import uniffi.ferrix_android.parseSuggestions
 import uniffi.ferrix_android.siteKey
 import uniffi.ferrix_android.suggestUrl
 import uniffi.ferrix_android.wantsRemote
+import uniffi.ferrix_android.servoAvailable
+import androidx.compose.runtime.key
+import androidx.compose.material.icons.outlined.Science
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -169,7 +172,8 @@ fun BrowserScreen(b: Browser, dark: Boolean = when (b.prefs.theme) {
             } else {
                 // The new tab scene runs under the status bar; pages stay clear of the system bars and keyboard.
                 if (tab.isNewTab) NewTabPage(b, dark)
-                else Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) { PageView(b, tab) }
+                // Servo pages have no scroll events for the bar to hide on: keep them clear of it.
+                else Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(bottom = if (tab.servo) 61.dp else 0.dp)) { PageView(b, tab) }
                 val imeOpen = WindowInsets.isImeVisible
                 AnimatedVisibility(
                     visible = (b.barVisible || tab.isNewTab) && !(imeOpen && !b.finding),
@@ -206,9 +210,19 @@ fun BrowserScreen(b: Browser, dark: Boolean = when (b.prefs.theme) {
     }
 }
 
-/** The tab's WebView inside pull-to-refresh. */
+/** The tab's WebView inside pull-to-refresh, or its Servo view. */
 @Composable
 private fun PageView(b: Browser, tab: Tab) {
+    if (tab.servo) {
+        key(tab.id) {
+            AndroidView(
+                factory = { ctx -> ServoView(ctx, tab).also { tab.servoView = it } },
+                onRelease = { if (tab.servoView === it) tab.servoView = null },
+                modifier = Modifier.fillMaxSize().testTag("page"),
+            )
+        }
+        return
+    }
     AndroidView(
         factory = { ctx -> SwipeRefreshLayout(ctx) },
         update = { srl ->
@@ -319,9 +333,9 @@ private fun WideChrome(b: Browser, tab: Tab, onMenu: () -> Unit) {
     Surface(color = colors.surfaceContainer) {
         Column(Modifier.statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { tab.webView?.goBack() }, enabled = tab.canGoBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-                IconButton(onClick = { tab.webView?.goForward() }, enabled = tab.canGoForward) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, "Forward") }
-                IconButton(onClick = { tab.webView?.reload() }, enabled = !tab.isNewTab) { Icon(Icons.Outlined.Refresh, "Reload") }
+                IconButton(onClick = { b.goBack(tab) }, enabled = tab.canGoBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+                IconButton(onClick = { b.goForward(tab) }, enabled = tab.canGoForward) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, "Forward") }
+                IconButton(onClick = { b.reload(tab) }, enabled = !tab.isNewTab) { Icon(Icons.Outlined.Refresh, "Reload") }
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     AddressPill(b, tab, Modifier.widthIn(max = 720.dp).fillMaxWidth())
@@ -518,9 +532,9 @@ private fun PageMenu(b: Browser, tab: Tab, close: () -> Unit) {
     ModalBottomSheet(onDismissRequest = close, containerColor = MaterialTheme.colorScheme.surfaceContainerLow) {
       Column(Modifier.verticalScroll(rememberScrollState())) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-            IconButton(onClick = { go { tab.webView?.goBack() } }, enabled = tab.canGoBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
-            IconButton(onClick = { go { tab.webView?.goForward() } }, enabled = tab.canGoForward) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, "Forward") }
-            IconButton(onClick = { go { tab.webView?.reload() } }, enabled = web) { Icon(Icons.Outlined.Refresh, "Reload") }
+            IconButton(onClick = { go { b.goBack(tab) } }, enabled = tab.canGoBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") }
+            IconButton(onClick = { go { b.goForward(tab) } }, enabled = tab.canGoForward) { Icon(Icons.AutoMirrored.Outlined.ArrowForward, "Forward") }
+            IconButton(onClick = { go { b.reload(tab) } }, enabled = web) { Icon(Icons.Outlined.Refresh, "Reload") }
             IconButton(
                 onClick = {
                     if (bookmarked) b.core.removeBookmark(tab.url) else b.core.addBookmark(tab.title, tab.url)
@@ -546,8 +560,14 @@ private fun PageMenu(b: Browser, tab: Tab, close: () -> Unit) {
         MenuRow(Icons.Outlined.History, "History") { go { b.screen = Screen.History } }
         MenuRow(Icons.Outlined.Download, "Downloads") { go { ctx.startActivity(Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)) } }
         if (web) {
-            MenuRow(Icons.Outlined.TravelExplore, "Find in page") { go { b.finding = true; b.findResult = 0 to 0 } }
-            MenuRow(Icons.Outlined.DesktopWindows, "Desktop site", checked = tab.desktopSite) { go { b.setDesktopSite(tab, !tab.desktopSite) } }
+            // Find and the desktop site are WebView features; Servo tabs go without them for now.
+            if (!tab.servo) {
+                MenuRow(Icons.Outlined.TravelExplore, "Find in page") { go { b.finding = true; b.findResult = 0 to 0 } }
+                MenuRow(Icons.Outlined.DesktopWindows, "Desktop site", checked = tab.desktopSite) { go { b.setDesktopSite(tab, !tab.desktopSite) } }
+            }
+            if (!tab.private && servoAvailable()) {
+                MenuRow(Icons.Outlined.Science, "Servo engine (experimental)", checked = tab.servo, tag = "servoSwitch") { go { b.setServo(tab, !tab.servo) } }
+            }
             MenuRow(Icons.AutoMirrored.Outlined.OpenInNew, "Open in other app") {
                 go {
                     val view = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(tab.url)).addCategory(Intent.CATEGORY_BROWSABLE)
@@ -571,13 +591,13 @@ private fun PageMenu(b: Browser, tab: Tab, close: () -> Unit) {
 }
 
 @Composable
-private fun MenuRow(icon: ImageVector, label: String, checked: Boolean? = null, onClick: () -> Unit) {
+private fun MenuRow(icon: ImageVector, label: String, checked: Boolean? = null, tag: String = "", onClick: () -> Unit) {
     ListItem(
         headlineContent = { Text(label) },
         leadingContent = { Icon(icon, null) },
         trailingContent = checked?.let { { Switch(checked = it, onCheckedChange = null) } },
         colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier.clickable(onClick = onClick).then(if (tag.isEmpty()) Modifier else Modifier.testTag(tag)),
     )
 }
 

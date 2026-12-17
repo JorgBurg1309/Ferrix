@@ -37,6 +37,16 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import org.json.JSONObject
 import uniffi.ferrix_android.OpenTab
+import uniffi.ferrix_android.ServoHost
+import uniffi.ferrix_android.ServoState
+import uniffi.ferrix_android.servoAvailable
+import uniffi.ferrix_android.servoBack
+import uniffi.ferrix_android.servoClose
+import uniffi.ferrix_android.servoForward
+import uniffi.ferrix_android.servoInit
+import uniffi.ferrix_android.servoLoad
+import uniffi.ferrix_android.servoReload
+import uniffi.ferrix_android.servoSpin
 import uniffi.ferrix_android.newGuid
 import uniffi.ferrix_android.resolveInput
 import uniffi.ferrix_android.siteKey
@@ -60,6 +70,12 @@ class Tab(val id: Long, val guid: String, val private: Boolean, url: String, tit
     /** Null while the tab is not shown and its WebView was let go (memory); `state` restores it. */
     var webView: WebView? = null
     var state: Bundle? = null
+    /** Drawn by Servo instead of the system WebView (experimental, never in private tabs). */
+    var servo by mutableStateOf(false)
+    /** Servo has this tab's page open (its surface is on screen). */
+    var servoOpen = false
+    /** The Servo view on screen, for the soft keyboard. */
+    var servoView: ServoView? = null
     val isNewTab get() = url.isEmpty()
 }
 
@@ -91,6 +107,7 @@ class Browser(private val activity: ComponentActivity) {
         android.provider.Settings.Global.getFloat(activity.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
 
     init {
+        servoBrowser = this
         dropPrivateProfile()
         for (t in core.loadTabs()) {
             tabs += Tab(nextId++, t.guid, false, t.url, t.title, t.group).also { it.lastUsed = t.lastUsed }
@@ -131,6 +148,7 @@ class Browser(private val activity: ComponentActivity) {
         core.forgetTab(tab.id.toULong())
         tab.webView?.destroy()
         tab.webView = null
+        if (tab.servo) servoClose(tab.id.toULong())
         if (tab.private && tabs.none { it.private }) dropPrivateProfile()
         if (current === tab) {
             val same = tabs.filter { it.private == tab.private }
@@ -150,11 +168,14 @@ class Browser(private val activity: ComponentActivity) {
     fun load(tab: Tab, input: String) {
         val url = resolveInput(input, prefs.engine) ?: return
         tab.url = url
-        webView(tab).loadUrl(url)
+        // A Servo tab not on screen yet opens at tab.url when its view comes.
+        if (tab.servo) { if (tab.servoOpen) servoLoad(tab.id.toULong(), url) } else webView(tab).loadUrl(url)
         editing = false
     }
 
     fun goHome(tab: Tab) {
+        if (tab.servo) servoClose(tab.id.toULong())
+        tab.servo = false
         tab.url = ""
         tab.title = ""
         tab.webView?.destroy()
@@ -165,12 +186,54 @@ class Browser(private val activity: ComponentActivity) {
     /** Back: page history, then the tab that opened this one. False when there is nothing to go back to. */
     fun back(): Boolean {
         val tab = current ?: return false
-        val wv = tab.webView
         return when {
-            wv != null && wv.canGoBack() -> { wv.goBack(); true }
+            if (tab.servo) tab.canGoBack else tab.webView?.canGoBack() == true -> { goBack(tab); true }
             !tab.isNewTab && tab.parent == null -> { goHome(tab); true }
             tab.parent != null -> { close(tab); true }
             else -> false
+        }
+    }
+
+    fun goBack(tab: Tab) {
+        if (tab.servo) servoBack(tab.id.toULong()) else tab.webView?.goBack()
+    }
+
+    fun goForward(tab: Tab) {
+        if (tab.servo) servoForward(tab.id.toULong()) else tab.webView?.goForward()
+    }
+
+    fun reload(tab: Tab) {
+        if (tab.servo) servoReload(tab.id.toULong()) else tab.webView?.reload()
+    }
+
+    /** Shows the tab's page in Servo (on) or the system WebView (off), at the same address. */
+    fun setServo(tab: Tab, on: Boolean) {
+        if (tab.private || tab.servo == on || (on && !servoAvailable())) return
+        if (on) {
+            tab.webView?.destroy()
+            tab.webView = null
+            tab.state = null
+        } else servoClose(tab.id.toULong())
+        tab.canGoBack = false
+        tab.canGoForward = false
+        tab.blocked = 0
+        tab.servo = on
+    }
+
+    /** Servo reports what a tab shows (main thread). */
+    fun servoChanged(id: Long, s: ServoState) {
+        val tab = tabs.find { it.id == id && it.servo } ?: return
+        if (s.url.isNotEmpty()) tab.url = s.url
+        tab.title = s.title
+        tab.canGoBack = s.canBack
+        tab.canGoForward = s.canForward
+        tab.blocked = s.blocked.toInt()
+        if (s.loadingKnown) {
+            tab.progress = if (s.loading) 30 else 100
+            if (!s.loading && s.url.isNotEmpty()) {
+                core.recordVisit(s.url, s.title)
+                save()
+            }
         }
     }
 
@@ -220,7 +283,7 @@ class Browser(private val activity: ComponentActivity) {
         core.allowSite(false, site, allow)
         core.allowSite(true, site, allow)
         prefs.beadAllowed = if (allow) prefs.beadAllowed + site else prefs.beadAllowed - site
-        tab.webView?.reload()
+        reload(tab)
     }
 
     fun setBead(on: Boolean) {
@@ -265,7 +328,8 @@ class Browser(private val activity: ComponentActivity) {
 
     fun destroy() {
         save()
-        tabs.forEach { it.webView?.destroy() }
+        tabs.forEach { it.webView?.destroy(); if (it.servo) servoClose(it.id.toULong()) }
+        if (servoBrowser === this) servoBrowser = null
         dropPrivateProfile()
     }
 
@@ -448,6 +512,27 @@ class Browser(private val activity: ComponentActivity) {
     }
 
     companion object {
+        /** The browser Servo reports to (the activity's; Servo itself lives as long as the process). */
+        private var servoBrowser: Browser? = null
+        private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        private val spinPosted = java.util.concurrent.atomic.AtomicBoolean(false)
+
+        /** Starts Servo's link to the app once per process (when the build has Servo). */
+        fun initServo(core: uniffi.ferrix_android.Core) {
+            if (!servoAvailable()) return
+            servoInit(object : ServoHost {
+                override fun wake() {
+                    if (spinPosted.compareAndSet(false, true)) mainHandler.post { spinPosted.set(false); servoSpin() }
+                }
+                override fun changed(tab: ULong, state: ServoState) {
+                    mainHandler.post { servoBrowser?.servoChanged(tab.toLong(), state) }
+                }
+                override fun keyboard(tab: ULong, kind: String) {
+                    mainHandler.post { servoBrowser?.tabs?.find { it.id == tab.toLong() }?.servoView?.keyboard(kind) }
+                }
+            }, core)
+        }
+
         /** WebViews kept alive; other tabs keep only their saved state. */
         const val MAX_LIVE = 4
         const val PRIVATE_PROFILE = "private"

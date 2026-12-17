@@ -23,6 +23,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 uniffi::setup_scaffolding!();
 
+#[cfg(all(target_os = "android", feature = "servo"))]
+mod servo_android;
+
 /// A history entry, bookmark or top site.
 #[derive(uniffi::Record, Debug, Clone, PartialEq)]
 pub struct Page {
@@ -385,5 +388,155 @@ mod tests {
         assert_eq!(core.load_tabs(), vec![tab]);
         assert!(search_engines().iter().any(|e| e.id == "duckduckgo"));
         let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Servo (experimental second engine). The functions exist in every build so the Kotlin API is
+// the same; without the `servo` feature (and on the host) they do nothing and `servo_available`
+// is false. All of them run on the app's main thread.
+
+/// What a Servo tab shows, reported to the app when it changes.
+#[allow(clippy::struct_excessive_bools, reason = "a plain record for Kotlin")]
+#[derive(uniffi::Record, Debug, Clone, PartialEq)]
+pub struct ServoState {
+    pub url: String,
+    pub title: String,
+    /// Loading, when `loading_known` (load status events); other reports leave it as it was.
+    pub loading: bool,
+    pub loading_known: bool,
+    pub can_back: bool,
+    pub can_forward: bool,
+    pub blocked: u32,
+}
+
+/// The app's side of Servo (implemented in Kotlin).
+#[uniffi::export(callback_interface)]
+pub trait ServoHost: Send + Sync {
+    /// From any thread: Servo has work; call `servo_spin` on the main thread soon.
+    fn wake(&self);
+    fn changed(&self, tab: u64, state: ServoState);
+    /// A text field got focus: show the soft keyboard for its type (text, password, number,
+    /// email, url, tel, search…); empty: hide it.
+    fn keyboard(&self, tab: u64, kind: String);
+}
+
+pub use servo_api::*;
+
+/// The exported functions; without Servo their arguments go unused.
+#[cfg_attr(not(all(target_os = "android", feature = "servo")), allow(unused_variables))]
+mod servo_api {
+    use super::{Arc, Core, ServoHost};
+    #[cfg(all(target_os = "android", feature = "servo"))]
+    use super::servo_android as s;
+
+    /// Whether this build has Servo.
+    #[uniffi::export]
+    pub fn servo_available() -> bool {
+        cfg!(all(target_os = "android", feature = "servo"))
+    }
+
+    #[uniffi::export]
+    pub fn servo_init(host: Box<dyn ServoHost>, core: Arc<Core>) {
+        #[cfg(all(target_os = "android", feature = "servo"))]
+        s::init(Arc::from(host), core);
+    }
+
+    #[uniffi::export]
+    pub fn servo_spin() {
+        #[cfg(all(target_os = "android", feature = "servo"))]
+        s::spin();
+    }
+
+    /// Shows `tab` in `window` (an `ANativeWindow*` from `ServoView.nativeWindow`, kept until `servo_close`).
+    #[uniffi::export]
+    pub fn servo_open(tab: u64, window: u64, width: u32, height: u32, scale: f32, url: String) -> bool {
+        #[cfg(all(target_os = "android", feature = "servo"))]
+        return s::open(tab, window, width, height, scale, &url);
+        #[cfg(not(all(target_os = "android", feature = "servo")))]
+        false
+    }
+
+    #[uniffi::export]
+    pub fn servo_resize(tab: u64, width: u32, height: u32) {
+        #[cfg(all(target_os = "android", feature = "servo"))]
+        s::resize(tab, width, height);
+    }
+
+    #[uniffi::export]
+    pub fn servo_close(tab: u64) {
+        #[cfg(all(target_os = "android", feature = "servo"))]
+        s::close(tab);
+    }
+
+    #[uniffi::export]
+    pub fn servo_load(tab: u64, url: String) {
+        #[cfg(all(target_os = "android", feature = "servo"))]
+        s::load(tab, &url);
+    }
+
+    #[uniffi::export]
+    pub fn servo_back(tab: u64) {
+        #[cfg(all(target_os = "android", feature = "servo"))]
+        s::back(tab);
+    }
+
+    #[uniffi::export]
+    pub fn servo_forward(tab: u64) {
+        #[cfg(all(target_os = "android", feature = "servo"))]
+        s::forward(tab);
+    }
+
+    #[uniffi::export]
+    pub fn servo_reload(tab: u64) {
+        #[cfg(all(target_os = "android", feature = "servo"))]
+        s::reload(tab);
+    }
+
+    /// A touch point in surface pixels; `kind` 0 down, 1 move, 2 up, 3 cancel.
+    #[uniffi::export]
+    pub fn servo_touch(tab: u64, kind: u8, id: i32, x: f32, y: f32) {
+        #[cfg(all(target_os = "android", feature = "servo"))]
+        s::touch(tab, kind, id, x, y);
+    }
+
+    #[uniffi::export]
+    pub fn servo_text(tab: u64, text: String) {
+        #[cfg(all(target_os = "android", feature = "servo"))]
+        s::text(tab, &text);
+    }
+
+    /// A named key ("Backspace", "Enter", ...).
+    #[uniffi::export]
+    pub fn servo_key(tab: u64, name: String) {
+        #[cfg(all(target_os = "android", feature = "servo"))]
+        s::key(tab, &name);
+    }
+}
+
+/// JNI for `app.ferrix.ServoView`: the `ANativeWindow*` of a `Surface` (UniFFI cannot pass Java
+/// objects), and its release.
+#[cfg(target_os = "android")]
+mod jni_window {
+    use std::ffi::c_void;
+
+    #[link(name = "android")]
+    unsafe extern "C" {
+        fn ANativeWindow_fromSurface(env: *mut c_void, surface: *mut c_void) -> *mut c_void;
+        fn ANativeWindow_release(window: *mut c_void);
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_app_ferrix_ServoView_nativeWindow(env: *mut c_void, _class: *mut c_void, surface: *mut c_void) -> i64 {
+        // Safety: called by the JVM with a valid env and Surface.
+        unsafe { ANativeWindow_fromSurface(env, surface) as i64 }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_app_ferrix_ServoView_releaseWindow(_env: *mut c_void, _class: *mut c_void, window: i64) {
+        if window != 0 {
+            // Safety: a window from nativeWindow, released once.
+            unsafe { ANativeWindow_release(window as *mut c_void) }
+        }
     }
 }

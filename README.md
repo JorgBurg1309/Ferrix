@@ -79,11 +79,16 @@ again if you reinstall it. To remove them later, delete that folder.
 The same Bead blocker, bookmarks and sunset new tab page, made for your phone:
 
 - **The address bar sits at the bottom,** in reach of your thumb, and hides while you scroll.
-  Swipe on it to switch tabs.
+  Swipe on it to switch tabs, or move it to the top in Settings. The + next to it opens a new tab.
+- **On a foldable or tablet,** Ferrix spreads out like on your PC: the address bar on top and your
+  tabs in a row below it.
 - **Tabs as cards.** Swipe a card away to close it, or long-press it to put it in a group.
 - **Private tabs** keep no history, and their cookies are deleted when you close the last one.
 - **Bead per site,** bookmarks, history, find in page, downloads and a desktop site switch in
   the menu.
+- **Servo, as on Windows.** Turn on "Servo engine" in the menu to see a page drawn by Servo
+  instead of Android's own engine. It is experimental: find in page, downloads and uploads don't
+  work there yet, and some sites look off.
 
 To install it:
 

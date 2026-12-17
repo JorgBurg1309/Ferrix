@@ -18,6 +18,7 @@ class FerrixApp : Application() {
         prefs = Prefs(this)
         // Bead's filter lists compile on a background thread at the first start, then load from a cache.
         core = Core(File(filesDir, "profile").path, prefs.bead, prefs.beadAllowed.toList())
+        Browser.initServo(core)
         // Pre-warm: load the WebView engine once the first frame is up, so the first page opens fast.
         Looper.myQueue().addIdleHandler {
             WebView(this).destroy()

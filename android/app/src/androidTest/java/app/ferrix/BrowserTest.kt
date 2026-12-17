@@ -165,4 +165,20 @@ class BrowserTest {
             rule.runOnUiThread { browser.editing = false; browser.prefs.barTop = false }
         }
     }
+
+    /** Only in builds with Servo (-Pferrix.servo=true). */
+    @Test
+    fun servoShowsAPage() {
+        org.junit.Assume.assumeTrue(uniffi.ferrix_android.servoAvailable())
+        open("https://example.com/")
+        rule.runOnUiThread { tab.title = ""; browser.setServo(tab, true) }
+        waitFor("Servo to load the page", 60_000) { tab.servoOpen && tab.title == "Example Domain" && tab.progress == 100 }
+        rule.runOnUiThread { browser.load(tab, "https://example.org/") }
+        waitFor("the second page", 60_000) { tab.url == "https://example.org/" && tab.canGoBack && tab.progress == 100 }
+        rule.runOnUiThread { browser.goBack(tab) }
+        waitFor("going back", 60_000) { tab.url == "https://example.com/" }
+        // Back to the system WebView at the same address.
+        rule.runOnUiThread { tab.title = ""; browser.setServo(tab, false) }
+        waitFor("the WebView") { tab.title == "Example Domain" }
+    }
 }

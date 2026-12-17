@@ -54,6 +54,12 @@ winresource = "0.1.34"
 
 # Builds with Servo for testing: dependencies optimized (an unoptimized Servo is too slow to use),
 # Ferrix itself as a quick debug build.  cargo build --profile dev-servo --features servo-engine
+# The Android library (with Servo it is huge): release, but thin LTO so a build takes minutes,
+# not an hour per phone CPU type.
+[profile.android]
+inherits = "release"
+lto = "thin"
+
 [profile.dev-servo]
 inherits = "dev"
 debug = "line-tables-only"
