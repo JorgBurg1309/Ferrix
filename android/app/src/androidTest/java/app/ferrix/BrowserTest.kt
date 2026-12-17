@@ -130,4 +130,19 @@ class BrowserTest {
         rule.runOnUiThread { browser.close(tab) }
         assertTrue(browser.tabs.none { it.private })
     }
+
+    @Test
+    fun darkThemeReachesPages() {
+        rule.runOnUiThread { browser.prefs.theme = "dark" }
+        try {
+            val page = "https://example.com/dark"
+            rule.runOnUiThread {
+                tab.url = page
+                browser.webView(tab).loadDataWithBaseURL(page, "<script>document.title = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'</script>", "text/html", "utf-8", page)
+            }
+            waitFor("the page to see dark mode") { tab.title == "dark" }
+        } finally {
+            rule.runOnUiThread { browser.prefs.theme = "system" }
+        }
+    }
 }

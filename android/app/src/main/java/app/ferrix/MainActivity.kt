@@ -1,8 +1,10 @@
 package app.ferrix
 
 import android.app.SearchManager
+import android.app.UiModeManager
 import android.content.Intent
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.webkit.CookieManager
 import androidx.activity.ComponentActivity
@@ -33,6 +35,16 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(dark, darkTop) {
                 fun style(d: Boolean) = if (d) SystemBarStyle.dark(Color.TRANSPARENT) else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
                 enableEdgeToEdge(style(darkTop), style(dark))
+            }
+            // Web pages follow the app's night mode (prefers-color-scheme); keep it in step with the setting.
+            LaunchedEffect(browser.prefs.theme) {
+                if (Build.VERSION.SDK_INT >= 31) getSystemService(UiModeManager::class.java).setApplicationNightMode(
+                    when (browser.prefs.theme) {
+                        "light" -> UiModeManager.MODE_NIGHT_NO
+                        "dark" -> UiModeManager.MODE_NIGHT_YES
+                        else -> UiModeManager.MODE_NIGHT_AUTO
+                    }
+                )
             }
             BrowserScreen(browser)
         }
