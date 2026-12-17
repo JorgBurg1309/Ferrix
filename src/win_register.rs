@@ -206,8 +206,7 @@ mod reg {
         let name_h = name.map(HSTRING::from);
         let name_p = name_h
             .as_ref()
-            .map(|n| PCWSTR(n.as_ptr()))
-            .unwrap_or(PCWSTR::null());
+            .map_or(PCWSTR::null(), |n| PCWSTR(n.as_ptr()));
         unsafe {
             RegSetKeyValueW(
                 HKEY_CURRENT_USER,
@@ -225,8 +224,7 @@ mod reg {
         let name_h = name.map(HSTRING::from);
         let name_p = name_h
             .as_ref()
-            .map(|n| PCWSTR(n.as_ptr()))
-            .unwrap_or(PCWSTR::null());
+            .map_or(PCWSTR::null(), |n| PCWSTR(n.as_ptr()));
         let key = HSTRING::from(key);
         unsafe {
             let mut size = 0u32;
@@ -237,7 +235,7 @@ mod reg {
                 RRF_RT_REG_SZ,
                 None,
                 None,
-                Some(&mut size),
+                Some(&raw mut size),
             )
             .ok()
             .ok()?;
@@ -250,7 +248,7 @@ mod reg {
                 RRF_RT_REG_SZ,
                 None,
                 Some(buf.as_mut_ptr().cast()),
-                Some(&mut size),
+                Some(&raw mut size),
             )
             .ok()
             .ok()?;

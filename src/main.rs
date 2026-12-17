@@ -1,5 +1,47 @@
 // Hide the console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Pedantic lints (`cargo clippy --all-targets -- -D warnings -W clippy::pedantic`) allowed on
+// purpose, each for the reason given; a few more are allowed where they apply (wv2.rs, url_util.rs,
+// downloads.rs, frame.rs).
+#![allow(
+    // Docs name products and Windows APIs (WebView2, EasyList, TrySuspend) in prose.
+    clippy::doc_markdown,
+    // Pixel, DPI, byte and time math converts between f64 (CSS px, scale factors) and the integer
+    // types of Win32 and WebView2 on purpose; the values are bounded (screen coordinates, sizes).
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_wrap,
+    // `Default::default()` in struct literals reads better than repeating long type names.
+    clippy::default_trait_access,
+    // Handlers take the messages and settings they are given by value, as they come from the
+    // event loop and IPC.
+    clippy::needless_pass_by_value,
+    // The IPC, shortcut, menu and automation dispatchers are one long `match` each by design.
+    clippy::too_many_lines,
+    // `assert!(x.is_empty())` in tests says what it checks.
+    clippy::assert_is_empty,
+    // `a = b.clone()` on short strings and lists; `clone_from` would only save an allocation.
+    clippy::assigning_clones,
+    // Geometry (x, y, w, h) and colour (r, g, b) code uses the usual one-letter names.
+    clippy::many_single_char_names,
+    // `s += &format!(..)` in the HTML builders reads better than `write!` plus an ignored result.
+    clippy::format_push_string,
+    // Settings and per-tab state are plain flags, mirrored to JSON and the UI.
+    clippy::struct_excessive_bools,
+    // Small helper items sit next to the code that uses them.
+    clippy::items_after_statements
+)]
+
+/// A progress or diagnostic message on stderr, for debug builds and test runs only: compiled out
+/// of release builds (which have no console). Errors use `eprintln!` and stay in every build.
+macro_rules! debug_log {
+    ($($arg:tt)*) => {
+        if cfg!(debug_assertions) {
+            eprintln!($($arg)*);
+        }
+    };
+}
 
 mod app;
 mod automation;
@@ -66,7 +108,7 @@ fn main() {
         .filter(|a| a == "--register" || a == "--unregister")
     {
         if flag == "--register" {
-            std::process::exit(if win_register::register() { 0 } else { 1 });
+            std::process::exit(i32::from(!win_register::register()));
         }
         win_register::unregister();
         return;
@@ -75,7 +117,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let private = args.iter().any(|a| a == "--private");
     let cwd = std::env::current_dir().unwrap_or_default();
-    let inputs = single_instance::inputs_from_args(&args, &cwd, |p| p.exists());
+    let inputs = single_instance::inputs_from_args(&args, &cwd, std::path::Path::exists);
 
     // Ferrix already runs with this profile: it opens the links, this process ends.
     let data_dir = storage::default_data_dir();
@@ -90,7 +132,7 @@ fn main() {
 
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     app::cleanup_stale_private_dirs();
-    let mut app = App::new(event_loop.create_proxy(), data_dir);
+    let mut app = App::new(event_loop.create_proxy(), data_dir, private);
     automation::start(event_loop.create_proxy());
     let proxy = event_loop.create_proxy();
     server.serve(move |r| {
@@ -121,7 +163,7 @@ fn main() {
                     app.close_window(window_id);
                 }
                 WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                    app.on_resized(window_id)
+                    app.on_resized(window_id);
                 }
                 WindowEvent::Focused(true) => app.on_focused(window_id),
                 WindowEvent::ThemeChanged(_) => app.apply_theme(),

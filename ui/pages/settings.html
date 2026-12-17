@@ -244,6 +244,10 @@
         <div class="label">Engine for new tabs<div class="muted">WebView2 shows every site. Servo is a new engine written in Rust: fast to start, but many sites don't work in it yet. You can switch a single tab from its right-click menu. <a href="ferrix://engines">About the engines</a></div></div>
         <select id="default-engine"><option value="webview2">WebView2</option><option value="servo">Servo (experimental)</option></select>
       </div>
+      <div class="set">
+        <div class="label">Render Ferrix pages with Servo<div class="muted">New tab, settings, history and the other ferrix:// pages. Web pages keep the engine above. Private windows always use WebView2.</div></div>
+        <input type="checkbox" class="toggle" id="servo-pages">
+      </div>
     </div>
   </section>
 </main>
@@ -277,6 +281,7 @@
     $("rendering").hidden = !m.servoAvailable;
     $("engine-link").hidden = !m.servoAvailable;
     $("default-engine").value = m.defaultEngine || "webview2";
+  $("servo-pages").checked = m.servoInternalPages !== false;
     $("default-title").textContent = m.defaultBrowser ? "Ferrix is your default browser" : "Ferrix isn't your default browser";
     $("default-note").textContent = m.defaultBrowser ? "Links from other apps open here"
       : "Windows will ask you to confirm in Settings.";
@@ -335,6 +340,7 @@
   $("spell").onchange = () => set("spellCheck", $("spell").checked);
   $("memsaver").onchange = () => set("memorySaver", Number($("memsaver").value));
   $("default-engine").onchange = () => set("defaultEngine", $("default-engine").value);
+  $("servo-pages").onchange = () => set("servoInternalPages", $("servo-pages").checked);
   $("savepw").onchange = () => set("savePasswords", $("savepw").checked);
   $("autofill").onchange = () => set("autofill", $("autofill").checked);
 

@@ -36,8 +36,7 @@ pub fn parse(html: &str) -> Vec<Imported> {
         let attrs = &html[start + 2..tag_end];
         let close = lower[tag_end..]
             .find("</a")
-            .map(|i| tag_end + i)
-            .unwrap_or(html.len());
+            .map_or(html.len(), |i| tag_end + i);
         pos = close.max(tag_end + 1);
         let Some(url) = attr(attrs, "href").map(|u| decode_entities(&u)) else {
             continue;
@@ -104,10 +103,7 @@ fn attr(attrs: &str, name: &str) -> Option<String> {
             if i < bytes.len() && (bytes[i] == b'"' || bytes[i] == b'\'') {
                 let q = bytes[i];
                 let s = i + 1;
-                let e = attrs[s..]
-                    .find(q as char)
-                    .map(|n| s + n)
-                    .unwrap_or(attrs.len());
+                let e = attrs[s..].find(q as char).map_or(attrs.len(), |n| s + n);
                 value = Some(attrs[s..e].to_string());
                 i = e + 1;
             } else {
@@ -170,15 +166,12 @@ fn decode_entities(s: &str) -> String {
             }?;
             Some((c, e))
         });
-        match decoded {
-            Some((c, e)) => {
-                out.push(c);
-                rest = &rest[e + 1..];
-            }
-            None => {
-                out.push('&');
-                rest = &rest[1..];
-            }
+        if let Some((c, e)) = decoded {
+            out.push(c);
+            rest = &rest[e + 1..];
+        } else {
+            out.push('&');
+            rest = &rest[1..];
         }
     }
     out.push_str(rest);

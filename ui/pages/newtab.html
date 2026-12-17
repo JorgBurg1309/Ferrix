@@ -13,6 +13,7 @@
   .search { flex: none; width: 100%; box-sizing: border-box; height: var(--h-hero); padding: 0 20px; gap: 12px; box-shadow: var(--shadow-hero); }
   .search:hover { box-shadow: var(--shadow-hero); }
   .search:focus-within { box-shadow: var(--shadow-hero), inset 0 0 0 2px var(--accent); }
+  .search.focus-within { box-shadow: var(--shadow-hero), inset 0 0 0 2px var(--accent); }
   .search .fx-icon { width: 18px; height: 18px; }
   .search input { font-size: var(--fs-lg); }
   .searchwrap.open .search { border-radius: calc(var(--h-hero) / 2) calc(var(--h-hero) / 2) 0 0; }
@@ -42,7 +43,8 @@
   .tile .rm { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; border-radius: 50%; border: none; padding: 0;
     display: flex; align-items: center; justify-content: center; background: transparent; color: var(--text-muted);
     cursor: pointer; opacity: 0; transition: opacity var(--dur-fast), background-color var(--dur-fast); }
-  .tile:hover .rm, .tile:focus-within .rm, .tile .rm:focus-visible { opacity: 1; }
+  .tile:hover .rm, .tile.focus-within .rm, .tile .rm:focus-visible { opacity: 1; }
+  .tile:focus-within .rm { opacity: 1; }
   .tile .rm:hover { background: var(--hover); color: var(--text); }
   .restore { margin-top: 16px; }
   .restore[hidden] { display: none; }
@@ -164,7 +166,11 @@
     showToast();
   });
   rb.on("newtab", (m) => {
-    if (m.engineName) q.placeholder = "Search " + m.engineName + " or type a web address";
+    if (m.engineName && q.placeholder !== "Search " + m.engineName + " or type a web address") {
+      q.placeholder = "Search " + m.engineName + " or type a web address";
+      // Servo draws a changed placeholder only when the field is rebuilt (its type changes).
+      if (document.documentElement.classList.contains("servo")) { q.type = "search"; q.removeAttribute("type"); }
+    }
     const tiles = m.tiles || [];
     $("tiles").innerHTML = tiles.map((t) => {
       const name = t.title || t.site;
@@ -178,7 +184,7 @@
     const n = m.blockedWeek || 0;
     $("bead").classList.toggle("off", !m.blockerOn);
     $("bead").textContent = m.blockerOn === undefined ? "" : !m.blockerOn ? "Bead is off: ads and trackers are not blocked"
-      : "Bead blocked " + n.toLocaleString() + (n === 1 ? " tracker" : " trackers") + " this week";
+      : "Bead blocked " + n.toLocaleString(rb.locale) + (n === 1 ? " tracker" : " trackers") + " this week";
   });
   rb.send({ cmd: "newtab.data" });
 </script>

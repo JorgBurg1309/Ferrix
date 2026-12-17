@@ -12,7 +12,9 @@ logic and storage live in Rust. See `DECISIONS.md` for why and `DESIGN.md` for t
 web engine written in Rust), as an experimental option: right-click a tab and choose *Reopen in
 Servo*, or pick the engine for new tabs in Settings → Engine. A teal **Servo** label in the address
 bar shows which tabs use it; `ferrix://engines` lists what works where, and `ENGINE_COMPAT.md` how
-30 popular sites look in both engines. Ferrix's own pages and private windows always use WebView2.
+30 popular sites look in both engines. Ferrix's own pages (new tab, settings, history, ...) are drawn
+by Servo; Settings → Engines → *Render Ferrix pages with Servo* turns that off, and private windows
+always use WebView2.
 
 ![Ferrix with three tabs and the app menu](screenshots/menu-light.png)
 
@@ -26,8 +28,8 @@ bar shows which tabs use it; `ferrix://engines` lists what works where, and `ENG
 
 **Browsing**
 - Address bar with back / forward / reload / stop / home, a loading spinner and progress bar.
-  Text that is not a web address is searched (DuckDuckGo by default; Ecosia, Bing, Brave and
-  Startpage can be chosen). Start with `?` to force a search.
+  Text that is not a web address is searched (DuckDuckGo by default; Google, Ecosia, Bing, Brave
+  and Startpage can be chosen). Start with `?` to force a search.
 - Suggestions while you type: matching history and bookmarks, plus search suggestions from the
   chosen engine (can be turned off).
 - Security indicator: padlock for HTTPS, "Not secure" for HTTP, a warning page for certificate
@@ -43,7 +45,9 @@ bar shows which tabs use it; `ferrix://engines` lists what works where, and `ENG
 - Developer tools (F12) and view source (Ctrl+U).
 
 **Tabs and windows**
-- Open, close, switch, drag to reorder, drag out into a new window or onto another window.
+- Open, close, switch, drag to reorder, drag out into a new window or onto another window. While
+  dragging, the other tabs slide aside to open a gap where the tab will land; dropping on a group
+  adds the tab to it, Esc puts it back.
 - Pinned tabs, mute/unmute with a sound indicator, duplicate, close others / to the right.
 - Tab groups with a name and color, collapsible.
 - Tab search (Ctrl+Shift+A), hover cards with the full title and a preview.
@@ -131,7 +135,7 @@ Uninstalling asks before deleting your browsing data.
 
 To build the installer yourself, install [Inno Setup 6](https://jrsoftware.org/isinfo.php) and run
 `tools/build_installer.sh` (Git Bash); it builds the release exe with both engines and writes
-`dist/Ferrix-Setup-<version>.exe` (about 34 MB). It needs the Servo setup from `docs/SERVO_SETUP.md`;
+`dist/Ferrix-Setup-<version>.exe` (about 33 MB; the exe is about 116 MB). It needs the Servo setup from `docs/SERVO_SETUP.md`;
 `FERRIX_NO_SERVO=1 tools/build_installer.sh` builds a WebView2-only installer (about 5 MB) without it.
 
 ## Requirements
@@ -184,6 +188,7 @@ The profile is plain JSON in `%LOCALAPPDATA%\Ferrix`:
 | `downloads.json` | Download list |
 | `session.json` | Open tabs from the last session |
 | `permissions.json` | Per-site permissions and exceptions |
+| `filters.cache` | The compiled ad-block lists (rebuilt when missing or outdated) |
 
 WebView2's own data (cookies, cache, local storage, saved passwords) is in the `webview2`
 subfolder. Private windows use a temporary folder that is deleted when the last private window
@@ -214,7 +219,13 @@ python tools/testserver.py &                               # localhost:8765
 tools/autotest.sh tests/scripts/h39.txt h39 60             # script, profile name, timeout (s)
 ```
 
-Results go to `shots/automation.log` and screenshots go to `shots/`. The screenshots above are
+Results go to `shots/automation.log` and screenshots go to `shots/`. `tests/scripts/tabdrag.txt`
+moves the real mouse (it needs the desktop to itself: `tools/desktop_free.ps1` checks that nobody
+is using it), and `python tools/bench.py --browsers ferrix --tabs 1,10 --idle-cpu` measures startup,
+memory and idle CPU (results and the v1.0.0 optimization pass in `OPTIMIZE.md`; `--newtab` measures
+startup with the new tab page, BENCHMARK.md). `tests/scripts/s28.txt` checks Ferrix's pages in Servo and
+`tests/scripts/servo_internal_shots.txt` screenshots each of them in both engines
+(`screenshots/servo-internal/`); both need a Servo build. The screenshots above are
 made by `tests/scripts/p0shots.txt` (run with `RB_NO_MICA=1`; Windows draws the caption buttons
 itself, so they show as a blank area in these captures).
 

@@ -3,6 +3,8 @@
 //! Tabs playing sound, with typed but unsent form input, still loading or with developer tools
 //! open are never suspended.
 
+use std::sync::OnceLock;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 /// Timeouts offered in settings, in minutes (0 = off).
@@ -45,7 +47,7 @@ pub fn timeout(minutes: u32) -> Option<Duration> {
     {
         return Some(Duration::from_secs(secs));
     }
-    (minutes > 0).then(|| Duration::from_secs(minutes as u64 * 60))
+    (minutes > 0).then(|| Duration::from_secs(u64::from(minutes) * 60))
 }
 
 /// How often to look for tabs to suspend: a tenth of the timeout, between 1 s and 60 s.
@@ -53,6 +55,64 @@ pub fn check_interval(timeout: Option<Duration>) -> Duration {
     timeout.map_or(Duration::from_secs(60), |t| {
         (t / 10).clamp(Duration::from_secs(1), Duration::from_secs(60))
     })
+}
+
+/// Could this tab be suspended later, so the timer has to keep looking? A background page that
+/// is not asleep yet (whether it may sleep right now is `should_suspend`'s business: sound, a
+/// typed form or loading only hold it off for a while). A tab without a page that is not loading
+/// one stays out until it gets one (`arm` then).
+pub fn may_suspend_later(t: &TabState) -> bool {
+    !t.visible && !t.suspended && (!t.trivial || t.loading)
+}
+
+/// The memory saver's timer: `arm(true)` asks for a check `every` from now (an earlier pending
+/// check stays: arming again never postpones it), `arm(false)` drops the pending one. Each check
+/// calls `tick` once, which arms it again only while some tab may still be suspended, so an idle
+/// browser with nothing to put to sleep gets no wake-ups at all.
+static TIMER: OnceLock<Sender<bool>> = OnceLock::new();
+
+/// Start the timer thread. `tick` returns false once the app is gone (the thread then ends).
+pub fn start_timer(every: Duration, tick: impl Fn() -> bool + Send + 'static) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    if TIMER.set(tx).is_ok() {
+        std::thread::spawn(move || run_timer(&rx, every, tick));
+    }
+}
+
+/// Ask for a check (`true`), or say none is needed (`false`). Does nothing before `start_timer`.
+pub fn arm(on: bool) {
+    if let Some(tx) = TIMER.get() {
+        let _ = tx.send(on);
+    }
+}
+
+fn run_timer(rx: &Receiver<bool>, every: Duration, tick: impl Fn() -> bool) {
+    let mut next: Option<Instant> = None;
+    loop {
+        let msg = match next {
+            Some(at) => match rx.recv_timeout(at.saturating_duration_since(Instant::now())) {
+                Ok(m) => Some(m),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => return,
+            },
+            None => match rx.recv() {
+                Ok(m) => Some(m),
+                Err(_) => return,
+            },
+        };
+        match msg {
+            Some(true) => {
+                next.get_or_insert_with(|| Instant::now() + every);
+            }
+            Some(false) => next = None,
+            None => {
+                next = None;
+                if !tick() {
+                    return;
+                }
+            }
+        }
+    }
 }
 
 /// Should this tab be suspended now?
@@ -73,14 +133,78 @@ mod tests {
     fn hidden_for(mins: u64) -> (TabState, Instant) {
         let now = Instant::now() + Duration::from_secs(10_000);
         let t = TabState {
-            hidden_since: Some(now - Duration::from_secs(mins * 60)),
+            hidden_since: now.checked_sub(Duration::from_secs(mins * 60)),
             ..Default::default()
         };
         (t, now)
     }
 
+    // The timeout as `timeout` returns it (None = off).
+    #[allow(clippy::unnecessary_wraps)]
     fn mins(m: u64) -> Option<Duration> {
         Some(Duration::from_secs(m * 60))
+    }
+
+    #[test]
+    fn the_timer_ticks_only_while_armed_and_rearming_never_postpones() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        use std::sync::{Arc, mpsc};
+        let ticks = Arc::new(AtomicU32::new(0));
+        let (tx, rx) = mpsc::channel();
+        let t = ticks.clone();
+        let every = Duration::from_millis(60);
+        std::thread::spawn(move || {
+            run_timer(&rx, every, move || {
+                t.fetch_add(1, Ordering::SeqCst);
+                true
+            });
+        });
+        // Not armed: no ticks.
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(ticks.load(Ordering::SeqCst), 0);
+        // Armed, and armed again faster than `every`: still one tick on time, then quiet.
+        for _ in 0..4 {
+            tx.send(true).unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::thread::sleep(Duration::from_millis(250));
+        assert_eq!(ticks.load(Ordering::SeqCst), 1);
+        // Armed and dropped again: nothing.
+        tx.send(true).unwrap();
+        tx.send(false).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(ticks.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn only_background_pages_keep_the_timer_going() {
+        let bg = TabState {
+            hidden_since: Some(Instant::now()),
+            ..Default::default()
+        };
+        assert!(may_suspend_later(&bg));
+        assert!(may_suspend_later(&TabState {
+            audible: true,
+            form_dirty: true,
+            ..bg
+        }));
+        assert!(!may_suspend_later(&TabState {
+            visible: true,
+            ..bg
+        }));
+        assert!(!may_suspend_later(&TabState {
+            suspended: true,
+            ..bg
+        }));
+        assert!(!may_suspend_later(&TabState {
+            trivial: true,
+            ..bg
+        }));
+        assert!(may_suspend_later(&TabState {
+            trivial: true,
+            loading: true,
+            ..bg
+        }));
     }
 
     #[test]

@@ -11,7 +11,7 @@ pub fn toggle_script(point: Option<(i32, i32)>) -> String {
         None => "null".to_string(),
     };
     format!(
-        r#"(() => {{
+        r"(() => {{
   if (!document.pictureInPictureEnabled) return 'error: not supported';
   if (document.pictureInPictureElement) {{
     document.exitPictureInPicture().catch(() => {{}});
@@ -37,7 +37,7 @@ pub fn toggle_script(point: Option<(i32, i32)>) -> String {
   if (!v) return 'none';
   v.requestPictureInPicture().catch(e => console.warn('Ferrix picture in picture:', e.message));
   return 'on';
-}})()"#
+}})()"
     )
 }
 

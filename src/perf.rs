@@ -1,5 +1,5 @@
-//! Startup timing: milestones since the process started, printed once each to stderr
-//! ("[perf] window 85 ms"). tools/bench.py measures startup from outside (time until a page has loaded).
+//! Startup timing: milestones since the process started, printed once each to stderr in debug
+//! builds, and in release builds with FERRIX_PERF=1 ("[perf] window 85 ms"). tools/bench.py measures startup from outside (time until a page has loaded).
 
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -26,7 +26,7 @@ pub fn start() {
 
 /// Milliseconds since `start`.
 pub fn elapsed_ms() -> u128 {
-    START.get().map(|s| s.elapsed().as_millis()).unwrap_or(0)
+    START.get().map_or(0, |s| s.elapsed().as_millis())
 }
 
 /// Print a milestone the first time it is reached.
@@ -38,6 +38,9 @@ pub fn mark(m: Mark) {
             Mark::Toolbar => "toolbar",
             Mark::FirstPage => "first-page",
         };
-        eprintln!("[perf] {name} {} ms", elapsed_ms());
+        // Release builds print them only for tools/bench.py (FERRIX_PERF=1).
+        if cfg!(debug_assertions) || std::env::var_os("FERRIX_PERF").is_some() {
+            eprintln!("[perf] {name} {} ms", elapsed_ms());
+        }
     }
 }

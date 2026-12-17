@@ -50,6 +50,14 @@
 </script>
 <script>
   fxIcons();
+  // Servo (ENGINE_COMPAT.md): classic Segoe UI for real semibold, icon colors as values, and the
+  // autofocus button (Servo does not focus it).
+  if (/\bServo\//.test(navigator.userAgent)) {
+    document.documentElement.classList.add("servo");
+    for (const svg of document.querySelectorAll("svg.fx-icon")) svg.setAttribute("stroke", getComputedStyle(svg).color);
+    const af = document.querySelector("[autofocus]");
+    if (af && document.activeElement === document.body) af.focus();
+  }
   const url = {{URL_JSON}};
   document.getElementById("retry").onclick = () => { location.href = url; };
   // Engine error: this page is already shown by WebView2, so loading the address here opens it in WebView2.

@@ -4,7 +4,7 @@
 /// Relative luminance of an sRGB color (WCAG 2.x).
 pub fn luminance(rgb: (u8, u8, u8)) -> f64 {
     let ch = |c: u8| {
-        let c = c as f64 / 255.0;
+        let c = f64::from(c) / 255.0;
         if c <= 0.03928 {
             c / 12.92
         } else {
@@ -154,6 +154,63 @@ mod tests {
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
+    /// Dark and private tabs: every step a little brighter than the one below it (backdrop, idle
+    /// tab, hovered tab, active tab), with readable titles on each; the dark block for pages
+    /// that follow the system (prefers-color-scheme) uses the same tab steps as `.dark`.
+    #[test]
+    fn dark_tabs_step_up_to_the_active_one() {
+        let mut failures = Vec::new();
+        for theme in [":root.dark", ":root.private"] {
+            let t = tokens(CSS, theme);
+            let get = |k: &str| {
+                t.iter()
+                    .rev()
+                    .find(|(n, _)| n == k)
+                    .map_or_else(|| panic!("{theme}: missing --{k}"), |(_, c)| *c)
+            };
+            let steps = ["bg", "tab-idle", "tab-idle-hover", "tab-active"];
+            for w in steps.windows(2) {
+                let (lo, hi) = (luminance(get(w[0])), luminance(get(w[1])));
+                if hi <= lo || ratio(get(w[0]), get(w[1])) < 1.08 {
+                    failures.push(format!(
+                        "{theme}: --{} is not clearly brighter than --{}",
+                        w[1], w[0]
+                    ));
+                }
+            }
+            for (fg, bg) in [
+                ("text-muted", "tab-idle"),
+                ("text", "tab-idle-hover"),
+                ("text", "tab-active"),
+                ("text", "tab-active-side"),
+            ] {
+                let r = ratio(get(fg), get(bg));
+                if r < 4.5 {
+                    failures.push(format!("{theme}: --{fg} on --{bg} is {r:.2}, needs 4.5"));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+        let tab_lines = |block: &str| -> Vec<String> {
+            block
+                .lines()
+                .map(str::trim)
+                .filter(|l| l.starts_with("--tab-"))
+                .map(str::to_string)
+                .collect()
+        };
+        let dark = &CSS[CSS.find(":root.dark {").unwrap()..];
+        let dark = &dark[..dark.find("\n}").unwrap()];
+        let system = &CSS[CSS.find("@media (prefers-color-scheme: dark)").unwrap()..];
+        let system = &system[..system.find("\n}").unwrap()];
+        assert!(!tab_lines(dark).is_empty());
+        assert_eq!(
+            tab_lines(dark),
+            tab_lines(system),
+            "system dark tab tokens differ"
+        );
+    }
+
     /// Content-side palettes (reader view, find highlights) and the solid danger button.
     #[test]
     fn content_palettes_meet_wcag_aa() {
@@ -161,8 +218,7 @@ mod tests {
         let get = |k: &str| {
             t.iter()
                 .find(|(n, _)| n == k)
-                .map(|(_, c)| *c)
-                .unwrap_or_else(|| panic!("missing --{k}"))
+                .map_or_else(|| panic!("missing --{k}"), |(_, c)| *c)
         };
         let mut pairs = vec![
             ("find-text", "find-match", 4.5),

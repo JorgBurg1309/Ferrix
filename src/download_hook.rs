@@ -62,14 +62,14 @@ thread_local! {
 
 fn total_of(op: &ICoreWebView2DownloadOperation) -> Option<u64> {
     let mut total = 0i64;
-    unsafe { op.TotalBytesToReceive(&mut total).ok()? };
+    unsafe { op.TotalBytesToReceive(&raw mut total).ok()? };
     (total > 0).then_some(total as u64)
 }
 
 fn received_of(op: &ICoreWebView2DownloadOperation) -> u64 {
     let mut r = 0i64;
     unsafe {
-        let _ = op.BytesReceived(&mut r);
+        let _ = op.BytesReceived(&raw mut r);
     }
     r.max(0) as u64
 }
@@ -124,10 +124,10 @@ pub fn attach(
         unsafe {
             let op = args.DownloadOperation()?;
             let mut uri = PWSTR::null();
-            op.Uri(&mut uri)?;
+            op.Uri(&raw mut uri)?;
             let url = take_pwstr(uri);
             let mut suggested = PWSTR::null();
-            args.ResultFilePath(&mut suggested)?;
+            args.ResultFilePath(&raw mut suggested)?;
             let suggested = PathBuf::from(take_pwstr(suggested));
             // Save As: the user already picked the path in the dialog.
             let path = if SAVE_AS.with(|s| s.borrow_mut().take(&tab, Instant::now())) {
@@ -156,7 +156,7 @@ pub fn attach(
 
             // Progress, throttled to ~4 updates per second.
             let p = proxy.clone();
-            let last = Cell::new(Instant::now() - Duration::from_secs(1));
+            let last = Cell::new(Instant::now().checked_sub(Duration::from_secs(1)).unwrap());
             let mut t1 = 0i64;
             op.add_BytesReceivedChanged(
                 &BytesReceivedChangedEventHandler::create(Box::new(move |op, _| {
@@ -172,7 +172,7 @@ pub fn attach(
                     }
                     Ok(())
                 })),
-                &mut t1,
+                &raw mut t1,
             )?;
 
             let p = proxy.clone();
@@ -183,9 +183,9 @@ pub fn attach(
                         return Ok(());
                     };
                     let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
-                    op.State(&mut state)?;
+                    op.State(&raw mut state)?;
                     let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
-                    let _ = op.InterruptReason(&mut reason);
+                    let _ = op.InterruptReason(&raw mut reason);
                     if state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS
                         || reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED
                     {
@@ -197,9 +197,9 @@ pub fn attach(
                     let completed = state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED;
                     let mut path = PWSTR::null();
                     let path = op
-                        .ResultFilePath(&mut path)
+                        .ResultFilePath(&raw mut path)
                         .ok()
-                        .map(|_| PathBuf::from(take_pwstr(path)));
+                        .map(|()| PathBuf::from(take_pwstr(path)));
                     let cancelled = reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED;
                     OPS.with(|o| o.borrow_mut().remove(&id));
                     let _ = p.send_event(UserEvent::Download(DownloadEvent::Finished {
@@ -211,12 +211,12 @@ pub fn attach(
                     }));
                     Ok(())
                 })),
-                &mut t2,
+                &raw mut t2,
             )?;
         }
         Ok(())
     }));
-    unsafe { core4.add_DownloadStarting(&handler, &mut token) }
+    unsafe { core4.add_DownloadStarting(&handler, &raw mut token) }
 }
 
 fn with_op(id: u64, f: impl FnOnce(&ICoreWebView2DownloadOperation)) -> bool {

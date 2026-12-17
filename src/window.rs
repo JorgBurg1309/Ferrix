@@ -26,21 +26,19 @@ pub const ZOOM_LEVELS: &[f64] = &[
 /// Next zoom level up (`dir > 0`) or down (`dir < 0`) from `current`.
 pub fn step_zoom(current: f64, dir: i32) -> f64 {
     const EPS: f64 = 1e-6;
-    if dir > 0 {
-        ZOOM_LEVELS
+    match dir.cmp(&0) {
+        std::cmp::Ordering::Greater => ZOOM_LEVELS
             .iter()
             .copied()
             .find(|z| *z > current + EPS)
-            .unwrap_or(*ZOOM_LEVELS.last().unwrap())
-    } else if dir < 0 {
-        ZOOM_LEVELS
+            .unwrap_or(*ZOOM_LEVELS.last().unwrap()),
+        std::cmp::Ordering::Less => ZOOM_LEVELS
             .iter()
             .rev()
             .copied()
             .find(|z| *z < current - EPS)
-            .unwrap_or(ZOOM_LEVELS[0])
-    } else {
-        1.0
+            .unwrap_or(ZOOM_LEVELS[0]),
+        std::cmp::Ordering::Equal => 1.0,
     }
 }
 
@@ -223,7 +221,7 @@ impl BrowserWindow {
         if self.fullscreen || !self.window.is_maximized() {
             return 0.0;
         }
-        crate::frame::resize_border(self.hwnd()) as f64 / self.window.scale_factor()
+        f64::from(crate::frame::resize_border(self.hwnd())) / self.window.scale_factor()
     }
 
     /// Width taken by the tab sidebar on the left.
@@ -327,6 +325,7 @@ impl BrowserWindow {
                 t.suspended = false;
             } else if t.hidden_since.is_none() {
                 t.hidden_since = Some(std::time::Instant::now());
+                crate::memory_saver::arm(true);
                 if let Some(wv) = t.engine.wv2() {
                     crate::wv2::set_memory_low(wv, true);
                 }
@@ -344,10 +343,7 @@ impl BrowserWindow {
     }
 
     pub fn update_title(&self) {
-        let base = self
-            .active_tab()
-            .map(|t| t.display_title())
-            .unwrap_or_default();
+        let base = self.active_tab().map_or_default(Tab::display_title);
         let suffix = if self.private {
             "Ferrix (Private)"
         } else {
@@ -372,7 +368,7 @@ impl BrowserWindow {
         id: TabId,
         pinned: bool,
         layout: &crate::tab_drop::Layout,
-    ) -> Option<crate::tab_drop::Drop> {
+    ) -> crate::tab_drop::Drop {
         let slots: Vec<_> = self
             .tabs
             .iter()

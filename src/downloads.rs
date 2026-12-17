@@ -104,8 +104,7 @@ impl Downloads {
                 path: path.to_string_lossy().into_owned(),
                 filename: path
                     .file_name()
-                    .map(|f| f.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| "download".into()),
+                    .map_or_else(|| "download".into(), |f| f.to_string_lossy().into_owned()),
                 state: DownloadState::InProgress,
                 received_bytes: 0,
                 total_bytes: total,
@@ -227,6 +226,8 @@ impl Downloads {
 
 /// Pick a non-existing path in `dir` for `filename`: `name.ext`,
 /// `name (1).ext`, `name (2).ext`, ...
+// Counts up until a name is free: it ends at the first one that does not exist.
+#[allow(clippy::maybe_infinite_iter)]
 pub fn unique_path(dir: &Path, filename: &str, exists: impl Fn(&Path) -> bool) -> PathBuf {
     let filename = sanitize_filename(filename);
     let candidate = dir.join(&filename);

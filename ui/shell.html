@@ -39,7 +39,7 @@
   #omnibox.focus { box-shadow: inset 0 0 0 2px var(--accent); background: var(--surface); }
   #omnibox.internal { padding-left: 5px; }
   #sec { display: flex; align-items: center; gap: 4px; color: var(--text-muted); flex: none; border-radius: var(--r-pill); }
-  /* Internal pages: a copper "Ferrix" chip (hexagon + word) instead of an icon. */
+  /* Internal pages: a copper "Ferrix" chip (logo + word) instead of an icon. */
   #sec.internal { height: 26px; gap: 6px; padding: 0 10px; margin-left: 0; background: var(--accent-soft); color: var(--accent-hover);
     font-size: var(--fs-xs); font-weight: var(--fw-semibold); }
   #sec.internal .label { padding: 0; }
@@ -138,14 +138,15 @@
   .tab:hover { translate: 0 calc(-1 * var(--lift, 1px)); }
   :root.tab-dragging .tab { translate: none; }
   /* Tabs you are not on: a fill a little brighter than the backdrop; the active tab is the raised pill. */
-  .tab:not(.active) { background: var(--tab-idle); }
+  .tab:not(.active) { background: var(--tab-idle); box-shadow: inset 0 0 0 1px var(--tab-idle-ring); }
   .tab:not(.active):hover { background: var(--tab-idle-hover); color: var(--text); }
-  .tab.active { background: var(--surface); color: var(--text); box-shadow: var(--shadow-tab); }
+  .tab.active { background: var(--tab-active); color: var(--text); box-shadow: var(--tab-active-ring); }
   .tab.active .title { font-weight: var(--fw-semibold); }
   .tab .icon { width: 16px; height: 16px; flex: none; display: flex; align-items: center; justify-content: center; }
   .tab .icon img { width: 16px; height: 16px; }
   .tab .icon .spinner { width: 14px; height: 14px; }
   .tab .icon .logo, .tab .icon .logo svg { width: 16px; height: 16px; display: block; }
+  .tab .icon .page-icon { display: flex; color: var(--accent); }
   .tab .title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-xs); }
   .tab .close { width: 22px; height: 22px; flex: none; border: none; background: transparent; border-radius: var(--r-pill); padding: 0;
     display: flex; align-items: center; justify-content: center; color: var(--text-muted); opacity: 0; transition: opacity var(--dur-fast), background-color var(--dur-fast); }
@@ -253,8 +254,8 @@
   .vnew:hover { background: var(--hover); color: var(--text); }
   :root.vertical .tab { flex: none; width: auto; min-width: 0; padding: 0 6px 0 10px; gap: 10px; border-radius: var(--r-btn); }
   :root.vertical .tab .title { font-size: var(--fs-sm); }
-  /* Active: a --surface-2 row with a 3px copper marker on the left. */
-  :root.vertical .tab.active { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
+  /* Active: a brighter row (--tab-active-side) with a 3px copper marker on the left. */
+  :root.vertical .tab.active { background: var(--tab-active-side); box-shadow: inset 3px 0 0 var(--accent); }
   :root.vertical .tab.active::before { display: none; }
   /* Groups: a colored header (dot, name, chevron), tabs indented on a thin colored line. */
   :root.vertical .gtrack { display: flex; flex-direction: column; align-items: stretch; height: auto; padding: 0; gap: 2px; border-radius: 0; background: none; flex: none; }
@@ -375,7 +376,6 @@
   const root = document.documentElement;
   const post = (msg) => window.ipc.postMessage(JSON.stringify(msg));
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-  // The Ferrix hexagon, filled (internal page chip in the address bar).
   // A copy of the small logo (the mark's SVG; plain shapes, no ids).
   const logoCopy = () => $("mark").innerHTML;
   // Put the logos and tab favicons on whole device pixels: a box at a fractional device position
@@ -402,11 +402,16 @@
   const dg = { state: "idle", token: 0, dirty: false };
   let known = new Set();        // tab ids already rendered (for the open animation)
 
+  const PAGE_ICONS = { history: "history", bookmarks: "bookmarks", downloads: "download", settings: "settings",
+    shortcuts: "keyboard", extensions: "extension", engines: "code" };
   // The site's icon, or its letter favicon (never a grey globe).
   function faviconHtml(t) {
     if (t.loading) return '<div class="spinner"></div>';
     // The new tab page (and a tab with no address yet) shows the Ferrix mark.
     if (!t.url || /^(ferrix:\/\/newtab|http:\/\/ferrix\.newtab)\b/.test(t.url)) return '<span class="logo">' + logoCopy() + "</span>";
+    // Ferrix's other pages: their copper line icon, drawn here so it is the same in every engine.
+    const page = /^(?:ferrix:\/\/|http:\/\/ferrix\.)([a-z]+)/.exec(t.url);
+    if (page && PAGE_ICONS[page[1]]) return '<span class="page-icon">' + fxIcon(PAGE_ICONS[page[1]], 16) + "</span>";
     return fxFav(t.favicon, t.url, t.title, 16);
   }
 
@@ -982,8 +987,7 @@
   };
   const stripBox = () => (vertical() ? $("sidebar") : $("shelf")).getBoundingClientRect();
   // Where client (x, y) is for a drop: "strip", "away" (elsewhere in this window) or "outside".
-  const dropArea = (x, y) => {
-    const r = stripBox();
+  const dropArea = (x, y, r = stripBox()) => {
     if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return "strip";
     return x >= 0 && y >= 0 && x < innerWidth && y < innerHeight ? "away" : "outside";
   };
@@ -1125,16 +1129,29 @@
     root.classList.add("tab-dragging");
     hideCard();
     if (!reducedMotion()) requestAnimationFrame(() => g.classList.add("lifted"));
-    moveGhost();
+    moveGhost(stripBox());
     dg.raf = requestAnimationFrame(tick);
   }
 
   // Every frame while dragging: the copy follows the pointer; one zone request at a time.
+  // Once per frame: every layout read first (the strip's box), then the writes. The pointer
+  // handlers only record the pointer, so nothing reads layout between two writes.
   function tick(t) {
     if (dg.state !== "dragging") return;
     dg.frames.push(t - dg.last);
     dg.last = t;
-    moveGhost();
+    const s = stripBox();
+    if (dg.moved) {
+      dg.moved = false;
+      const where = dropArea(dg.x, dg.y, s);
+      if (where !== dg.where) {
+        dg.where = where;
+        // Off the strip the gap goes home: letting go there puts the tab back.
+        if (where !== "strip") { gapBackHome(); highlight(null); }
+      }
+      if (where === "strip") dg.need = true;
+    }
+    moveGhost(s);
     if (dg.where === "strip" && dg.need && !dg.inflight) {
       dg.need = false;
       dg.inflight = performance.now();
@@ -1142,8 +1159,8 @@
     } else if (dg.inflight && performance.now() - dg.inflight > 500) dg.inflight = 0;
     dg.raf = requestAnimationFrame(tick);
   }
-  function moveGhost() {
-    const v = vertical(), b = dg.base, s = stripBox(), calm = reducedMotion();
+  function moveGhost(s) {
+    const v = vertical(), b = dg.base, calm = reducedMotion();
     let x = dg.x - dg.grabX, y = dg.y - dg.grabY;
     if (dg.where === "strip") {
       // Along the strip only (and freely in the sidebar's grid of pinned tabs), inside it.
@@ -1251,13 +1268,8 @@
       if (Math.hypot(dg.x - dg.x0, dg.y - dg.y0) < 5) return;
       fire("start");
     }
-    const where = dropArea(dg.x, dg.y);
-    if (where !== dg.where) {
-      dg.where = where;
-      // Off the strip the gap goes home: letting go there puts the tab back.
-      if (where !== "strip") { gapBackHome(); highlight(null); }
-    }
-    if (where === "strip") dg.need = true;
+    // The next frame (tick) works out where the pointer is.
+    dg.moved = true;
   }, true);
   document.addEventListener("pointerup", (e) => {
     if (e.pointerId !== dg.pid) return;

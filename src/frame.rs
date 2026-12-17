@@ -52,7 +52,7 @@ pub fn animations_enabled() -> bool {
         let _ = SystemParametersInfoW(
             SPI_GETCLIENTAREAANIMATION,
             0,
-            Some(&mut on as *mut _ as *mut _),
+            Some((&raw mut on).cast()),
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         );
     }
@@ -76,7 +76,7 @@ pub fn install(hwnd: HWND, dark: bool, private: bool) -> bool {
             && DwmSetWindowAttribute(
                 hwnd,
                 DWMWA_SYSTEMBACKDROP_TYPE,
-                &backdrop as *const _ as *const _,
+                (&raw const backdrop).cast(),
                 std::mem::size_of_val(&backdrop) as u32,
             )
             .is_ok();
@@ -155,7 +155,7 @@ pub fn normal_bounds(hwnd: HWND) -> Option<RECT> {
         length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
         ..Default::default()
     };
-    unsafe { GetWindowPlacement(hwnd, &mut wp).ok()? };
+    unsafe { GetWindowPlacement(hwnd, &raw mut wp).ok()? };
     Some(wp.rcNormalPosition)
 }
 
@@ -179,7 +179,7 @@ pub fn caption_colorref(dark: bool, private: bool, mica: bool) -> u32 {
 /// Backdrop color of the window UI (`--bg` in ui/theme.css) as `0x00BBGGRR`.
 pub fn backdrop_colorref(dark: bool, private: bool) -> u32 {
     let (r, g, b) = crate::window::backdrop_rgb(dark, private);
-    (b as u32) << 16 | (g as u32) << 8 | r as u32
+    u32::from(b) << 16 | u32::from(g) << 8 | u32::from(r)
 }
 
 /// The frame follows the browser theme (dark or light). DWM still paints the band where the
@@ -194,13 +194,13 @@ pub fn set_theme(hwnd: HWND, dark: bool, private: bool, mica: bool) {
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_USE_IMMERSIVE_DARK_MODE,
-            &v as *const _ as *const _,
+            (&raw const v).cast(),
             std::mem::size_of::<BOOL>() as u32,
         );
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_CAPTION_COLOR,
-            &color as *const _ as *const _,
+            (&raw const color).cast(),
             std::mem::size_of::<u32>() as u32,
         );
     }
@@ -214,7 +214,7 @@ fn extend_frame(hwnd: HWND) {
         cyBottomHeight: -1,
     };
     unsafe {
-        let _ = DwmExtendFrameIntoClientArea(hwnd, &m);
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &raw const m);
     }
 }
 
@@ -363,7 +363,7 @@ unsafe extern "system" fn subclass_proc(
             }
             WM_NCHITTEST if has_caption(hwnd) => {
                 let mut lr = LRESULT(0);
-                if DwmDefWindowProc(hwnd, msg, wparam, lparam, &mut lr).as_bool() {
+                if DwmDefWindowProc(hwnd, msg, wparam, lparam, &raw mut lr).as_bool() {
                     return lr;
                 }
                 let r = DefSubclassProc(hwnd, msg, wparam, lparam);
@@ -371,12 +371,12 @@ unsafe extern "system" fn subclass_proc(
                     return r;
                 }
                 let mut pt = POINT {
-                    x: (lparam.0 & 0xFFFF) as i16 as i32,
-                    y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+                    x: i32::from((lparam.0 & 0xFFFF) as i16),
+                    y: i32::from(((lparam.0 >> 16) & 0xFFFF) as i16),
                 };
-                let _ = ScreenToClient(hwnd, &mut pt);
+                let _ = ScreenToClient(hwnd, &raw mut pt);
                 let mut wr = RECT::default();
-                let _ = GetWindowRect(hwnd, &mut wr);
+                let _ = GetWindowRect(hwnd, &raw mut wr);
                 LRESULT(uncovered_hit(
                     pt.y,
                     pt.x,
@@ -390,10 +390,10 @@ unsafe extern "system" fn subclass_proc(
             // transparent, so the Mica backdrop shows instead of an opaque white box.
             WM_ERASEBKGND => {
                 let mut rc = RECT::default();
-                if GetClientRect(hwnd, &mut rc).is_ok() {
+                if GetClientRect(hwnd, &raw mut rc).is_ok() {
                     FillRect(
                         HDC(wparam.0 as *mut _),
-                        &rc,
+                        &raw const rc,
                         HBRUSH(GetStockObject(BLACK_BRUSH).0),
                     );
                 }
@@ -418,6 +418,8 @@ mod tests {
     use super::*;
 
     #[test]
+    // COLORREF values are written as 0x00BBGGRR, the way Win32 documents them.
+    #[allow(clippy::unreadable_literal)]
     fn caption_color_is_the_theme_backdrop() {
         // ui/theme.css --bg: light #EEEAE5, dark #16191B, private #0E1E22 (COLORREF is BGR)
         assert_eq!(backdrop_colorref(false, false), 0x00E5EAEE);

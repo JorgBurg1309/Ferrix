@@ -32,7 +32,7 @@ impl Rect {
         if v { self.0[3] } else { self.0[2] }
     }
     fn mid(&self, v: bool) -> f64 {
-        (self.lo(v) + self.hi(v)) / 2.0
+        f64::midpoint(self.lo(v), self.hi(v))
     }
 }
 
@@ -118,19 +118,19 @@ impl Unit<'_> {
 
 /// Where `dragged` (pinned or not) lands for the pointer in `layout`. `slots` is the window's
 /// tab order; `dragged` may be missing from it (a tab dragged in from another window).
-/// `collapsed` lists the collapsed groups. `None` when there is nothing to measure against.
+/// `collapsed` lists the collapsed groups.
 pub fn drop_zone(
     slots: &[Slot],
     collapsed: &[GroupId],
     dragged: u64,
     pinned: bool,
     layout: &Layout,
-) -> Option<Drop> {
+) -> Drop {
     let v = layout.vertical;
     let rect_of = |id: u64| layout.tabs.iter().find(|t| t.id == id).map(|t| t.r);
     let own = slots.iter().find(|s| s.id == dragged);
     if pinned {
-        return Some(pinned_zone(slots, dragged, layout));
+        return pinned_zone(slots, dragged, layout);
     }
     // The membership kept inside a dead band: what the strip shows during a drag, else the
     // tab's own group.
@@ -211,10 +211,10 @@ pub fn drop_zone(
                 .filter(|(_, r)| r.is_some_and(|r| p > r.mid(v)))
                 .count()
         };
-        return Some(Drop {
+        return Drop {
             index: at + k,
             group: Some(*id),
-        });
+        };
     }
 
     // 2. No group: the first unit that lies after the pointer. A tab lies after it once the
@@ -223,7 +223,7 @@ pub fn drop_zone(
     let after = |u: &Unit| match u {
         Unit::Tab { r: Some(r), .. } => p <= r.mid(v),
         Unit::Tab { r: None, .. } => false,
-        Unit::Group { gbox: Some(b), .. } => p <= (b.chip.mid(v) + b.track.hi(v)) / 2.0,
+        Unit::Group { gbox: Some(b), .. } => p <= f64::midpoint(b.chip.mid(v), b.track.hi(v)),
         Unit::Group {
             gbox: None,
             members,
@@ -236,8 +236,8 @@ pub fn drop_zone(
     // Memberless units (the dragged tab's own group, about to go) take no room in the order.
     let real = |u: &&Unit| u.len() > 0;
     let next = units.iter().filter(real).find(|u| after(u));
-    let index = next.map_or(total, |n| n.at()).max(pins);
-    Some(Drop { index, group: None })
+    let index = next.map_or(total, Unit::at).max(pins);
+    Drop { index, group: None }
 }
 
 /// Pinned tabs move among the pinned ones: in reading order, a pin lies before the pointer
@@ -419,7 +419,7 @@ mod tests {
             (l.x, l.y) = (p, 14.0);
         }
         let pinned = s.0.iter().any(|t| t.id == dragged && t.pinned);
-        let d = drop_zone(&s.0, &s.1, dragged, pinned, &l).expect("a drop");
+        let d = drop_zone(&s.0, &s.1, dragged, pinned, &l);
         (d.index, d.group)
     }
 
@@ -527,7 +527,7 @@ mod tests {
     fn a_groups_only_tab_can_stay_or_leave() {
         let s = strip(&[T(1), G(7, false, vec![2]), T(3)], false);
         let (a, z) = track(&s, 7);
-        assert_eq!(at(&s, 2, (a + z) / 2.0), (1, Some(7)));
+        assert_eq!(at(&s, 2, f64::midpoint(a, z)), (1, Some(7)));
         assert_eq!(at(&s, 2, z + EDGE), (1, Some(7)));
         assert_eq!(at(&s, 2, z + 20.0), (1, None));
         assert_eq!(at(&s, 2, 5000.0), (2, None));
@@ -545,9 +545,9 @@ mod tests {
         s.2.tabs[2].r = Rect([0.0, 40.0, 100.0, 70.0]); // pin 3 on a second row
         let mut l = s.2.clone();
         (l.x, l.y) = (10.0, 50.0);
-        assert_eq!(drop_zone(&s.0, &[], 1, true, &l).unwrap().index, 1);
+        assert_eq!(drop_zone(&s.0, &[], 1, true, &l).index, 1);
         (l.x, l.y) = (90.0, 50.0);
-        assert_eq!(drop_zone(&s.0, &[], 1, true, &l).unwrap().index, 2);
+        assert_eq!(drop_zone(&s.0, &[], 1, true, &l).index, 2);
     }
 
     #[test]
@@ -597,8 +597,7 @@ mod tests {
                         (r.mid(false), 14.0)
                     };
                     l
-                })
-                .unwrap();
+                });
                 let path: Vec<f64> = (-20..=1200)
                     .step_by(3)
                     .map(f64::from)
@@ -607,7 +606,7 @@ mod tests {
                 for p in path {
                     let (slots, shut, mut l) = live(&model, dragged, d, v);
                     (l.x, l.y) = if v { (50.0, p) } else { (p, 14.0) };
-                    let next = drop_zone(&slots, &shut, dragged, false, &l).unwrap();
+                    let next = drop_zone(&slots, &shut, dragged, false, &l);
                     if next != d {
                         // The gap moves; measured again with the gap in its new place, it settles
                         // within a few steps and never goes back to a place it just left.
@@ -616,7 +615,7 @@ mod tests {
                         for _ in 0..3 {
                             let (slots2, shut2, mut l2) = live(&model, dragged, cur, v);
                             (l2.x, l2.y) = (l.x, l.y);
-                            let again = drop_zone(&slots2, &shut2, dragged, false, &l2).unwrap();
+                            let again = drop_zone(&slots2, &shut2, dragged, false, &l2);
                             if again == cur {
                                 break;
                             }
@@ -630,7 +629,7 @@ mod tests {
                         let (slots3, shut3, mut l3) = live(&model, dragged, cur, v);
                         (l3.x, l3.y) = (l.x, l.y);
                         assert_eq!(
-                            drop_zone(&slots3, &shut3, dragged, false, &l3).unwrap(),
+                            drop_zone(&slots3, &shut3, dragged, false, &l3),
                             cur,
                             "unsettled: tab {dragged} p={p} v={v} {seen:?}"
                         );

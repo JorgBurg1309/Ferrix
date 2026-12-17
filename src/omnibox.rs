@@ -195,7 +195,7 @@ pub fn suggest(
                 } else {
                     Kind::History
                 },
-                title: k.map(|k| k.title.to_string()).unwrap_or_default(),
+                title: k.map_or_default(|k| k.title.to_string()),
                 url: url_util::real_to_display(target),
                 target: target.clone(),
                 favicon: k.and_then(|k| k.favicon).map(str::to_string),
@@ -300,7 +300,7 @@ mod tests {
         );
         assert!(parse_remote(b"not json", "x").is_empty());
         assert!(parse_remote(br#"{"a":1}"#, "x").is_empty());
-        assert!(parse_remote(br#"["x",[1,null,"ok"]]"#, "x") == vec!["ok"]);
+        assert_eq!(parse_remote(br#"["x",[1,null,"ok"]]"#, "x"), vec!["ok"]);
     }
 
     #[test]

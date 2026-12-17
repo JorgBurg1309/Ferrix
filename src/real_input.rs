@@ -52,8 +52,8 @@ pub fn move_to(x: i32, y: i32) {
         )
     };
     // Absolute coordinates are 0..65535 across the virtual desktop.
-    let nx = ((x - l) as f64 * 65535.0 / (w - 1) as f64).round() as i32;
-    let ny = ((y - t) as f64 * 65535.0 / (h - 1) as f64).round() as i32;
+    let nx = (f64::from(x - l) * 65535.0 / f64::from(w - 1)).round() as i32;
+    let ny = (f64::from(y - t) * 65535.0 / f64::from(h - 1)).round() as i32;
     send(&[mouse(
         MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK,
         nx,
@@ -65,7 +65,7 @@ pub fn move_to(x: i32, y: i32) {
 pub fn cursor() -> (i32, i32) {
     let mut p = POINT::default();
     // SAFETY: writes the point.
-    let _ = unsafe { GetCursorPos(&mut p) };
+    let _ = unsafe { GetCursorPos(&raw mut p) };
     (p.x, p.y)
 }
 
@@ -77,8 +77,8 @@ pub fn glide(x: i32, y: i32, ms: u64) {
     for i in 1..=steps {
         let f = i as f64 / steps as f64;
         move_to(
-            x0 + ((x - x0) as f64 * f).round() as i32,
-            y0 + ((y - y0) as f64 * f).round() as i32,
+            x0 + (f64::from(x - x0) * f).round() as i32,
+            y0 + (f64::from(y - y0) * f).round() as i32,
         );
         std::thread::sleep(std::time::Duration::from_millis(8));
     }

@@ -73,8 +73,7 @@ pub enum Command {
 
 pub fn log_path() -> PathBuf {
     std::env::var_os("RB_SCRIPT_LOG")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("shots/automation.log"))
+        .map_or_else(|| PathBuf::from("shots/automation.log"), PathBuf::from)
 }
 
 pub fn log(line: &str) {
@@ -123,8 +122,10 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                         .output();
                     log(&format!(
                         "tool {arg}: {}",
-                        st.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                            .unwrap_or_else(|e| e.to_string())
+                        st.map_or_else(
+                            |e| e.to_string(),
+                            |o| String::from_utf8_lossy(&o.stdout).trim().to_string()
+                        )
                     ));
                     continue;
                 }
@@ -157,8 +158,10 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                     let st = ps.output();
                     log(&format!(
                         "shot {out}: {}",
-                        st.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                            .unwrap_or_else(|e| e.to_string())
+                        st.map_or_else(
+                            |e| e.to_string(),
+                            |o| String::from_utf8_lossy(&o.stdout).trim().to_string()
+                        )
                     ));
                     #[cfg(feature = "servo-engine")]
                     if cmd == "shot" {

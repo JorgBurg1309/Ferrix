@@ -8,7 +8,7 @@
 /// changes; the last run wins).
 pub fn script(on: bool) -> String {
     format!(
-        r#"(()=>{{try{{
+        r"(()=>{{try{{
 const k=Symbol.for('ferrix.spellcheck');
 const s=window[k]||(window[k]={{on:true,orig:new Map(),hooked:false}});
 s.on={on};
@@ -17,7 +17,7 @@ const apply=()=>{{if(s.on)return;off(document.documentElement);off(document.acti
 if(s.on){{for(const[el,v]of s.orig){{if(v===null)el.removeAttribute('spellcheck');else el.setAttribute('spellcheck',v);}}s.orig.clear();}}
 if(!s.hooked){{s.hooked=true;document.addEventListener('focusin',(e)=>{{if(!s.on){{off(document.documentElement);off(e.composedPath()[0]);}}}},true);}}
 apply();
-}}catch(e){{}}}})();"#
+}}catch(e){{}}}})();"
     )
 }
 

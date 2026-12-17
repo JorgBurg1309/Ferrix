@@ -1,4 +1,26 @@
 // Shared helpers for internal ferrix:// pages.
+
+// Engine fixes are keyed on this class (theme.css, ENGINE_COMPAT.md).
+if (/\bServo\//.test(navigator.userAgent)) document.documentElement.classList.add("servo");
+
+// The bridge to Rust is the same on both engines: rb.send / window.ipc.postMessage out,
+// window.rbReceive in. WebView2 provides window.ipc; in Servo each message is a request to
+// /_rb/ipc on the page's own host, which Ferrix answers itself (servo_engine.rs). One at a time,
+// so messages arrive in order.
+if (!window.ipc) {
+  let queue = Promise.resolve();
+  window.ipc = {
+    postMessage(s) {
+      const u = "/_rb/ipc?m=" + encodeURIComponent(s);
+      queue = queue.then(() => fetch(u, { cache: "no-store" }).catch(() => {}));
+    },
+  };
+}
+// :focus-within for engines without it (Servo): the class focus-within on the focused element's
+// ancestors (common.css and the pages pair each :focus-within rule with a .focus-within one).
+document.addEventListener("focusin", (e) => { for (let n = e.target; n && n.classList; n = n.parentElement) n.classList.add("focus-within"); });
+document.addEventListener("focusout", (e) => { for (let n = e.target; n && n.classList; n = n.parentElement) n.classList.remove("focus-within"); });
+
 const rb = {
   send(msg) { window.ipc.postMessage(JSON.stringify(msg)); },
   handlers: {},
@@ -10,12 +32,14 @@ const rb = {
   },
   /** Host of a URL without "www." (the muted domain in list rows). */
   host(url) { try { const u = new URL(url); return u.host.replace(/^www\./, "") + (u.protocol === "file:" ? u.pathname : ""); } catch (_) { return url || ""; } },
-  fmtTime(ms) { return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); },
+  /** Dates and numbers in the browser's language (Servo's default would be the Windows region). */
+  locale: navigator.language || "en-US",
+  fmtTime(ms) { return new Date(ms).toLocaleTimeString(rb.locale, { hour: "2-digit", minute: "2-digit" }); },
   fmtDay(ms) {
     const d = new Date(ms), today = new Date();
     const y = new Date(); y.setDate(today.getDate() - 1);
     const same = (a, b) => a.toDateString() === b.toDateString();
-    const label = d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long",
+    const label = d.toLocaleDateString(rb.locale, { weekday: "long", day: "numeric", month: "long",
       year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" });
     if (same(d, today)) return "Today \u00b7 " + label;
     if (same(d, y)) return "Yesterday \u00b7 " + label;
@@ -33,6 +57,7 @@ window.rbReceive = (msg) => {
     document.documentElement.classList.toggle("dark", msg.theme === "dark");
     document.documentElement.classList.toggle("light", msg.theme === "light");
     document.documentElement.classList.toggle("private", msg.theme === "private");
+    if (rb.tintIcons) rb.tintIcons();
   }
   const h = rb.handlers[msg.type];
   if (h) h(msg);
@@ -234,3 +259,40 @@ rb.segmented = (el, onChange) => {
   });
   return set;
 };
+
+// Servo draws inline SVG icons without CSS, so stroke="currentColor" comes out black: give each
+// icon its color as a value (again when the theme changes or icons are added).
+rb.tintIcons = () => {
+  if (!document.documentElement.classList.contains("servo")) return;
+  for (const svg of document.querySelectorAll("svg.fx-icon")) {
+    const c = getComputedStyle(svg).color;
+    if (svg.getAttribute("stroke") !== c) svg.setAttribute("stroke", c);
+  }
+};
+
+// Toggles: put the drawn switch after every input.toggle (see common.css), also in lists built later.
+rb.toggles = (root) => {
+  for (const t of (root || document).querySelectorAll("input.toggle:not([data-ui])")) {
+    t.dataset.ui = "1";
+    const box = document.createElement("span");
+    box.className = "toggle-box";
+    t.replaceWith(box);
+    const ui = document.createElement("span");
+    ui.className = "toggle-ui";
+    ui.setAttribute("aria-hidden", "true");
+    box.append(t, ui);
+  }
+};
+
+// When the page has started: toggles, the autofocus field (Servo does not focus it), and tell Rust
+// the engine and the bridge work (a Servo tab falls back to WebView2 otherwise).
+const fxStart = () => {
+  rb.toggles();
+  rb.tintIcons();
+  new MutationObserver(() => { rb.toggles(); rb.tintIcons(); }).observe(document.body, { childList: true, subtree: true });
+  const af = document.querySelector("[autofocus]");
+  if (af && document.activeElement === document.body) af.focus();
+  rb.send({ cmd: "pageReady" });
+};
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", fxStart);
+else fxStart();

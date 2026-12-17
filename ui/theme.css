@@ -30,7 +30,6 @@
   --shadow-tab: 0 1px 2px rgba(0, 0, 0, 0.06), 0 2px 8px rgba(0, 0, 0, 0.06);
   --shadow-hero: 0 1px 2px rgba(0, 0, 0, 0.05), 0 6px 20px rgba(60, 40, 20, 0.08);
   --shadow-seg: 0 1px 2px rgba(0, 0, 0, 0.08);
-  --shadow-panel: 0 0 0 1px #DDD6CE, 0 16px 40px rgba(60, 40, 20, 0.18);
   --shadow-pop: 0 1px 3px rgba(60, 40, 20, 0.10), 0 8px 20px rgba(60, 40, 20, 0.16);
   /* Letter favicons (sites without an icon) - eight soft tints that sit next to copper and teal. */
   --lf-0-bg: #F7E4D8; --lf-0-fg: #9C421B; --lf-1-bg: #DCEFEF; --lf-1-fg: #0D4F57;
@@ -41,9 +40,14 @@
 }
 /* Theme-independent tokens. */
 :root {
-  /* Tabs you are not on - a little brighter than the backdrop (follows --surface in every theme). */
+  /* Tabs you are not on - a little brighter than the backdrop (light: follows --surface); the
+     active tab is the raised pill. Dark and private set their own steps (below). */
   --tab-idle: color-mix(in srgb, var(--surface) 55%, transparent);
   --tab-idle-hover: color-mix(in srgb, var(--surface) 85%, transparent);
+  --tab-idle-ring: transparent;
+  --tab-active: var(--surface); --tab-active-ring: var(--shadow-tab);
+  /* Side tabs: the active row (with its copper marker). */
+  --tab-active-side: var(--surface-2);
   /* Type scale (px): micro 10 · 2xs 11 · xs 12 · sm 13 (UI default) · md 14 · lg 16 · xl 20 · 2xl 28 · 3xl 44 */
   --fs-micro: 10px; --fs-2xs: 11px; --fs-xs: 12px; --fs-sm: 13px; --fs-md: 14px; --fs-lg: 16px;
   --fs-xl: 20px; --fs-2xl: 28px; --fs-3xl: 44px;
@@ -55,7 +59,7 @@
   --h-ctl: 32px; --h-ctl-sm: 28px; --h-ctl-lg: 40px; --h-input: 34px; --h-row: 32px; --h-row-lg: 44px;
   --icon: 16px; --icon-lg: 18px;
   /* Refresh - address bar 36, hero search 52, list rows 48, tabs 150-200 wide. */
-  --h-omni: 36px; --h-hero: 52px; --h-list-row: 48px; --tab-w: 200px; --tab-w-min: 150px;
+  --h-omni: 36px; --h-hero: 52px; --h-list-row: 48px; --tab-w: 200px;
   /* Every tab (normal, pinned, grouped, active) is --h-tab high; a group's track adds a 2px ring
      around its tabs. The sidebar (vertical tabs) sets its own row height in ui/shell.html. */
   --h-tab: 28px; --h-tab-track: calc(var(--h-tab) + 4px); --h-tab-side: 34px;
@@ -103,8 +107,11 @@
   --page-bg: #1B1E21; --card-ring: #2C3236; --row-hover: #23272A; --row-line: #2C3236; --track: #16191B;
   --secondary-strong: #5CC1C1; --seg-on: #30363B; --knob: #ECE7E1; --tile-bg: rgba(236, 231, 225, 0.05);
   --shadow-tab: 0 0 0 1px #363D42; --shadow-hero: 0 0 0 1px #363D42, 0 6px 20px rgba(0, 0, 0, 0.3);
-  --shadow-seg: 0 0 0 1px #4A5258; --shadow-panel: 0 0 0 1px #363D42, 0 16px 40px rgba(0, 0, 0, 0.55);
+  --shadow-seg: 0 0 0 1px #4A5258;
   --shadow-pop: 0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.5);
+  /* Tabs - idle a step above the backdrop, hover a step more, the active tab clearly the brightest. */
+  --tab-idle: #252A2E; --tab-idle-hover: #2D3337; --tab-idle-ring: rgba(255, 255, 255, 0.05);
+  --tab-active: #3A4045; --tab-active-side: #3A4045; --tab-active-ring: 0 0 0 1px rgba(255, 255, 255, 0.10);
   --lf-0-bg: #3A2A21; --lf-0-fg: #E8915F; --lf-1-bg: #1D3436; --lf-1-fg: #5CC1C1;
   --lf-2-bg: #3A3024; --lf-2-fg: #E3C08F; --lf-3-bg: #30363B; --lf-3-fg: #ECE7E1;
   --lf-4-bg: #24304A; --lf-4-fg: #8AB0F2; --lf-5-bg: #2E2A44; --lf-5-fg: #BCA4F2;
@@ -128,8 +135,11 @@
   --page-bg: #12252A; --card-ring: #2A464D; --row-hover: #1B3238; --row-line: #233D44; --track: #0E1E22;
   --secondary-strong: #E8915F; --seg-on: #233D44; --knob: #E6EFEF; --tile-bg: rgba(230, 239, 239, 0.05);
   --shadow-tab: 0 0 0 1px #2A464D; --shadow-hero: 0 0 0 1px #2A464D, 0 6px 20px rgba(0, 0, 0, 0.35);
-  --shadow-seg: 0 0 0 1px #3B5A62; --shadow-panel: 0 0 0 1px #2A464D, 0 16px 40px rgba(0, 0, 0, 0.6);
+  --shadow-seg: 0 0 0 1px #3B5A62;
   --shadow-pop: 0 1px 3px rgba(0, 0, 0, 0.4), 0 8px 20px rgba(0, 0, 0, 0.55);
+  /* Tabs - the same steps on the private teal. */
+  --tab-idle: #1A3137; --tab-idle-hover: #213A41; --tab-idle-ring: rgba(255, 255, 255, 0.05);
+  --tab-active: #2B4950; --tab-active-side: #2B4950; --tab-active-ring: 0 0 0 1px rgba(230, 239, 239, 0.12);
   --lf-0-bg: #3A2A21; --lf-0-fg: #E8915F; --lf-1-bg: #173C40; --lf-1-fg: #7AD3D2;
   --lf-2-bg: #3A3024; --lf-2-fg: #E3C08F; --lf-3-bg: #233D44; --lf-3-fg: #E6EFEF;
   --lf-4-bg: #24304A; --lf-4-fg: #8AB0F2; --lf-5-bg: #2E2A44; --lf-5-fg: #BCA4F2;
@@ -154,8 +164,10 @@
     --page-bg: #1B1E21; --card-ring: #2C3236; --row-hover: #23272A; --row-line: #2C3236; --track: #16191B;
     --secondary-strong: #5CC1C1; --seg-on: #30363B; --knob: #ECE7E1; --tile-bg: rgba(236, 231, 225, 0.05);
     --shadow-tab: 0 0 0 1px #363D42; --shadow-hero: 0 0 0 1px #363D42, 0 6px 20px rgba(0, 0, 0, 0.3);
-    --shadow-seg: 0 0 0 1px #4A5258; --shadow-panel: 0 0 0 1px #363D42, 0 16px 40px rgba(0, 0, 0, 0.55);
+    --shadow-seg: 0 0 0 1px #4A5258;
     --shadow-pop: 0 1px 3px rgba(0, 0, 0, 0.35), 0 8px 20px rgba(0, 0, 0, 0.5);
+    --tab-idle: #252A2E; --tab-idle-hover: #2D3337; --tab-idle-ring: rgba(255, 255, 255, 0.05);
+    --tab-active: #3A4045; --tab-active-side: #3A4045; --tab-active-ring: 0 0 0 1px rgba(255, 255, 255, 0.10);
     --lf-0-bg: #3A2A21; --lf-0-fg: #E8915F; --lf-1-bg: #1D3436; --lf-1-fg: #5CC1C1;
     --lf-2-bg: #3A3024; --lf-2-fg: #E3C08F; --lf-3-bg: #30363B; --lf-3-fg: #ECE7E1;
     --lf-4-bg: #24304A; --lf-4-fg: #8AB0F2; --lf-5-bg: #2E2A44; --lf-5-fg: #BCA4F2;
@@ -171,6 +183,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .fx-icon { flex: none; display: block; }
 [hidden] { display: none !important; }
+/* Servo draws the weights of the variable Segoe UI fonts at regular weight; the classic Segoe UI
+   has real semibold and bold faces with the same metrics (ENGINE_COMPAT.md). */
+:root.servo { --font: "Segoe UI", system-ui, sans-serif; --font-display: "Segoe UI", system-ui, sans-serif; }
 
 /* Scrollbars: thin rounded thumb, no arrow buttons. */
 ::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
@@ -196,7 +211,6 @@ button, input, select, textarea { font: inherit; color: inherit; }
   font-size: var(--fs-sm); font-weight: var(--fw-semibold); white-space: nowrap; cursor: pointer; flex: none;
   transition: background-color var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out; }
 .btn.sm { height: var(--h-ctl-sm); padding: 0 var(--sp-3); }
-.btn.lg { height: var(--h-omni); }
 .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
 .btn:active { background: var(--surface-3); }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
@@ -214,8 +228,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
   background: var(--surface-2); color: var(--text); font-size: var(--fs-sm);
   transition: border-color var(--dur-fast) ease-out, background-color var(--dur-fast) ease-out; }
 .input:hover, input[type=text]:hover, input[type=url]:hover, input[type=search]:hover, select:hover { border-color: var(--border-strong); }
-.input:focus, input[type=text]:focus, input[type=url]:focus, input[type=search]:focus, select:focus, .field:focus-within {
+/* :focus-within in rules of its own: an engine without it (Servo) drops a whole selector list that
+   contains it; ui/pages/common.js sets .focus-within there instead. */
+.input:focus, input[type=text]:focus, input[type=url]:focus, input[type=search]:focus, select:focus, .field.focus-within {
   border-color: var(--accent); background: var(--surface); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+.field:focus-within { border-color: var(--accent); background: var(--surface); outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
 .input:disabled, input:disabled, select:disabled { opacity: 0.45; }
 input::placeholder { color: var(--text-muted); }
 /* Pill-shaped field with an icon (search boxes): <div class="field"><i data-icon="search"></i><input></div> */
@@ -257,7 +274,6 @@ input::placeholder { color: var(--text-muted); }
   box-shadow: inset 0 -1px 0 var(--border); color: var(--text); white-space: nowrap; }
 code { font-family: var(--font-mono); font-size: var(--fs-xs); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-sm); padding: 1px 5px; }
 /* Section label: sentence case, muted, semibold. */
-.label-head { font-size: var(--fs-xs); font-weight: var(--fw-semibold); color: var(--text-muted); }
 /* Empty state: icon, title, hint. <div class="empty-state"><i data-icon="history"></i><b>Title</b><span>Hint</span></div> */
 .empty-state { display: flex; flex-direction: column; align-items: center; text-align: center; gap: var(--sp-1);
   padding: var(--sp-7) var(--sp-4); color: var(--text-muted); font-size: var(--fs-sm); }

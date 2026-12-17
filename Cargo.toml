@@ -1,6 +1,6 @@
 [package]
 name = "ferrix"
-version = "0.2.0"
+version = "1.0.0"
 edition = "2024"
 
 [dependencies]
@@ -9,11 +9,13 @@ adblock = { version = "0.13.7", default-features = false, features = ["embedded-
 dirs = "7.0.0"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-tao = "0.38"
+# Linux-only default features (x11, dbus) off; rwh_06 is the window handle wry builds on.
+tao = { version = "0.38", default-features = false, features = ["rwh_06"] }
 url = "2.5.9"
 webview2-com = "0.39"
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_System_Com", "Win32_System_SystemInformation", "Win32_System_Registry", "Win32_System_Pipes", "Win32_Storage_FileSystem", "Win32_Security", "Win32_System_IO", "Win32_Networking_WinHttp", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Ime", "Win32_Globalization", "Win32_System_LibraryLoader"] }
-wry = { version = "0.58", features = ["devtools"] }
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_Controls", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_System_Com", "Win32_System_SystemInformation", "Win32_System_Registry", "Win32_System_Pipes", "Win32_Security", "Win32_System_IO", "Win32_Storage_FileSystem", "Win32_Networking_WinHttp", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Input_Ime", "Win32_System_LibraryLoader"] }
+# Default features (os-webview, x11) are the Linux WebKitGTK backend: off.
+wry = { version = "0.58", default-features = false, features = ["devtools"] }
 
 # Experimental second engine (phase 3), off by default: see docs/SERVO_SETUP.md.
 servo = { version = "=0.6.0", optional = true }
@@ -32,8 +34,15 @@ servo-engine = ["dep:servo", "dep:surfman", "dep:euclid", "dep:image", "dep:rust
 opt-level = 3
 
 [profile.release]
-lto = "thin"
+opt-level = 3
+# Whole-program optimization across every crate, in one unit: smaller and faster, slower to build.
+lto = "fat"
+codegen-units = 1
+debug = false
 strip = true
+# panic = "unwind" (the default) stays: when a Servo script or layout thread panics, the thread
+# unwinds and ends, Servo's constellation reports it (ConstellationToEmbedderMsg::Panic) and Ferrix
+# shows that one tab as crashed. With "abort" the whole browser would close instead.
 
 [build-dependencies]
 winresource = "0.1.34"

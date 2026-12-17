@@ -82,8 +82,8 @@ pub fn get(url: &str, user_agent: &str, timeout_ms: i32) -> Result<Vec<u8>, Stri
             req.0,
             WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
             PCWSTR::null(),
-            Some((&mut status as *mut u32).cast()),
-            &mut size,
+            Some((&raw mut status).cast()),
+            &raw mut size,
             std::ptr::null_mut(),
         )
         .map_err(|e| e.to_string())?;
@@ -93,15 +93,20 @@ pub fn get(url: &str, user_agent: &str, timeout_ms: i32) -> Result<Vec<u8>, Stri
         let mut body = Vec::new();
         loop {
             let mut avail = 0u32;
-            WinHttpQueryDataAvailable(req.0, &mut avail).map_err(|e| e.to_string())?;
+            WinHttpQueryDataAvailable(req.0, &raw mut avail).map_err(|e| e.to_string())?;
             if avail == 0 {
                 break;
             }
             let start = body.len();
             body.resize(start + avail as usize, 0);
             let mut read = 0u32;
-            WinHttpReadData(req.0, body[start..].as_mut_ptr().cast(), avail, &mut read)
-                .map_err(|e| e.to_string())?;
+            WinHttpReadData(
+                req.0,
+                body[start..].as_mut_ptr().cast(),
+                avail,
+                &raw mut read,
+            )
+            .map_err(|e| e.to_string())?;
             body.truncate(start + read as usize);
             if body.len() > MAX_BODY {
                 return Err("response too large".into());

@@ -204,7 +204,7 @@ mod tests {
             " ",
         ]
         .iter()
-        .map(|s| s.to_string())
+        .map(ToString::to_string)
         .collect();
         assert_eq!(
             inputs_from_args(&args, &cwd, exists),

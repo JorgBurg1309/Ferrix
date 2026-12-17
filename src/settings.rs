@@ -78,6 +78,8 @@ pub struct Settings {
     pub memory_saver_minutes: u32,
     /// The engine new tabs with web pages use (Servo only in builds that have it).
     pub default_engine: crate::engine::EngineKind,
+    /// Ferrix's own pages (ferrix://) are drawn by Servo (builds with Servo, normal windows).
+    pub servo_internal_pages: bool,
 }
 
 impl Default for Settings {
@@ -105,6 +107,7 @@ impl Default for Settings {
             extension_folders: Default::default(),
             memory_saver_minutes: crate::memory_saver::DEFAULT_MINUTES,
             default_engine: Default::default(),
+            servo_internal_pages: true,
             clear_on_exit: false,
         }
     }

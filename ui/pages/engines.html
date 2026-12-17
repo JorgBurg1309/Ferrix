@@ -30,14 +30,15 @@
   <div class="card">
     <div class="engine-head"><h2>WebView2</h2><span class="badge accent">Default</span><span class="version" id="wv2-version"></span></div>
     <p>The web engine that comes with Windows (the WebView2 runtime). Every site works and every Ferrix feature is available.
-      Ferrix's own pages (like this one) always use it.</p>
+      Private windows always use it.</p>
   </div>
 
   <div class="card">
     <div class="engine-head"><h2>Servo</h2><span class="badge secondary">Experimental</span><span class="version" id="servo-version"></span></div>
     <p>A web engine written in Rust, like Ferrix itself. It starts quickly and uses little memory, but it is young:
       many sites draw incompletely or not at all, and several browser features are not available in Servo tabs yet.
-      If a page does not work, reopen it in WebView2.</p>
+      If a page does not work, reopen it in WebView2. Ferrix's own pages (like this one) are drawn by Servo
+      unless you turn that off in <a href="ferrix://settings#rendering">Settings</a>.</p>
     <p id="servo-missing" hidden>This copy of Ferrix was built without Servo. Build it with
       <code>cargo build --release --features servo-engine</code> (see <code>docs/SERVO_SETUP.md</code>).</p>
   </div>

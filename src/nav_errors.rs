@@ -56,10 +56,34 @@ pub fn classify(status: i32) -> Option<ErrorKind> {
         6 | 7 | 9..=12 => ErrorKind::Connection,
         HTTPS_ONLY_STATUS => ErrorKind::HttpsOnly,
         ENGINE_FAILED_STATUS => ErrorKind::Engine,
-        14 => return None, // OPERATION_CANCELED
-        0 => return None,  // UNKNOWN: also reported for aborted loads
+        // OPERATION_CANCELED, and UNKNOWN (also reported for aborted loads).
+        0 | 14 => return None,
         _ => ErrorKind::Other,
     })
+}
+
+/// The WebView2 status matching the reason text of Servo's own error page (Servo has no
+/// status codes), so Servo tabs get the same Ferrix error page.
+#[cfg_attr(not(feature = "servo-engine"), allow(dead_code))]
+pub fn servo_error_status(reason: &str) -> i32 {
+    let r = reason.to_ascii_lowercase();
+    if r.contains("dns")
+        || r.contains("lookup")
+        || r.contains("no such host")
+        || r.contains("resolve")
+    {
+        13
+    } else if r.contains("refused") {
+        12
+    } else if r.contains("timed out") || r.contains("timeout") {
+        7
+    } else if r.contains("reset") {
+        10
+    } else if r.contains("connection") || r.contains("connect") {
+        6
+    } else {
+        UNKNOWN_CONFIRMED
+    }
 }
 
 /// (title, explanation, technical code) for an error status.
@@ -207,36 +231,36 @@ pub fn attach(
         webview2_com::NavigationStartingEventHandler::create(Box::new(move |_, args| {
             if let Some(args) = args {
                 let mut id = 0u64;
-                unsafe { args.NavigationId(&mut id)? };
+                unsafe { args.NavigationId(&raw mut id)? };
                 started.set(id);
             }
             Ok(())
         }));
-    unsafe { core.add_NavigationStarting(&on_start, &mut token)? };
+    unsafe { core.add_NavigationStarting(&on_start, &raw mut token)? };
     let handler = NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
         let (Some(sender), Some(args)) = (sender, args) else {
             return Ok(());
         };
         unsafe {
             let mut ok = BOOL(1);
-            args.IsSuccess(&mut ok)?;
+            args.IsSuccess(&raw mut ok)?;
             if ok.as_bool() {
                 return Ok(());
             }
             let mut id = 0u64;
-            args.NavigationId(&mut id)?;
+            args.NavigationId(&raw mut id)?;
             if id != latest.get() {
                 return Ok(());
             }
             let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
-            args.WebErrorStatus(&mut status)?;
+            args.WebErrorStatus(&raw mut status)?;
             // UNKNOWN (0) is checked again by the app: it is also what downloads and
             // stopped loads report.
             if status.0 != 0 && classify(status.0).is_none() {
                 return Ok(());
             }
             let mut src = PWSTR::null();
-            sender.Source(&mut src)?;
+            sender.Source(&raw mut src)?;
             let url = take_pwstr(src);
             let _ = proxy.send_event(UserEvent::NavError {
                 tab,
@@ -247,7 +271,7 @@ pub fn attach(
         }
         Ok(())
     }));
-    unsafe { core.add_NavigationCompleted(&handler, &mut token) }
+    unsafe { core.add_NavigationCompleted(&handler, &raw mut token) }
 }
 
 /// The user's certificate decisions this session, by (private profile, host).
@@ -321,7 +345,7 @@ pub fn attach_cert(
         };
         unsafe {
             let mut uri = PWSTR::null();
-            args.RequestUri(&mut uri)?;
+            args.RequestUri(&raw mut uri)?;
             let uri = take_pwstr(uri);
             let host = url::Url::parse(&uri)
                 .ok()
@@ -333,7 +357,7 @@ pub fn attach_cert(
         }
         Ok(())
     }));
-    unsafe { w14.add_ServerCertificateErrorDetected(&handler, &mut token) }
+    unsafe { w14.add_ServerCertificateErrorDetected(&handler, &raw mut token) }
 }
 
 /// What the address bar says about a page's connection.

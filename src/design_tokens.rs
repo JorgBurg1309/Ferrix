@@ -31,19 +31,16 @@ pub fn inline(src: &str) -> String {
     while let Some(i) = rest.find("{{--") {
         out.push_str(&rest[..i]);
         let after = &rest[i + 2..];
-        match after.find("}}") {
-            Some(j) => {
-                let name = &after[..j];
-                match value(name) {
-                    Some(v) => out.push_str(v),
-                    None => out.push_str(&rest[i..i + 2 + j + 2]),
-                }
-                rest = &after[j + 2..];
+        if let Some(j) = after.find("}}") {
+            let name = &after[..j];
+            match value(name) {
+                Some(v) => out.push_str(v),
+                None => out.push_str(&rest[i..i + 2 + j + 2]),
             }
-            None => {
-                out.push_str(&rest[i..]);
-                rest = "";
-            }
+            rest = &after[j + 2..];
+        } else {
+            out.push_str(&rest[i..]);
+            rest = "";
         }
     }
     out.push_str(rest);
@@ -149,7 +146,7 @@ fn ms_literal(line: &str) -> bool {
                 && !line[j + 2..]
                     .chars()
                     .next()
-                    .is_some_and(|c| c.is_alphanumeric())
+                    .is_some_and(char::is_alphanumeric)
             {
                 return true;
             }
@@ -321,12 +318,12 @@ mod tests {
                             Some(c) if !seg[..c].contains(')') => seg[c + 1..]
                                 .trim_start()
                                 .chars()
-                                .take_while(|c| c.is_ascii_digit())
+                                .take_while(char::is_ascii_digit)
                                 .collect(),
                             _ => String::new(),
                         }
                     } else {
-                        seg.chars().take_while(|c| c.is_ascii_digit()).collect()
+                        seg.chars().take_while(char::is_ascii_digit).collect()
                     };
                     assert!(
                         num.is_empty() || allowed.contains(&num.as_str()),

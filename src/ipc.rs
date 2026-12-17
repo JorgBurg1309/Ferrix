@@ -276,6 +276,8 @@ pub enum Msg {
     // ---- internal ferrix:// pages ----
     #[serde(rename = "newtab.data")]
     NewtabData,
+    /// An internal page finished starting (common.js): its engine and bridge work.
+    PageReady,
     /// Remove a site's tile from the new tab page.
     #[serde(rename = "newtab.hide")]
     NewtabHide {
@@ -458,6 +460,7 @@ impl Msg {
                 | Msg::SiteDataList
                 | Msg::SiteDataDelete { .. }
                 | Msg::NewtabData
+                | Msg::PageReady
                 | Msg::NewtabHide { .. }
                 | Msg::NewtabRestore { .. }
                 | Msg::NewtabSuggest { .. }

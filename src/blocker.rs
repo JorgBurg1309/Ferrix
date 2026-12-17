@@ -6,6 +6,7 @@
 use crate::url_util;
 use crate::window::TabId;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -60,6 +61,41 @@ pub struct Blocker {
 
 /// File (in the profile folder) with the per-day blocked counts.
 pub const STATS_FILE: &str = "bead_stats.json";
+/// File (in the profile folder) with the compiled filter lists (`load_bundled`).
+pub const FILTER_CACHE: &str = "filters.cache";
+
+/// What a filter cache must have been built from: the lists and this Ferrix version (which pins
+/// the adblock version, and so the format). Stored in front of the compiled lists.
+fn cache_key(lists: &[&str]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::hash::DefaultHasher::new();
+    env!("CARGO_PKG_VERSION").hash(&mut h);
+    lists.hash(&mut h);
+    h.finish()
+}
+
+/// The engine saved in `path` for `key`; `None` when there is none, or it was built from other
+/// lists, or it does not load (adblock checks the format version and a checksum).
+fn read_cache(path: &Path, key: u64) -> Option<adblock::Engine> {
+    let bytes = std::fs::read(path).ok()?;
+    let (head, data) = bytes.split_at_checked(8)?;
+    if u64::from_le_bytes(head.try_into().ok()?) != key {
+        return None;
+    }
+    let mut engine = adblock::Engine::default();
+    engine.deserialize(data).ok()?;
+    Some(engine)
+}
+
+/// Save the compiled lists for `key`, replacing the file in one step (a crash never leaves half a
+/// cache, and a stale or broken one is rebuilt anyway).
+fn save_cache(path: &Path, key: u64, engine: &adblock::Engine) {
+    let mut bytes = key.to_le_bytes().to_vec();
+    bytes.extend(engine.serialize());
+    if let Err(e) = crate::storage::write_atomic(path, &bytes) {
+        eprintln!("[blocker] could not save the filter cache: {e}");
+    }
+}
 /// Days of counts kept on disk.
 const KEEP_DAYS: i64 = 14;
 
@@ -83,9 +119,11 @@ impl Blocker {
         Arc::new(b)
     }
 
-    /// Build the engine from the bundled lists on a background thread; until it is ready
-    /// nothing is blocked.
-    pub fn load_bundled(self: &SharedBlocker) {
+    /// Load the engine for the bundled lists on a background thread; until it is ready
+    /// nothing is blocked. The compiled lists come from `cache` when it holds them (a few
+    /// milliseconds) and are otherwise built from the rules (several hundred) and, with
+    /// `write_cache`, saved there for the next start.
+    pub fn load_bundled(self: &SharedBlocker, cache: PathBuf, write_cache: bool) {
         let me = self.clone();
         std::thread::spawn(move || {
             let start = std::time::Instant::now();
@@ -94,9 +132,22 @@ impl Blocker {
                 .ok()
                 .and_then(|p| std::fs::read_to_string(p).ok())
                 .unwrap_or_default();
-            let engine = build_engine(&[EASYLIST, EASYPRIVACY, &extra]);
+            let lists = [EASYLIST, EASYPRIVACY, extra.as_str()];
+            let key = cache_key(&lists);
+            let (engine, from) = if let Some(engine) = read_cache(&cache, key) {
+                (engine, "cache")
+            } else {
+                let engine = build_engine(&lists);
+                if write_cache {
+                    save_cache(&cache, key, &engine);
+                }
+                (engine, "rules")
+            };
             let _ = me.engine.set(engine);
-            eprintln!("[blocker] filter lists ready in {:?}", start.elapsed());
+            debug_log!(
+                "[blocker] filter lists ready from {from} in {:?}",
+                start.elapsed()
+            );
         });
     }
 
@@ -249,8 +300,7 @@ impl Blocker {
     pub fn blocked_week(&self, today: i64) -> u64 {
         self.days
             .lock()
-            .map(|d| d.range(today - 6..=today).map(|(_, v)| v).sum())
-            .unwrap_or(0)
+            .map_or(0, |d| d.range(today - 6..=today).map(|(_, v)| v).sum())
     }
 
     /// CSS that hides the ad elements EasyList names for this page's site (cosmetic
@@ -281,6 +331,61 @@ impl Blocker {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_filter_cache_round_trips_and_is_rejected_when_stale() {
+        use super::{build_engine, cache_key, read_cache, save_cache};
+        let dir = std::env::temp_dir().join(format!("ferrix-filter-cache-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("filters.cache");
+        let rules = "||ads.example^\n||track.example^$third-party\n@@||ads.example/ok^";
+        let key = cache_key(&[rules]);
+        assert!(read_cache(&path, key).is_none(), "no file yet");
+        let built = build_engine(&[rules]);
+        save_cache(&path, key, &built);
+        let cached = read_cache(&path, key).expect("the saved engine loads");
+        let blocker = |e: adblock::Engine| {
+            let b = super::Blocker::new(true, &[]);
+            let _ = b.engine.set(e);
+            b
+        };
+        let (cached, built) = (blocker(cached), blocker(built));
+        let check = |b: &super::Blocker, url: &str, src: &str| {
+            b.set_page(1, src);
+            b.should_block(false, 1, url, "script")
+        };
+        for (url, src) in [
+            ("https://ads.example/a.js", "https://site.test/"),
+            ("https://ads.example/ok/a.js", "https://site.test/"),
+            ("https://track.example/t.js", "https://site.test/"),
+            ("https://track.example/t.js", "https://track.example/"),
+            ("https://site.test/app.js", "https://site.test/"),
+        ] {
+            assert_eq!(
+                check(&cached, url, src),
+                check(&built, url, src),
+                "{url} from {src}"
+            );
+        }
+        assert!(check(
+            &cached,
+            "https://ads.example/a.js",
+            "https://site.test/"
+        ));
+        // Other lists, or a damaged file: rebuilt instead.
+        assert!(read_cache(&path, cache_key(&["||other.example^"])).is_none());
+        let mut bytes = std::fs::read(&path).unwrap();
+        let n = bytes.len();
+        bytes[n - 3] ^= 0xFF;
+        std::fs::write(&path, &bytes).unwrap();
+        assert!(
+            read_cache(&path, key).is_none(),
+            "a damaged cache is not used"
+        );
+        std::fs::write(&path, b"short").unwrap();
+        assert!(read_cache(&path, key).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::*;
 
     const RULES: &str = "\

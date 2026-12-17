@@ -21,7 +21,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, String> {
     let v: Value =
         serde_json::from_str(text).map_err(|e| format!("manifest.json is not valid JSON ({e})"))?;
     let mv = v.get("manifest_version").and_then(Value::as_u64);
-    if !matches!(mv, Some(2) | Some(3)) {
+    if !matches!(mv, Some(2 | 3)) {
         return Err("manifest.json needs \"manifest_version\": 3 (or 2)".into());
     }
     let name = v

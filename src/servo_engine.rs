@@ -8,6 +8,10 @@
 //! - Servo reports page changes to a [`Delegate`] per tab, which posts the same `UserEvent`s the
 //!   WebView2 tabs post (load started/finished, title, address), so the app handles both alike.
 //! - Requests go through the ad blocker (`load_web_resource`).
+//! - Ferrix's own pages (`http://ferrix.<page>/`) are served from the binary here, like WebView2's
+//!   custom protocol, and talk to the browser over the same message API: `window.ipc.postMessage`
+//!   in ui/pages/common.js becomes a request to `/_rb/ipc?m=<message>` that this file answers and
+//!   posts as `UserEvent::ContentIpc`; the browser answers with `rbReceive(...)` (`eval`).
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -16,11 +20,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use euclid::Scale;
 use servo::{
-    CompositionEvent, CompositionState, CreateNewWebViewRequest, Cursor, DevicePoint, ImeEvent,
-    InputEvent, JSValue, Key, KeyState, KeyboardEvent, LoadStatus, Location, Modifiers,
-    MouseButton, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent, MouseMoveEvent,
-    RenderingContext, Servo, ServoBuilder, Theme, WebResourceLoad, WebView, WebViewBuilder,
-    WebViewDelegate, WebViewPoint, WheelDelta, WheelEvent, WheelMode, WindowRenderingContext,
+    CompositionEvent, CompositionState, CreateNewWebViewRequest, Cursor, DevicePoint,
+    EmbedderControl, ImeEvent, InputEvent, JSValue, Key, KeyState, KeyboardEvent, LoadStatus,
+    Location, Modifiers, MouseButton, MouseButtonAction, MouseButtonEvent, MouseLeftViewportEvent,
+    MouseMoveEvent, NavigationRequest, RenderingContext, Servo, ServoBuilder, SimpleDialog, Theme,
+    WebResourceLoad, WebView, WebViewBuilder, WebViewDelegate, WebViewPoint, WheelDelta,
+    WheelEvent, WheelMode, WindowRenderingContext,
 };
 use tao::event_loop::EventLoopProxy;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
@@ -34,6 +39,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, MAPVK_VK_TO_CHAR, MapVirtualKeyW, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE,
     TRACKMOUSEEVENT, TrackMouseEvent, VK_CAPITAL, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
 };
+// The window procedure of the Servo surface handles dozens of messages and their constants.
+#[allow(clippy::wildcard_imports)]
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 use wry::dpi::{PhysicalPosition, PhysicalSize};
@@ -55,6 +62,52 @@ thread_local! {
     static SERVO: RefCell<Option<Servo>> = const { RefCell::new(None) };
     /// Child window -> its page, for the window procedure.
     static VIEWS: RefCell<HashMap<isize, Rc<View>>> = RefCell::new(HashMap::new());
+    /// Dialogs and file pickers pages asked for, with the page's site, until the app answers
+    /// them (`answer_controls`) outside Servo's callbacks.
+    static CONTROLS: RefCell<Vec<(String, EmbedderControl)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The title of Servo's own page for a failed load (resources/neterror.html), which Ferrix
+/// replaces with its own error page.
+const SERVO_NET_ERROR_TITLE: &str = "Error loading page";
+
+/// Answer the dialogs and file pickers Servo pages asked for (`UserEvent::ServoControl`):
+/// `alert` / `confirm` as message boxes, `<input type=file>` with the Windows file picker.
+/// `prompt()` is not offered yet (it returns null, as when cancelled).
+pub fn answer_controls(owner: isize) {
+    let owner = HWND(owner as _);
+    while let Some((site, control)) = CONTROLS.with(|c| {
+        let mut c = c.borrow_mut();
+        (!c.is_empty()).then(|| c.remove(0))
+    }) {
+        match control {
+            EmbedderControl::SimpleDialog(SimpleDialog::Alert(d)) => {
+                crate::win_dialogs::page_message(owner, &site, d.message(), false);
+                d.confirm();
+            }
+            EmbedderControl::SimpleDialog(SimpleDialog::Confirm(d)) => {
+                if crate::win_dialogs::page_message(owner, &site, d.message(), true) {
+                    d.confirm();
+                } else {
+                    d.dismiss();
+                }
+            }
+            EmbedderControl::FilePicker(mut p) => {
+                let ext: Vec<String> = p.filter_patterns().iter().map(|f| f.0.clone()).collect();
+                match crate::win_dialogs::pick_file(owner, &ext) {
+                    Some(path) => {
+                        p.select(&[path]);
+                        p.submit();
+                    }
+                    None => p.dismiss(),
+                }
+            }
+            other => {
+                eprintln!("[servo] {site}: this dialog is not offered in Servo tabs yet");
+                drop(other);
+            }
+        }
+    }
 }
 
 static PROXY: OnceLock<Mutex<EventLoopProxy<UserEvent>>> = OnceLock::new();
@@ -98,7 +151,7 @@ pub fn shutdown() {
         let t = std::time::Instant::now();
         // Dropping the last handle tells Servo to exit and waits for it.
         drop(s);
-        eprintln!("[servo] shut down in {} ms", t.elapsed().as_millis());
+        debug_log!("[servo] shut down in {} ms", t.elapsed().as_millis());
     }
 }
 
@@ -115,7 +168,7 @@ fn servo(proxy: &EventLoopProxy<UserEvent>) -> Servo {
         .event_loop_waker(Box::new(Waker))
         .build();
     s.setup_logging();
-    eprintln!(
+    debug_log!(
         "[servo] engine {VERSION} started in {} ms",
         t.elapsed().as_millis()
     );
@@ -149,6 +202,14 @@ struct Shared {
     /// Pop-up requests of this page waiting for the app to open a tab for them.
     new_webviews: RefCell<Vec<CreateNewWebViewRequest>>,
     url: RefCell<String>,
+    /// The address the browser itself asked this tab to load last (`load_url`), which
+    /// `request_navigation` lets through even from one of Ferrix's own pages.
+    expect: RefCell<Option<String>>,
+    /// Servo has painted a frame for this tab; until then its window stays hidden (the browser
+    /// window's backdrop shows through, in the theme's color) so a new tab never flashes white.
+    painted: Cell<bool>,
+    /// The browser wants the tab shown (applied at the first frame).
+    want_visible: Cell<bool>,
 }
 
 /// A tab rendered by Servo.
@@ -224,6 +285,9 @@ impl ServoTab {
             blocker,
             new_webviews: RefCell::new(Vec::new()),
             url: RefCell::new(String::new()),
+            expect: RefCell::new(None),
+            painted: Cell::new(false),
+            want_visible: Cell::new(false),
         });
         let delegate = Rc::new(Delegate {
             shared: shared.clone(),
@@ -308,7 +372,10 @@ impl Engine for ServoTab {
     }
     fn load_url(&self, url: &str) {
         match url::Url::parse(url) {
-            Ok(u) => self.webview.load(u),
+            Ok(u) => {
+                *self.shared.expect.borrow_mut() = Some(u.to_string());
+                self.webview.load(u);
+            }
             Err(e) => eprintln!("[servo] bad address {url}: {e}"),
         }
     }
@@ -368,8 +435,11 @@ impl Engine for ServoTab {
         }
     }
     fn set_visible(&self, visible: bool) {
-        unsafe {
-            let _ = ShowWindow(self.hwnd, if visible { SW_SHOWNA } else { SW_HIDE });
+        self.shared.want_visible.set(visible);
+        if !visible || self.shared.painted.get() {
+            unsafe {
+                let _ = ShowWindow(self.hwnd, if visible { SW_SHOWNA } else { SW_HIDE });
+            }
         }
         if visible {
             self.webview.show();
@@ -402,7 +472,7 @@ impl Engine for ServoTab {
             done(match r {
                 Ok(v) => js_to_json(&v).to_string(),
                 Err(e) => format!("error: {e:?}"),
-            })
+            });
         });
     }
     fn screenshot(&self, _area: crate::screenshot::Area, done: Box<dyn FnOnce(Option<Vec<u8>>)>) {
@@ -415,7 +485,8 @@ impl Engine for ServoTab {
         self.webview.take_screenshot(None, move |r| {
             let data = r.ok().and_then(|img| {
                 let w = 320u32.min(img.width().max(1));
-                let h = (img.height() as u64 * w as u64 / img.width().max(1) as u64) as u32;
+                let h =
+                    (u64::from(img.height()) * u64::from(w) / u64::from(img.width().max(1))) as u32;
                 let small = image::imageops::thumbnail(&img, w, h.max(1));
                 let rgb = image::DynamicImage::ImageRgba8(small).to_rgb8();
                 let mut out = std::io::Cursor::new(Vec::new());
@@ -437,15 +508,15 @@ impl ServoTab {
         let (mut child, mut root) = (RECT::default(), RECT::default());
         unsafe {
             let top = GetAncestor(self.hwnd, GA_ROOT);
-            if GetWindowRect(self.hwnd, &mut child).is_err()
-                || GetWindowRect(top, &mut root).is_err()
+            if GetWindowRect(self.hwnd, &raw mut child).is_err()
+                || GetWindowRect(top, &raw mut root).is_err()
             {
                 return;
             }
         }
         let (dx, dy) = (
-            (child.left - root.left) as i64,
-            (child.top - root.top) as i64,
+            i64::from(child.left - root.left),
+            i64::from(child.top - root.top),
         );
         // Read the next painted frame from the GL surface (WM_PAINT). Servo's own take_screenshot
         // waits until the page is idle, which busy pages (Wikipedia, news sites) never are.
@@ -521,7 +592,7 @@ impl ServoTab {
     pub fn post_key(&self, vk: u16) {
         let scan = unsafe {
             MapVirtualKeyW(
-                vk as u32,
+                u32::from(vk),
                 windows::Win32::UI::Input::KeyboardAndMouse::MAPVK_VK_TO_VSC,
             )
         } as isize;
@@ -537,7 +608,7 @@ impl ServoTab {
             y: (y * s) as i32,
         };
         unsafe {
-            let _ = windows::Win32::Graphics::Gdi::ClientToScreen(self.hwnd, &mut pt);
+            let _ = windows::Win32::Graphics::Gdi::ClientToScreen(self.hwnd, &raw mut pt);
         }
         let delta = ((notches * 120) as i16 as u16 as usize) << 16;
         let l = (pt.x as isize & 0xFFFF) | ((pt.y as isize & 0xFFFF) << 16);
@@ -576,8 +647,14 @@ struct Delegate {
 
 impl WebViewDelegate for Delegate {
     fn notify_new_frame_ready(&self, _: WebView) {
+        let hwnd = HWND(self.shared.hwnd as _);
+        if !self.shared.painted.replace(true) && self.shared.want_visible.get() {
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_SHOWNA);
+            }
+        }
         unsafe {
-            let _ = InvalidateRect(Some(HWND(self.shared.hwnd as _)), None, false);
+            let _ = InvalidateRect(Some(hwnd), None, false);
         }
     }
     fn notify_url_changed(&self, _: WebView, url: url::Url) {
@@ -588,7 +665,20 @@ impl WebViewDelegate for Delegate {
             tab: self.shared.tab,
         });
     }
-    fn notify_page_title_changed(&self, _: WebView, title: Option<String>) {
+    fn notify_page_title_changed(&self, webview: WebView, title: Option<String>) {
+        if title.as_deref() == Some(SERVO_NET_ERROR_TITLE) {
+            // Servo's own error page: read its reason, and let the app show Ferrix's page.
+            let tab = self.shared.tab;
+            let url = webview.url().map_or_default(|u| u.to_string());
+            webview.evaluate_javascript("document.body ? document.body.innerText : ''", move |r| {
+                let reason = r
+                    .ok()
+                    .and_then(|v| js_to_json(&v).as_str().map(str::to_string))
+                    .unwrap_or_default();
+                post(UserEvent::ServoNetError { tab, url, reason });
+            });
+            return;
+        }
         post(UserEvent::TitleChanged {
             tab: self.shared.tab,
             title: title.unwrap_or_default(),
@@ -596,7 +686,7 @@ impl WebViewDelegate for Delegate {
     }
     fn notify_load_status_changed(&self, webview: WebView, status: LoadStatus) {
         let tab = self.shared.tab;
-        let url = webview.url().map(|u| u.to_string()).unwrap_or_default();
+        let url = webview.url().map_or_default(|u| u.to_string());
         match status {
             LoadStatus::Started => {
                 post(UserEvent::Navigating {
@@ -614,7 +704,7 @@ impl WebViewDelegate for Delegate {
                 started: false,
                 url,
             }),
-            _ => {}
+            LoadStatus::HeadParsed => {}
         }
     }
     fn notify_history_changed(&self, _: WebView, _: Vec<url::Url>, _: usize) {
@@ -666,7 +756,45 @@ impl WebViewDelegate for Delegate {
             tab: self.shared.tab,
         });
     }
+    fn show_embedder_control(&self, _: WebView, control: EmbedderControl) {
+        if matches!(
+            control,
+            EmbedderControl::SimpleDialog(_) | EmbedderControl::FilePicker(_)
+        ) {
+            let site = url::Url::parse(&self.shared.url.borrow())
+                .ok()
+                .and_then(|u| u.host_str().map(str::to_string))
+                .unwrap_or_else(|| "This page".into());
+            CONTROLS.with(|c| c.borrow_mut().push((site, control)));
+            post(UserEvent::ServoControl {
+                tab: self.shared.tab,
+            });
+        }
+    }
+    fn request_navigation(&self, _: WebView, request: NavigationRequest) {
+        let target = request.url.to_string();
+        let expected = self.shared.expect.borrow().as_deref() == Some(target.as_str());
+        if expected {
+            self.shared.expect.borrow_mut().take();
+        }
+        // A link on one of Ferrix's own pages to a web page (or to `ferrix://x`, which only the
+        // browser resolves): the browser opens it, in the engine that address gets.
+        let from_internal = crate::url_util::is_internal(&self.shared.url.borrow());
+        if from_internal && !expected && !crate::url_util::is_internal(&target) {
+            request.deny();
+            post(UserEvent::LeaveInternal {
+                tab: self.shared.tab,
+                url: crate::url_util::internal_to_real(&target),
+            });
+        } else {
+            request.allow();
+        }
+    }
     fn load_web_resource(&self, _: WebView, load: WebResourceLoad) {
+        if crate::url_util::is_internal(load.request().url.as_str()) {
+            serve_internal(&self.shared, load);
+            return;
+        }
         let req = load.request();
         let kind = resource_kind(&format!("{:?}", req.destination), req.is_for_main_frame);
         let url = req.url.to_string();
@@ -679,6 +807,63 @@ impl WebViewDelegate for Delegate {
             load.intercept(resp).cancel();
         }
     }
+}
+
+/// Answer a request for one of Ferrix's own pages: the page and its assets from the binary (the
+/// same handler as WebView2's custom protocol), and `/_rb/ipc` messages from the page in this tab.
+fn serve_internal(shared: &Shared, load: WebResourceLoad) {
+    let req = load.request();
+    let (status, headers, body) = if req.url.path() == "/_rb/ipc" {
+        // Only the page this tab shows may talk to the browser: a web page can request this
+        // address too, but it is never the tab's page while it runs.
+        let page = shared.url.borrow().clone();
+        let same_page = url::Url::parse(&page).is_ok_and(|p| p.host_str() == req.url.host_str());
+        let msg = req
+            .url
+            .query_pairs()
+            .find(|(k, _)| k == "m")
+            .map(|(_, v)| v.into_owned());
+        match msg {
+            Some(body) if same_page && !req.is_for_main_frame => {
+                post(UserEvent::ContentIpc {
+                    tab: shared.tab,
+                    url: page,
+                    body,
+                });
+                (
+                    wry::http::StatusCode::NO_CONTENT,
+                    wry::http::HeaderMap::new(),
+                    Vec::new(),
+                )
+            }
+            _ => {
+                eprintln!("[servo] rejected a message from {page} to {}", req.url);
+                (
+                    wry::http::StatusCode::FORBIDDEN,
+                    wry::http::HeaderMap::new(),
+                    Vec::new(),
+                )
+            }
+        }
+    } else {
+        let Ok(request) = wry::http::Request::builder()
+            .uri(req.url.as_str())
+            .body(Vec::new())
+        else {
+            return;
+        };
+        let (parts, body) = crate::internal_pages::handle(request).into_parts();
+        (parts.status, parts.headers, body.into_owned())
+    };
+    let response = servo::WebResourceResponse::new(req.url.clone())
+        .status_code(status)
+        .status_message(status.canonical_reason().unwrap_or("").as_bytes().to_vec())
+        .headers(headers);
+    let mut intercepted = load.intercept(response);
+    if !body.is_empty() {
+        intercepted.send_body_data(body);
+    }
+    intercepted.finish();
 }
 
 /// The ad blocker's request type for a Servo request destination (`Destination` as text).
@@ -715,7 +900,7 @@ fn register_class() {
             hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
             ..Default::default()
         };
-        RegisterClassW(&wc);
+        RegisterClassW(&raw const wc);
     }
 }
 
@@ -724,8 +909,8 @@ fn view(hwnd: HWND) -> Option<Rc<View>> {
 }
 
 fn point(lparam: LPARAM) -> (f32, f32) {
-    let x = (lparam.0 & 0xFFFF) as i16 as f32;
-    let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as f32;
+    let x = f32::from((lparam.0 & 0xFFFF) as i16);
+    let y = f32::from(((lparam.0 >> 16) & 0xFFFF) as i16);
     (x, y)
 }
 
@@ -739,19 +924,19 @@ fn key_down(vk: i32) -> bool {
 
 fn modifiers() -> Modifiers {
     let mut m = Modifiers::empty();
-    if key_down(VK_SHIFT.0 as i32) {
+    if key_down(i32::from(VK_SHIFT.0)) {
         m |= Modifiers::SHIFT;
     }
-    if key_down(VK_CONTROL.0 as i32) {
+    if key_down(i32::from(VK_CONTROL.0)) {
         m |= Modifiers::CONTROL;
     }
-    if key_down(VK_MENU.0 as i32) {
+    if key_down(i32::from(VK_MENU.0)) {
         m |= Modifiers::ALT;
     }
-    if key_down(VK_LWIN.0 as i32) || key_down(VK_RWIN.0 as i32) {
+    if key_down(i32::from(VK_LWIN.0)) || key_down(i32::from(VK_RWIN.0)) {
         m |= Modifiers::META;
     }
-    if unsafe { GetKeyState(VK_CAPITAL.0 as i32) } & 1 != 0 {
+    if unsafe { GetKeyState(i32::from(VK_CAPITAL.0)) } & 1 != 0 {
         m |= Modifiers::CAPS_LOCK;
     }
     m
@@ -773,9 +958,9 @@ fn keyboard(state: KeyState, key: Key, code: &str, repeat: bool) -> InputEvent {
 fn shortcut(code: &str, key: &str) -> Option<String> {
     let map =
         SHORTCUTS.get_or_init(|| crate::win_keys::shortcut_map(include_str!("../ui/shortcuts.js")));
-    let ctrl = key_down(VK_CONTROL.0 as i32);
-    let alt = key_down(VK_MENU.0 as i32);
-    let shift = key_down(VK_SHIFT.0 as i32);
+    let ctrl = key_down(i32::from(VK_CONTROL.0));
+    let alt = key_down(i32::from(VK_MENU.0));
+    let shift = key_down(i32::from(VK_SHIFT.0));
     map.get(&crate::win_keys::combo(ctrl, alt, shift, code, key))
         .cloned()
 }
@@ -827,7 +1012,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_PAINT => {
             let mut ps = PAINTSTRUCT::default();
             unsafe {
-                BeginPaint(hwnd, &mut ps);
+                BeginPaint(hwnd, &raw mut ps);
             }
             let _ = v.ctx.make_current();
             v.webview.paint();
@@ -836,7 +1021,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             }
             v.ctx.present();
             unsafe {
-                let _ = EndPaint(hwnd, &ps);
+                let _ = EndPaint(hwnd, &raw const ps);
             }
             return LRESULT(0);
         }
@@ -860,7 +1045,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
                     dwHoverTime: 0,
                 };
                 unsafe {
-                    let _ = TrackMouseEvent(&mut tme);
+                    let _ = TrackMouseEvent(&raw mut tme);
                 }
                 v.tracking.set(true);
             }
@@ -924,8 +1109,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             return LRESULT(1);
         }
         WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
-            let delta = ((wparam.0 >> 16) & 0xFFFF) as i16 as f64 / 120.0;
-            if msg == WM_MOUSEWHEEL && key_down(VK_CONTROL.0 as i32) {
+            let delta = f64::from(((wparam.0 >> 16) & 0xFFFF) as i16) / 120.0;
+            if msg == WM_MOUSEWHEEL && key_down(i32::from(VK_CONTROL.0)) {
                 post(UserEvent::EngineShortcut {
                     tab: v.tab,
                     name: if delta > 0.0 { "zoomIn" } else { "zoomOut" }.into(),
@@ -934,11 +1119,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             }
             // Wheel messages carry screen coordinates.
             let mut pt = POINT {
-                x: (lparam.0 & 0xFFFF) as i16 as i32,
-                y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+                x: i32::from((lparam.0 & 0xFFFF) as i16),
+                y: i32::from(((lparam.0 >> 16) & 0xFFFF) as i16),
             };
             unsafe {
-                let _ = ScreenToClient(hwnd, &mut pt);
+                let _ = ScreenToClient(hwnd, &raw mut pt);
             }
             // Three lines of ~38 px per notch, like other browsers on Windows.
             let px = delta * 3.0 * 38.0;
@@ -974,9 +1159,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             let down = matches!(msg, WM_KEYDOWN | WM_SYSKEYDOWN);
             let named = crate::win_keys::named_key(vk);
             // The character this key types without Shift (for Ctrl/Alt combinations).
-            let plain = unsafe { MapVirtualKeyW(vk as u32, MAPVK_VK_TO_CHAR) } & 0x7FFF;
-            let ctrl_or_alt = key_down(VK_CONTROL.0 as i32) || key_down(VK_MENU.0 as i32);
-            let altgr = key_down(VK_CONTROL.0 as i32) && key_down(VK_MENU.0 as i32);
+            let plain = unsafe { MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_CHAR) } & 0x7FFF;
+            let ctrl_or_alt = key_down(i32::from(VK_CONTROL.0)) || key_down(i32::from(VK_MENU.0));
+            let altgr = key_down(i32::from(VK_CONTROL.0)) && key_down(i32::from(VK_MENU.0));
             let key_text: Option<String> = named.map(str::to_string).or_else(|| {
                 (ctrl_or_alt && !altgr && plain != 0)
                     .then(|| char::from_u32(plain).map(|c| c.to_lowercase().to_string()))
@@ -1002,7 +1187,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             // Keys that type a character are sent from WM_CHAR (which knows the keyboard layout).
             if let Some(k) = key_text {
                 let key = match named {
-                    Some(n) => n.parse().map(Key::Named).unwrap_or(Key::Character(k)),
+                    Some(n) => n.parse().map_or(Key::Character(k), Key::Named),
                     None => Key::Character(k),
                 };
                 let state = if down { KeyState::Down } else { KeyState::Up };
@@ -1029,7 +1214,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             };
             let text = String::from_utf16_lossy(&units);
             // Control characters (Enter, Tab, Backspace, Ctrl+letter) were sent as key downs.
-            if text.chars().all(|c| c.is_control()) {
+            if text.chars().all(char::is_control) {
                 return LRESULT(0);
             }
             let scan = ((lparam.0 >> 16) & 0xFF) as u32;
@@ -1081,7 +1266,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_SIZE => {
             let mut r = RECT::default();
             unsafe {
-                let _ = GetClientRect(hwnd, &mut r);
+                let _ = GetClientRect(hwnd, &raw mut r);
             }
             let size = PhysicalSize::new(
                 (r.right - r.left).max(1) as u32,

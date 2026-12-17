@@ -45,7 +45,7 @@ fn writer() -> Option<Sender<Job>> {
 }
 
 /// Write a file atomically: a temp file next to it, then rename over it.
-fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
+pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
@@ -168,8 +168,7 @@ pub fn default_data_dir() -> PathBuf {
 pub fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0)
+        .map_or(0, |d| d.as_millis() as i64)
 }
 
 #[cfg(test)]

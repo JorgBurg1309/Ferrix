@@ -237,6 +237,18 @@ pub enum UserEvent {
     ServoNewWebView {
         tab: TabId,
     },
+    /// A Servo page asked for a dialog or file picker (`servo_engine::answer_controls`).
+    #[cfg(feature = "servo-engine")]
+    ServoControl {
+        tab: TabId,
+    },
+    /// A Servo tab could not load `url` (`reason`: Servo's text): show Ferrix's error page.
+    #[cfg(feature = "servo-engine")]
+    ServoNetError {
+        tab: TabId,
+        url: String,
+        reason: String,
+    },
     /// The page's address or history changed (engines without per-event callbacks).
     #[cfg(feature = "servo-engine")]
     EngineChanged {
@@ -253,6 +265,20 @@ pub enum UserEvent {
     EngineCrashed {
         tab: TabId,
         reason: String,
+    },
+    /// A link on one of Ferrix's own pages in a Servo tab leads to a web page: open it in the
+    /// engine web pages use (the page itself did not navigate).
+    #[cfg(feature = "servo-engine")]
+    LeaveInternal {
+        tab: TabId,
+        url: String,
+    },
+    /// A Servo tab started one of Ferrix's own pages a while ago: fall back to WebView2 if the
+    /// page has not reported `pageReady` (it did not start, or its bridge does not work).
+    #[cfg(feature = "servo-engine")]
+    InternalPageCheck {
+        tab: TabId,
+        url: String,
     },
     /// A browser shortcut pressed in a page the engine does not run our scripts in.
     #[cfg(feature = "servo-engine")]
@@ -279,6 +305,10 @@ struct DownloadOp {
 
 pub struct App {
     proxy: EventLoopProxy<UserEvent>,
+    /// Servo failed on one of Ferrix's own pages this session: draw them with WebView2 from now on.
+    servo_internal_failed: bool,
+    /// Servo tabs showing one of Ferrix's own pages that has not reported `pageReady` yet.
+    servo_page_pending: std::collections::HashSet<TabId>,
     pub windows: HashMap<WindowId, BrowserWindow>,
     profile: Profile,
     private_profile: Option<Profile>,
@@ -379,8 +409,7 @@ fn random_token() -> String {
         h.write_u128(
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos())
-                .unwrap_or(0),
+                .map_or(0, |d| d.as_nanos()),
         );
         h.write_u32(std::process::id());
         out.push_str(&format!("{:016x}", h.finish()));
@@ -408,20 +437,26 @@ pub fn page_init_script(token: &str) -> String {
     )
 }
 
+/// How long one of Ferrix's own pages may take in Servo to report `pageReady` before it is
+/// reloaded in WebView2.
+#[cfg(feature = "servo-engine")]
+const INTERNAL_PAGE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(6);
+
 /// Initialization script for the browser-UI webview.
 pub fn chrome_init_script(token: &str) -> String {
     SHORTCUTS_JS.replace("__RB_TOKEN__", token)
 }
 
 impl App {
-    pub fn new(proxy: EventLoopProxy<UserEvent>, data_dir: PathBuf) -> App {
+    /// `private_only`: the session starts with a private window only (`--private`), so it must
+    /// not write to the profile.
+    pub fn new(proxy: EventLoopProxy<UserEvent>, data_dir: PathBuf, private_only: bool) -> App {
         let profile = Profile::load(Storage::on_disk(&data_dir));
         let download_dir = profile
             .settings
             .download_dir
             .as_ref()
-            .map(PathBuf::from)
-            .unwrap_or_else(downloads::default_download_dir);
+            .map_or_else(downloads::default_download_dir, PathBuf::from);
         let web_context = WebContext::new(Some(data_dir.join("webview2")));
         let decisions: crate::nav_errors::SharedDecisions = Default::default();
         if let Ok(mut d) = decisions.lock() {
@@ -433,11 +468,13 @@ impl App {
         );
         blocker.set_privacy_signals(false, profile.settings.privacy_signals);
         blocker.set_privacy_signals(true, profile.settings.privacy_signals);
-        blocker.load_bundled();
+        blocker.load_bundled(data_dir.join(crate::blocker::FILTER_CACHE), !private_only);
         blocker.load_stats(profile.storage.load(crate::blocker::STATS_FILE));
         let clear_marker = data_dir.join("clear-site-data.pending");
         App {
             clear_at_start: clear_marker.exists(),
+            servo_internal_failed: false,
+            servo_page_pending: Default::default(),
             clear_marker,
             blocker,
             proxy,
@@ -977,7 +1014,7 @@ impl App {
         json!({
             "dark": self.is_dark(wid),
             "private": w.private,
-            "zoom": w.active_tab().map(|t| t.zoom).unwrap_or(1.0),
+            "zoom": w.active_tab().map_or(1.0, |t| t.zoom),
             "bookmarksBar": w.show_bookmarks_bar,
             "verticalTabs": w.vertical_tabs,
             "theme": self.profile.settings.theme.id(),
@@ -1303,13 +1340,13 @@ impl App {
         self.remember_env(private, &webview);
         let dir = self.download_dir.clone();
         let hooked = download_hook::attach(&webview, tab, self.proxy.clone(), move |suggested| {
-            let name = suggested
-                .file_name()
-                .map(|n| downloads::strip_dup_suffix(&n.to_string_lossy()))
-                .unwrap_or_else(|| "download".into());
+            let name = suggested.file_name().map_or_else(
+                || "download".into(),
+                |n| downloads::strip_dup_suffix(&n.to_string_lossy()),
+            );
             let dir = downloads::normalize_dir(&dir.borrow());
             let _ = std::fs::create_dir_all(&dir);
-            downloads::unique_path(&dir, &name, |p| p.exists())
+            downloads::unique_path(&dir, &name, std::path::Path::exists)
         });
         if let Err(e) = hooked {
             eprintln!("[app] download hook failed: {e}");
@@ -1355,11 +1392,17 @@ impl App {
         self.create_tab_with(wid, url, index, activate, kind, None)
     }
 
-    /// The engine for a new tab: internal pages always use WebView2 (they talk to the browser
-    /// over WebView2's message channel), and so do private windows; everything else the default
-    /// engine.
+    /// The engine for a new tab: Ferrix's own pages use Servo (setting "Render Ferrix pages with
+    /// Servo", see `internal_engine`), private windows WebView2; web pages the default engine.
     fn engine_for(&self, url: &str, private: bool) -> crate::engine::EngineKind {
         use crate::engine::{EngineKind, engine_allowed};
+        if url_util::is_internal(url) {
+            return crate::engine::internal_engine(
+                self.profile.settings.servo_internal_pages,
+                private,
+                self.servo_internal_failed,
+            );
+        }
         let default = self.profile.settings.default_engine;
         if engine_allowed(default, url, private) {
             default
@@ -1794,7 +1837,7 @@ impl App {
         r: crate::single_instance::Request,
     ) {
         let urls = self.resolve_inputs(&r.inputs, r.private);
-        eprintln!("[instance] request from another start: {urls:?}");
+        debug_log!("[instance] request from another start: {urls:?}");
         let wid = self
             .last_focused
             .filter(|w| self.windows.get(w).is_some_and(|w| !w.private))
@@ -1830,33 +1873,29 @@ impl App {
             .windows
             .get(&wid)
             .and_then(|w| w.tab(tab))
-            .map(|t| t.url.clone())
-            .unwrap_or_default();
+            .map_or_default(|t| t.url.clone());
         let saved = png.and_then(|png| {
             let dir = downloads::normalize_dir(&self.download_dir.borrow());
             std::fs::create_dir_all(&dir).ok()?;
             let name = crate::screenshot::file_name_now();
-            let path = downloads::unique_path(&dir, &name, |p| p.exists());
+            let path = downloads::unique_path(&dir, &name, std::path::Path::exists);
             std::fs::write(&path, &png).ok()?;
             Some((path, png.len() as u64))
         });
-        let text = match saved {
-            Some((path, size)) => {
-                eprintln!("[screenshot] saved {}", path.display());
-                let p = self.profile_mut(private);
-                let id = p
-                    .downloads
-                    .add_completed(&url, &path, size, crate::storage::now_ms());
-                p.downloads_dirty = true;
-                p.downloads_seen = true;
-                self.push_state_all(private);
-                self.refresh_downloads(private, Some(id));
-                "Screenshot saved to downloads"
-            }
-            None => {
-                eprintln!("[screenshot] failed");
-                "Could not take a screenshot"
-            }
+        let text = if let Some((path, size)) = saved {
+            debug_log!("[screenshot] saved {}", path.display());
+            let p = self.profile_mut(private);
+            let id = p
+                .downloads
+                .add_completed(&url, &path, size, crate::storage::now_ms());
+            p.downloads_dirty = true;
+            p.downloads_seen = true;
+            self.push_state_all(private);
+            self.refresh_downloads(private, Some(id));
+            "Screenshot saved to downloads"
+        } else {
+            eprintln!("[screenshot] failed");
+            "Could not take a screenshot"
         };
         if let Some(w) = self.windows.get_mut(&wid) {
             w.chrome_js(js_call("rb.notice", &json!(text)));
@@ -2001,10 +2040,10 @@ impl App {
                 let sf = w.window.scale_factor();
                 if let Some(r) = crate::frame::normal_bounds(w.hwnd()) {
                     sw.bounds = Some([
-                        r.left as f64 / sf,
-                        r.top as f64 / sf,
-                        (r.right - r.left) as f64 / sf,
-                        (r.bottom - r.top) as f64 / sf,
+                        f64::from(r.left) / sf,
+                        f64::from(r.top) / sf,
+                        f64::from(r.right - r.left) / sf,
+                        f64::from(r.bottom - r.top) / sf,
                     ]);
                 }
                 sw.maximized = w.window.is_maximized();
@@ -2013,7 +2052,8 @@ impl App {
         s
     }
 
-    /// Memory saver: a timer thread asks `memory_tick` to look for tabs to suspend.
+    /// Memory saver: a timer asks `memory_tick` to look for tabs to suspend, only while some
+    /// background tab may still need it (`memory_saver::arm`): no wake-ups when nothing can sleep.
     fn start_memory_saver(&self) {
         let proxy = self.proxy.clone();
         let minutes = self.profile.settings.memory_saver_minutes;
@@ -2021,14 +2061,10 @@ impl App {
         // check (at most a minute late).
         let every =
             crate::memory_saver::check_interval(crate::memory_saver::timeout(minutes.max(1)));
-        std::thread::spawn(move || {
-            loop {
-                std::thread::sleep(every);
-                if proxy.send_event(UserEvent::MemoryTick).is_err() {
-                    break;
-                }
-            }
+        crate::memory_saver::start_timer(every, move || {
+            proxy.send_event(UserEvent::MemoryTick).is_ok()
         });
+        crate::memory_saver::arm(true);
     }
 
     /// Show a tab's page in another engine (same tab: place, group and pin stay).
@@ -2063,11 +2099,25 @@ impl App {
             w.layout();
             w.sync_visibility();
         }
-        eprintln!("[engine] tab {id} now uses {}", kind.label());
+        debug_log!("[engine] tab {id} now uses {}", kind.label());
         self.after_change(wid);
         if active && let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(id)) {
             t.engine.focus();
         }
+    }
+
+    /// One of Ferrix's own pages did not work in Servo (`why`): reload it in WebView2, and draw
+    /// them with WebView2 for the rest of the session.
+    #[cfg(feature = "servo-engine")]
+    fn servo_internal_fallback(&mut self, wid: WindowId, tab: TabId, url: &str, why: &str) {
+        eprintln!("[servo] {url} failed in Servo ({why}); reloaded in WebView2");
+        self.servo_internal_failed = true;
+        self.servo_page_pending.remove(&tab);
+        if let Some(t) = self.windows.get_mut(&wid).and_then(|w| w.tab_mut(tab)) {
+            t.url = url.to_string();
+            t.error_url = None;
+        }
+        self.switch_engine(wid, tab, crate::engine::EngineKind::WebView2);
     }
 
     /// Close every remaining tab and window (before the engines shut down at exit).
@@ -2086,7 +2136,7 @@ impl App {
         let Some(req) = self.windows[&wid]
             .tab(opener)
             .and_then(|t| t.engine.servo())
-            .and_then(|s| s.take_new_webview_request())
+            .and_then(super::servo_engine::ServoTab::take_new_webview_request)
         else {
             return;
         };
@@ -2112,6 +2162,11 @@ impl App {
         let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab)) else {
             return;
         };
+        if url_util::is_internal(&t.url) {
+            let url = t.url.clone();
+            self.servo_internal_fallback(wid, tab, &url, reason);
+            return;
+        }
         let url = t.error_url.clone().unwrap_or_else(|| t.url.clone());
         let active = self.windows[&wid].active_tab().map(|t| t.id) == Some(tab);
         let blank = "about:blank";
@@ -2138,10 +2193,13 @@ impl App {
     fn memory_tick(&mut self) {
         let timeout = crate::memory_saver::timeout(self.profile.settings.memory_saver_minutes);
         if timeout.is_none() {
+            // Off: no more checks until the setting is turned on again.
+            crate::memory_saver::arm(false);
             return;
         }
         let now = std::time::Instant::now();
         let mut todo = Vec::new();
+        let mut later = false;
         for w in self.windows.values() {
             let active = w.tabs.active().map(|t| t.id);
             let minimized = w.window.is_minimized();
@@ -2161,9 +2219,13 @@ impl App {
                     && !t.engine.devtools_open()
                 {
                     todo.push(t.id);
+                } else if crate::memory_saver::may_suspend_later(&state) {
+                    later = true;
                 }
             }
         }
+        // Tabs asked to sleep now count too: if suspending one fails, the next check tries again.
+        crate::memory_saver::arm(later || !todo.is_empty());
         for id in todo {
             let Some(t) = self
                 .window_of_tab(id)
@@ -2401,30 +2463,29 @@ impl App {
             crate::wv2::finish_permission(id, false);
             return;
         };
-        match self
+        if let Some(d) = self
             .profile(self.is_private(wid))
             .permissions
             .get(&origin, kind)
         {
-            Some(d) => crate::wv2::finish_permission(id, d == Decision::Allow),
-            None => {
-                if let Some(w) = self.windows.get_mut(&wid) {
-                    let p = Pending {
-                        ids: vec![id],
-                        tab,
-                        origin: origin.clone(),
-                        kind,
-                    };
-                    // Another request for what the open prompt asks joins it.
-                    match &mut w.perm_open {
-                        Some(o) if o.tab == tab && o.origin == origin && o.kind == kind => {
-                            o.ids.push(id)
-                        }
-                        _ => crate::permissions::enqueue(&mut w.perm_queue, p),
+            crate::wv2::finish_permission(id, d == Decision::Allow);
+        } else {
+            if let Some(w) = self.windows.get_mut(&wid) {
+                let p = Pending {
+                    ids: vec![id],
+                    tab,
+                    origin: origin.clone(),
+                    kind,
+                };
+                // Another request for what the open prompt asks joins it.
+                match &mut w.perm_open {
+                    Some(o) if o.tab == tab && o.origin == origin && o.kind == kind => {
+                        o.ids.push(id);
                     }
+                    _ => crate::permissions::enqueue(&mut w.perm_queue, p),
                 }
-                self.show_permission_prompt(wid);
             }
+            self.show_permission_prompt(wid);
         }
     }
 
@@ -2645,8 +2706,7 @@ impl App {
                 .windows
                 .get_mut(&wid)
                 .and_then(|w| w.tab_mut(tab))
-                .map(|t| std::mem::take(&mut t.blocked_popups))
-                .unwrap_or_default();
+                .map_or_default(|t| std::mem::take(&mut t.blocked_popups));
             // Open what was blocked, like the site had been allowed all along.
             let mut idx = self.windows[&wid].tab_index(tab).map(|i| i + 1);
             for url in urls {
@@ -2658,15 +2718,17 @@ impl App {
     }
 
     /// Ask the engine for the installed extensions, for a ferrix://extensions tab.
+    /// The WebView2 that browser-data calls (extensions, cookies) for a tab go through: the tab's
+    /// own, or for a Servo tab (one of Ferrix's pages drawn by Servo) the window's toolbar, which
+    /// uses the same WebView2 profile.
+    fn data_webview(&self, tab: TabId) -> Option<&wry::WebView> {
+        let w = &self.windows[&self.window_of_tab(tab)?];
+        Some(w.tab(tab)?.engine.wv2().unwrap_or(&w.chrome))
+    }
+
     fn list_extensions(&self, tab: TabId) {
-        let Some(t) = self
-            .window_of_tab(tab)
-            .and_then(|w| self.windows[&w].tab(tab))
-        else {
-            return;
-        };
         let proxy = self.proxy.clone();
-        let Some(wv) = t.engine.wv2() else {
+        let Some(wv) = self.data_webview(tab) else {
             let _ = proxy.send_event(UserEvent::ExtensionsListed { tab, list: None });
             return;
         };
@@ -2711,15 +2773,11 @@ impl App {
             );
             return;
         }
-        let Some(t) = self
-            .window_of_tab(tab)
-            .and_then(|w| self.windows[&w].tab(tab))
-        else {
-            return;
-        };
         let proxy = self.proxy.clone();
         let p2 = path.clone();
-        let Some(wv) = t.engine.wv2() else { return };
+        let Some(wv) = self.data_webview(tab) else {
+            return;
+        };
         crate::wv2::add_extension(wv, &path, move |result| {
             let _ = proxy.send_event(UserEvent::ExtensionAdded {
                 tab,
@@ -2730,12 +2788,11 @@ impl App {
     }
 
     /// Send the sites that have cookies to a (settings) tab.
-    fn list_site_data(&self, wid: WindowId, tab: TabId) {
-        let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab)) else {
+    fn list_site_data(&self, _wid: WindowId, tab: TabId) {
+        let proxy = self.proxy.clone();
+        let Some(wv) = self.data_webview(tab) else {
             return;
         };
-        let proxy = self.proxy.clone();
-        let Some(wv) = t.engine.wv2() else { return };
         crate::wv2::list_cookie_domains(wv, move |domains| {
             let sites = crate::site_data::group(&domains);
             let _ = proxy.send_event(UserEvent::SiteDataList { tab, sites });
@@ -2814,14 +2871,14 @@ impl App {
         let active = w.active_tab();
         let state = json!({
             "tabs": w.tabs_json(),
-            "groups": w.groups.iter().map(|g| g.json()).collect::<Vec<_>>(),
+            "groups": w.groups.iter().map(super::tab_groups::TabGroup::json).collect::<Vec<_>>(),
             "activeId": active.map(|t| t.id),
-            "url": active.map(|t| t.display_url()).unwrap_or_default(),
-            "security": active.map(|t| self.security_of(private, t).id()).unwrap_or("none"),
+            "url": active.map_or_default(super::window::Tab::display_url),
+            "security": active.map_or("none", |t| self.security_of(private, t).id()),
             "canBack": active.is_some_and(|t| t.can_back),
             "canForward": active.is_some_and(|t| t.can_forward),
             "loading": active.is_some_and(|t| t.loading),
-            "zoom": active.map(|t| t.zoom).unwrap_or(1.0),
+            "zoom": active.map_or(1.0, |t| t.zoom),
             "popupsBlocked": active.map_or(0, |t| t.blocked_popups.len()),
             "readerable": active.is_some_and(|t| (t.readerable || t.reader) && crate::reader::available_for(&t.url)),
             "reader": active.is_some_and(|t| t.reader),
@@ -2853,7 +2910,7 @@ impl App {
             // why the other one can't open this page (Ferrix pages, private windows).
             "engineSwitch": crate::engine::EngineKind::Servo.available().then(|| {
                 use crate::engine::{EngineKind, engine_allowed};
-                let page = active.map(|t| t.error_url.as_deref().unwrap_or(&t.url)).unwrap_or("");
+                let page = active.map_or("", |t| t.error_url.as_deref().unwrap_or(&t.url));
                 let current = active.map_or(EngineKind::WebView2, |t| t.engine.kind());
                 let other = if current == EngineKind::Servo { EngineKind::WebView2 } else { EngineKind::Servo };
                 let can = active.is_some() && engine_allowed(other, page, private);
@@ -2861,7 +2918,7 @@ impl App {
                     "current": current,
                     "can": can,
                     "reason": if can { "" } else if private { "Private windows always use WebView2" }
-                        else { "This page always uses WebView2" },
+                        else { "Servo can't open this page" },
                 })
             }),
             // Bead (the blocker) pill: requests blocked on this page, or off for this site.
@@ -2935,11 +2992,11 @@ impl App {
     /// Canvas color of a page webview: web pages without a background of their own get
     /// white, as in every browser; internal pages the theme's color (no white flash).
     fn page_background(&self, wid: WindowId, url: &str) -> (u8, u8, u8, u8) {
-        if !url_util::is_internal(url) {
-            (255, 255, 255, 255)
-        } else {
+        if url_util::is_internal(url) {
             let (r, g, b) = crate::window::backdrop_rgb(self.is_dark(wid), self.is_private(wid));
             (r, g, b, 255)
+        } else {
+            (255, 255, 255, 255)
         }
     }
 
@@ -3005,6 +3062,7 @@ impl App {
             "spellCheck": s.spell_check,
             "memorySaver": crate::memory_saver::normalize(s.memory_saver_minutes),
             "defaultEngine": s.default_engine,
+            "servoInternalPages": s.servo_internal_pages,
             "servoAvailable": crate::engine::EngineKind::Servo.available(),
             "defaultBrowser": crate::win_register::is_default(),
             "registeredWithWindows": crate::win_register::is_registered(),
@@ -3076,6 +3134,14 @@ impl App {
                 }
                 crate::win_register::open_default_apps();
             }
+            "servoInternalPages" => {
+                // One setting for both kinds of window; it applies to pages opened from now on.
+                let on = value.as_bool().unwrap_or(true);
+                self.profile.settings.servo_internal_pages = on;
+                if let Some(p) = self.private_profile.as_mut() {
+                    p.settings.servo_internal_pages = on;
+                }
+            }
             "defaultEngine" => {
                 let kind = crate::engine::EngineKind::parse(value.as_str().unwrap_or(""));
                 // Like the memory saver, one setting for both kinds of window.
@@ -3096,6 +3162,7 @@ impl App {
                 if let Some(p) = self.private_profile.as_mut() {
                     p.settings.memory_saver_minutes = m;
                 }
+                crate::memory_saver::arm(true);
             }
             "spellCheck" => {
                 self.profile_mut(private).settings.spell_check = as_bool;
@@ -3221,9 +3288,14 @@ impl App {
         }
         // Cookies, cache and site storage (and saved passwords / autofill data when asked)
         // for the whole WebView2 profile.
-        if let Some(t) = self.windows.get(&wid).and_then(|w| w.active_tab()) {
+        if let Some(id) = self
+            .windows
+            .get(&wid)
+            .and_then(|w| w.active_tab())
+            .map(|t| t.id)
+        {
             let kinds = crate::wv2::clear_kinds(cookies, passwords, autofill);
-            if let Some(wv) = t.engine.wv2() {
+            if let Some(wv) = self.data_webview(id) {
                 crate::wv2::clear_browsing_data(wv, kinds, || {});
             }
         }
@@ -3277,8 +3349,9 @@ impl App {
     }
 
     /// The engine a tab should use to open `url` from the address bar: pages Servo cannot show
-    /// (Ferrix's own pages) go to WebView2; a tab on one of Ferrix's own pages opens web pages in
-    /// the default engine; otherwise the tab keeps its engine (the user may have chosen it).
+    /// go to WebView2; Ferrix's own pages use the engine for them (`engine_for`); a tab on one of
+    /// Ferrix's own pages opens web pages in the default engine; otherwise the tab keeps its engine
+    /// (the user may have chosen it).
     fn engine_for_tab_navigation(
         &self,
         t: &Tab,
@@ -3289,7 +3362,7 @@ impl App {
         if !crate::engine::engine_allowed(current, url, private) {
             return crate::engine::EngineKind::WebView2;
         }
-        if url_util::is_internal(&t.url) {
+        if url_util::is_internal(&t.url) || url_util::is_internal(url) {
             return self.engine_for(url, private);
         }
         current
@@ -3487,6 +3560,19 @@ impl App {
             #[cfg(feature = "servo-engine")]
             UserEvent::ServoWake => crate::servo_engine::spin(),
             #[cfg(feature = "servo-engine")]
+            UserEvent::ServoControl { tab } => {
+                if let Some(wid) = self.window_of_tab(tab) {
+                    let owner = self.windows[&wid].hwnd();
+                    crate::servo_engine::answer_controls(owner.0 as isize);
+                }
+            }
+            #[cfg(feature = "servo-engine")]
+            UserEvent::ServoNetError { tab, url, reason } => {
+                eprintln!("[servo] could not load {url}: {}", reason.trim());
+                let status = crate::nav_errors::servo_error_status(&reason);
+                self.show_error_page(tab, &url, status);
+            }
+            #[cfg(feature = "servo-engine")]
             UserEvent::ServoNewWebView { tab } => self.open_servo_popup(tab),
             #[cfg(feature = "servo-engine")]
             UserEvent::EngineChanged { tab } => {
@@ -3516,6 +3602,24 @@ impl App {
             #[cfg(feature = "servo-engine")]
             UserEvent::EngineCrashed { tab, reason } => self.on_engine_crashed(tab, &reason),
             #[cfg(feature = "servo-engine")]
+            UserEvent::LeaveInternal { tab, url } => {
+                if let Some(wid) = self.window_of_tab(tab) {
+                    self.navigate_tab(wid, tab, &url);
+                }
+            }
+            #[cfg(feature = "servo-engine")]
+            UserEvent::InternalPageCheck { tab, url } => {
+                if self.servo_page_pending.contains(&tab)
+                    && let Some(wid) = self.window_of_tab(tab)
+                    && self.windows[&wid].tab(tab).is_some_and(|t| {
+                        t.url == url && t.engine.kind() == crate::engine::EngineKind::Servo
+                    })
+                {
+                    let why = format!("no pageReady after {} s", INTERNAL_PAGE_TIMEOUT.as_secs());
+                    self.servo_internal_fallback(wid, tab, &url, &why);
+                }
+            }
+            #[cfg(feature = "servo-engine")]
             UserEvent::EngineShortcut { tab, name } => {
                 if let Some(wid) = self.window_of_tab(tab) {
                     self.shortcut(target, wid, &name);
@@ -3537,7 +3641,7 @@ impl App {
                     t.suspended = ok
                         && t.hidden_since.is_some()
                         && t.engine.wv2().is_some_and(crate::wv2::is_suspended);
-                    eprintln!("[memory-saver] tab {} suspended: {}", tab, t.suspended);
+                    debug_log!("[memory-saver] tab {} suspended: {}", tab, t.suspended);
                     self.push_state(wid);
                 }
             }
@@ -3595,7 +3699,7 @@ impl App {
                 self.send_to_tab(tab, json!({"type": "siteData", "sites": sites}));
             }
             UserEvent::PermissionRequest { tab, id, url, kind } => {
-                self.on_permission_request(tab, id, &url, kind)
+                self.on_permission_request(tab, id, &url, kind);
             }
             UserEvent::RemoteSuggestions {
                 window,
@@ -3621,11 +3725,9 @@ impl App {
                     .get(&from)
                     .and_then(|w| w.tab(tab))
                     .is_some_and(|t| t.pinned);
-                let zone = layout.as_ref().and_then(|l| {
-                    self.windows
-                        .get(&to)
-                        .and_then(|w| w.drop_zone(tab, pinned, l))
-                });
+                let zone = layout
+                    .as_ref()
+                    .and_then(|l| self.windows.get(&to).map(|w| w.drop_zone(tab, pinned, l)));
                 let (index, group) = zone.map_or((usize::MAX, None), |d| (d.index, d.group));
                 self.move_tab_to_window(from, to, tab, index, group);
             }
@@ -3658,8 +3760,7 @@ impl App {
                     let user = crate::wv2::new_window_user_initiated(tab, &url);
                     let opener = self.windows[&wid]
                         .tab(tab)
-                        .map(|t| t.url.clone())
-                        .unwrap_or_default();
+                        .map_or_default(|t| t.url.clone());
                     let allowed = url_util::site_key(&opener).is_some_and(|s| {
                         self.profile(private).settings.popups_allowed.contains(&s)
                     });
@@ -3688,7 +3789,7 @@ impl App {
     /// Execute a test-automation command (see automation.rs).
     fn automation(&mut self, target: &EventLoopWindowTarget<UserEvent>, cmd: automation::Command) {
         use automation::Command as C;
-        eprintln!("[automation] {cmd:?}");
+        debug_log!("[automation] {cmd:?}");
         let Some(wid) = self.focused_window() else {
             automation::log("no window");
             return;
@@ -3759,8 +3860,10 @@ impl App {
                             .output();
                         automation::log(&format!(
                             "record {out}: {}",
-                            r.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-                                .unwrap_or_else(|e| e.to_string())
+                            r.map_or_else(
+                                |e| e.to_string(),
+                                |o| String::from_utf8_lossy(&o.stdout).trim().to_string()
+                            )
                         ));
                     });
                 });
@@ -3787,7 +3890,7 @@ impl App {
             C::Msg(body) => match Msg::parse(&body) {
                 // Menu actions normally come from the popup webview.
                 Some((Msg::MenuAction { .. } | Msg::MenuClose, _)) => {
-                    self.handle_user_event(target, UserEvent::PopupIpc { window: wid, body })
+                    self.handle_user_event(target, UserEvent::PopupIpc { window: wid, body });
                 }
                 Some((m, _)) => self.handle_msg(target, wid, None, m),
                 None => automation::log(&format!("bad msg {body}")),
@@ -3914,6 +4017,22 @@ impl App {
         let Some(wid) = self.window_of_tab(tab) else {
             return;
         };
+        // A Servo tab starting one of Ferrix's own pages: watch that it reports `pageReady`.
+        #[cfg(feature = "servo-engine")]
+        if started
+            && url_util::is_internal(&url)
+            && self.windows[&wid]
+                .tab(tab)
+                .is_some_and(|t| t.engine.kind() == crate::engine::EngineKind::Servo)
+        {
+            self.servo_page_pending.insert(tab);
+            let proxy = self.proxy.clone();
+            let url = url.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(INTERNAL_PAGE_TIMEOUT);
+                let _ = proxy.send_event(UserEvent::InternalPageCheck { tab, url });
+            });
+        }
         if !started {
             crate::perf::mark(crate::perf::Mark::FirstPage);
             // Take the hover-card picture once the page had a moment to paint.
@@ -3930,9 +4049,10 @@ impl App {
             // A new document: typed form input of the old one is gone.
             t.form_dirty = false;
         }
-        // Our error page is loaded as an HTML string (about:blank); the tab keeps
-        // showing the address that failed.
-        let error_page = t.error_url.is_some() && (url.is_empty() || url.starts_with("about:"));
+        // Our error page is loaded as an HTML string (WebView2: about:blank, Servo: a data: URL);
+        // the tab keeps showing the address that failed.
+        let error_page = t.error_url.is_some()
+            && (url.is_empty() || url.starts_with("about:") || url.starts_with("data:text/html"));
         if t.error_pending && !error_page {
             // The end of the navigation the error page replaces (a cancelled one reports
             // the previous address): not a new page.
@@ -4835,7 +4955,7 @@ impl App {
         let zone = match (moved, at) {
             (true, "strip") => self.windows.get(&wid).and_then(|w| {
                 let pinned = w.tab(id).is_some_and(|t| t.pinned);
-                w.drop_zone(id, pinned, layout.as_ref()?)
+                Some(w.drop_zone(id, pinned, layout.as_ref()?))
             }),
             _ => None,
         };
@@ -5005,7 +5125,7 @@ impl App {
             "hasOthers": w.tabs.iter().any(|o| o.id != id && !o.pinned),
             "multi": w.tabs.len() > 1,
             "group": t.group,
-            "groups": w.groups.iter().map(|g| g.json()).collect::<Vec<_>>(),
+            "groups": w.groups.iter().map(super::tab_groups::TabGroup::json).collect::<Vec<_>>(),
             "dark": self.is_dark(wid),
             "private": w.private,
             "otherEngine": other_engine,
@@ -5096,7 +5216,7 @@ impl App {
         let x = origin.x + f64::from(req.x) / sf;
         let y = origin.y + f64::from(req.y) / sf;
         let state = json!({
-            "items": entries.iter().map(|e| e.json()).collect::<Vec<_>>(),
+            "items": entries.iter().map(super::page_menu::Entry::json).collect::<Vec<_>>(),
             "dark": self.is_dark(wid),
             "private": private,
         });
@@ -5303,8 +5423,11 @@ impl App {
                 layout,
             } => {
                 if let Some(w) = self.windows.get_mut(&wid) {
-                    let zone =
-                        zone_json(w.drop_zone(id, w.tab(id).is_some_and(|t| t.pinned), &layout));
+                    let zone = zone_json(Some(w.drop_zone(
+                        id,
+                        w.tab(id).is_some_and(|t| t.pinned),
+                        &layout,
+                    )));
                     w.chrome_js(format!("rb.dragZone({token},{seq},{zone})"));
                 }
             }
@@ -5618,6 +5741,8 @@ impl App {
                         t.favicon = favicon.or_else(|| url_util::default_favicon(&url));
                         t.has_document = true;
                         t.refresh_nav_state();
+                        // A page (in a background tab, maybe) the memory saver may look at.
+                        crate::memory_saver::arm(true);
                     }
                     self.update_history(wid, tab, true);
                     self.update_bookmark_favicon(wid, tab);
@@ -5648,6 +5773,11 @@ impl App {
                 }
             }
             Msg::HistoryReopen { id } => self.shortcut(target, wid, &format!("reopenClosed:{id}")),
+            Msg::PageReady => {
+                if let Some(tab) = from_tab {
+                    self.servo_page_pending.remove(&tab);
+                }
+            }
             Msg::NewtabData => {
                 if let Some(tab) = from_tab {
                     self.send_newtab_data(wid, tab);
@@ -5851,11 +5981,11 @@ impl App {
                         .remove(&id);
                     self.profile(false).save_settings();
                 }
-                if let Some(tab) = from_tab
-                    && let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab))
-                {
+                if let Some(tab) = from_tab {
                     let proxy = self.proxy.clone();
-                    let Some(wv) = t.engine.wv2() else { return };
+                    let Some(wv) = self.data_webview(tab) else {
+                        return;
+                    };
                     crate::wv2::change_extension(wv, &id, enable, move |ok| {
                         let _ = proxy.send_event(UserEvent::ExtensionChanged { tab, ok });
                     });
@@ -5893,10 +6023,8 @@ impl App {
                         .flat_map(|w| w.tabs.iter().map(|t| t.url.clone())),
                 );
                 let visited: Vec<&str> = visited.iter().map(String::as_str).collect();
-                if let Some(tab) = from_tab
-                    && let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab))
-                {
-                    if let Some(wv) = t.engine.wv2() {
+                if let Some(tab) = from_tab {
+                    if let Some(wv) = self.data_webview(tab) {
                         crate::wv2::delete_site_data(wv, &site, &visited);
                     }
                     // The list again, once the deletions went through.
@@ -6122,7 +6250,7 @@ impl App {
                     && let Some(wv) = t.engine.wv2()
                 {
                     if crate::wv2::show_print_ui(wv) {
-                        eprintln!("[print] print preview shown");
+                        debug_log!("[print] print preview shown");
                     } else {
                         let _ = wv.print();
                     }

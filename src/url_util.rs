@@ -341,6 +341,8 @@ pub fn host_for_display(display: &str) -> String {
 
 /// The https:// address to try instead of an http:// one (HTTPS-only mode). Local and
 /// private-network hosts are left alone: they rarely have certificates.
+// The `.local`-style checks compare host names (already lowercase), not file extensions.
+#[allow(clippy::case_sensitive_file_extension_comparisons)]
 pub fn https_upgrade(url: &str) -> Option<String> {
     let mut u = Url::parse(url).ok()?;
     if u.scheme() != "http" {
@@ -413,7 +415,7 @@ pub fn is_recordable(url: &str) -> bool {
     }
     matches!(
         Url::parse(url).map(|u| u.scheme().to_string()).as_deref(),
-        Ok("http") | Ok("https") | Ok("file")
+        Ok("http" | "https" | "file")
     )
 }
 

@@ -6,7 +6,7 @@ use std::hash::Hash;
 use std::time::{Duration, Instant};
 
 /// How long a Save As dialog may stay open before its pending mark is dropped.
-pub const PENDING_TTL: Duration = Duration::from_secs(10 * 60);
+pub const PENDING_TTL: Duration = Duration::from_mins(10);
 
 /// Tabs that showed a Save As dialog. Saving a PDF (or any non-HTML file) runs as a download;
 /// the download hook asks here whether to keep the user's chosen path instead of picking one in

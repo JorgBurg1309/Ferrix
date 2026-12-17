@@ -1,6 +1,10 @@
 //! Direct WebView2 API access for things wry does not expose
 //! (through the `webview2-com` bindings).
 
+// The functions here import the WebView2 COM bindings (hundreds of interfaces, handlers and
+// constants) with a glob, as the bindings are used.
+#![allow(clippy::wildcard_imports)]
+
 use crate::app::UserEvent;
 use crate::window::TabId;
 use tao::event_loop::EventLoopProxy;
@@ -20,7 +24,7 @@ pub fn default_user_agent(webview: &WebView) -> Option<String> {
         let settings = webview.webview().Settings().ok()?;
         let s2: ICoreWebView2Settings2 = settings.cast().ok()?;
         let mut ua = PWSTR::null();
-        s2.UserAgent(&mut ua).ok()?;
+        s2.UserAgent(&raw mut ua).ok()?;
         Some(take_pwstr(ua))
     }
 }
@@ -38,8 +42,8 @@ pub fn set_muted(webview: &WebView, muted: bool) {
 fn audio_state(w8: &ICoreWebView2_8) -> (bool, bool) {
     let (mut playing, mut muted) = (BOOL(0), BOOL(0));
     unsafe {
-        let _ = w8.IsDocumentPlayingAudio(&mut playing);
-        let _ = w8.IsMuted(&mut muted);
+        let _ = w8.IsDocumentPlayingAudio(&raw mut playing);
+        let _ = w8.IsMuted(&raw mut muted);
     }
     (playing.as_bool(), muted.as_bool())
 }
@@ -70,7 +74,7 @@ pub fn attach_audio(
                 }
                 Ok(())
             })),
-            &mut token,
+            &raw mut token,
         )?;
         w8.add_IsMutedChanged(
             &IsMutedChangedEventHandler::create(Box::new(move |sender, _| {
@@ -79,7 +83,7 @@ pub fn attach_audio(
                 }
                 Ok(())
             })),
-            &mut token,
+            &raw mut token,
         )?;
     }
     Ok(())
@@ -129,7 +133,7 @@ pub fn capture_preview(webview: &WebView, png: bool, done: impl FnOnce(Option<Ve
             s.Seek(0, STREAM_SEEK_SET, None).ok()?;
             loop {
                 let mut n = 0u32;
-                let _ = s.Read(buf.as_mut_ptr().cast(), buf.len() as u32, Some(&mut n));
+                let _ = s.Read(buf.as_mut_ptr().cast(), buf.len() as u32, Some(&raw mut n));
                 if n == 0 {
                     break;
                 }
@@ -272,7 +276,7 @@ pub fn attach_context_menu(
                 let _ = proxy.send_event(UserEvent::PageMenu(req));
                 Ok(())
             })),
-            &mut token,
+            &raw mut token,
         )?;
     }
     Ok(())
@@ -300,7 +304,7 @@ fn read_menu_request(
     unsafe {
         let t = args.ContextMenuTarget()?;
         let mut kind = COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND::default();
-        t.Kind(&mut kind)?;
+        t.Kind(&raw mut kind)?;
         let target = match kind {
             COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE => Target::Image,
             COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_SELECTED_TEXT => Target::SelectedText,
@@ -310,11 +314,11 @@ fn read_menu_request(
         };
         let flag = |f: &dyn Fn(*mut BOOL) -> windows::core::Result<()>| {
             let mut b = BOOL::default();
-            f(&mut b).map(|_| b.as_bool()).unwrap_or(false)
+            f(&raw mut b).is_ok_and(|()| b.as_bool())
         };
         let text = |f: &dyn Fn(*mut PWSTR) -> windows::core::Result<()>| {
             let mut s = PWSTR::null();
-            f(&mut s).ok().map(|_| take_pwstr(s))
+            f(&raw mut s).ok().map(|()| take_pwstr(s))
         };
         let editable = flag(&|b| t.IsEditable(b));
         let link = flag(&|b| t.HasLinkUri(b))
@@ -326,17 +330,17 @@ fn read_menu_request(
             .then(|| text(&|s| t.SelectionText(s)))
             .flatten();
         let mut at = windows::Win32::Foundation::POINT::default();
-        args.Location(&mut at)?;
+        args.Location(&raw mut at)?;
         let items = args.MenuItems()?;
         let mut count = 0u32;
-        items.Count(&mut count)?;
+        items.Count(&raw mut count)?;
         let mut native = Vec::new();
         for i in 0..count {
             let item = items.GetValueAtIndex(i)?;
             let mut k = COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND::default();
-            item.Kind(&mut k)?;
+            item.Kind(&raw mut k)?;
             let mut id = 0;
-            item.CommandId(&mut id)?;
+            item.CommandId(&raw mut id)?;
             native.push(NativeItem {
                 name: text(&|s| item.Name(s)).unwrap_or_default(),
                 label: text(&|s| item.Label(s)).unwrap_or_default(),
@@ -403,7 +407,7 @@ pub fn capture_page(
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
     fn shoot(core: &ICoreWebView2, params: String, done: Box<dyn FnOnce(Option<Vec<u8>>)>) {
         cdp_call(core, "Page.captureScreenshot", &params, move |answer| {
-            done(answer.as_deref().and_then(decode_capture))
+            done(answer.as_deref().and_then(decode_capture));
         });
     }
     let core = webview.webview();
@@ -457,7 +461,7 @@ pub fn attach_blocker(
                 COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
             )?,
             Err(_) => {
-                core.AddWebResourceRequestedFilter(&all, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?
+                core.AddWebResourceRequestedFilter(&all, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
             }
         }
         let env = core.cast::<ICoreWebView2_2>()?.Environment()?;
@@ -468,10 +472,10 @@ pub fn attach_blocker(
                     return Ok(());
                 };
                 let mut ctx = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
-                args.ResourceContext(&mut ctx)?;
+                args.ResourceContext(&raw mut ctx)?;
                 let request = args.Request()?;
                 let mut uri = PWSTR::null();
-                request.Uri(&mut uri)?;
+                request.Uri(&raw mut uri)?;
                 let uri = take_pwstr(uri);
                 if blocker.privacy_signals(private) && crate::privacy_signals::applies_to(&uri) {
                     let headers = request.Headers()?;
@@ -493,7 +497,7 @@ pub fn attach_blocker(
                 }
                 Ok(())
             })),
-            &mut token,
+            &raw mut token,
         )?;
     }
     Ok(())
@@ -529,9 +533,9 @@ pub fn attach_new_window_gesture(webview: &WebView, tab: TabId) -> windows::core
                     return Ok(());
                 };
                 let mut uri = PWSTR::null();
-                args.Uri(&mut uri)?;
+                args.Uri(&raw mut uri)?;
                 let mut user = BOOL::default();
-                args.IsUserInitiated(&mut user)?;
+                args.IsUserInitiated(&raw mut user)?;
                 NEW_WINDOW_GESTURE.with(|m| {
                     let mut m = m.borrow_mut();
                     if m.len() > 64 {
@@ -541,7 +545,7 @@ pub fn attach_new_window_gesture(webview: &WebView, tab: TabId) -> windows::core
                 });
                 Ok(())
             })),
-            &mut token,
+            &raw mut token,
         )?;
     }
     Ok(())
@@ -587,9 +591,9 @@ pub fn attach_permissions(
                     let _ = a3.SetSavesInProfile(false);
                 }
                 let mut uri = PWSTR::null();
-                args.Uri(&mut uri)?;
+                args.Uri(&raw mut uri)?;
                 let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
-                args.PermissionKind(&mut kind)?;
+                args.PermissionKind(&raw mut kind)?;
                 let deferral = args.GetDeferral()?;
                 let id = NEXT_PERMISSION_ID.with(|n| {
                     let id = n.get();
@@ -605,7 +609,7 @@ pub fn attach_permissions(
                 });
                 Ok(())
             })),
-            &mut token,
+            &raw mut token,
         )?;
     }
     Ok(())
@@ -646,11 +650,11 @@ pub fn list_cookie_domains(webview: &WebView, done: impl FnOnce(Vec<String>) + '
                 let mut out = Vec::new();
                 if let Some(list) = list {
                     let mut n = 0u32;
-                    let _ = list.Count(&mut n);
+                    let _ = list.Count(&raw mut n);
                     for i in 0..n {
                         if let Ok(c) = list.GetValueAtIndex(i) {
                             let mut d = PWSTR::null();
-                            if c.Domain(&mut d).is_ok() {
+                            if c.Domain(&raw mut d).is_ok() {
                                 out.push(take_pwstr(d));
                             }
                         }
@@ -691,13 +695,13 @@ pub fn delete_site_data(webview: &WebView, site: &str, visited: &[&str]) {
             &GetCookiesCompletedHandler::create(Box::new(move |_, list| {
                 if let Some(list) = list {
                     let mut n = 0u32;
-                    let _ = list.Count(&mut n);
+                    let _ = list.Count(&raw mut n);
                     for i in 0..n {
                         let Ok(c) = list.GetValueAtIndex(i) else {
                             continue;
                         };
                         let mut d = PWSTR::null();
-                        if c.Domain(&mut d).is_ok()
+                        if c.Domain(&raw mut d).is_ok()
                             && crate::site_data::belongs(&site, &take_pwstr(d))
                         {
                             let _ = m2.DeleteCookie(&c);
@@ -824,7 +828,7 @@ pub fn show_save_as(webview: &WebView, tab: crate::window::TabId) -> bool {
         };
         w25.ShowSaveAsUI(&ShowSaveAsUICompletedHandler::create(Box::new(
             move |_, result| {
-                eprintln!("[save-as] result {}", result.0);
+                debug_log!("[save-as] result {}", result.0);
                 if result != COREWEBVIEW2_SAVE_AS_UI_RESULT_SUCCESS {
                     crate::download_hook::cancel_save_as(tab);
                 }
@@ -858,18 +862,18 @@ pub fn attach_save_as(webview: &WebView, tab: crate::window::TabId) {
                     return Ok(());
                 };
                 let mut mime = PWSTR::null();
-                args.ContentMimeType(&mut mime)?;
+                args.ContentMimeType(&raw mut mime)?;
                 let mime = take_pwstr(mime);
                 let mut title = String::from("page");
                 if let Some(core) = sender {
                     let mut t = PWSTR::null();
-                    if core.DocumentTitle(&mut t).is_ok() {
+                    if core.DocumentTitle(&raw mut t).is_ok() {
                         title = take_pwstr(t);
                     }
                 }
                 let pdf = mime == "application/pdf";
                 let path = dir.join(crate::save_page::file_name(&title, pdf));
-                eprintln!("[save-as] {mime} -> {}", path.display());
+                debug_log!("[save-as] {mime} -> {}", path.display());
                 args.SetSuppressDefaultDialog(true)?;
                 args.SetAllowReplace(true)?;
                 args.SetKind(if pdf {
@@ -880,7 +884,7 @@ pub fn attach_save_as(webview: &WebView, tab: crate::window::TabId) {
                 args.SetSaveAsFilePath(&windows::core::HSTRING::from(path.as_os_str()))?;
                 Ok(())
             })),
-            &mut token,
+            &raw mut token,
         );
     }
 }
@@ -901,7 +905,7 @@ pub fn devtools_window(webview: &WebView) -> Option<windows::Win32::Foundation::
     unsafe extern "system" fn visit(hwnd: HWND, lp: LPARAM) -> windows::core::BOOL {
         let s = unsafe { &mut *(lp.0 as *mut Search) };
         let mut pid = 0u32;
-        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&raw mut pid)) };
         if pid != s.pid || !unsafe { IsWindowVisible(hwnd) }.as_bool() {
             return true.into();
         }
@@ -917,15 +921,15 @@ pub fn devtools_window(webview: &WebView) -> Option<windows::Win32::Foundation::
     unsafe {
         let core = webview.webview();
         let mut pid = 0u32;
-        core.BrowserProcessId(&mut pid).ok()?;
+        core.BrowserProcessId(&raw mut pid).ok()?;
         let mut url = PWSTR::null();
-        core.Source(&mut url).ok()?;
+        core.Source(&raw mut url).ok()?;
         let mut s = Search {
             pid,
             url: take_pwstr(url),
             found: None,
         };
-        let _ = EnumWindows(Some(visit), LPARAM(&mut s as *mut Search as isize));
+        let _ = EnumWindows(Some(visit), LPARAM(&raw mut s as isize));
         s.found
     }
 }
@@ -968,9 +972,9 @@ fn extension_info(
 ) -> Option<ExtensionInfo> {
     unsafe {
         let (mut id, mut name, mut on) = (PWSTR::null(), PWSTR::null(), BOOL::default());
-        e.Id(&mut id).ok()?;
-        e.Name(&mut name).ok()?;
-        e.IsEnabled(&mut on).ok()?;
+        e.Id(&raw mut id).ok()?;
+        e.Name(&raw mut name).ok()?;
+        e.IsEnabled(&raw mut on).ok()?;
         Some(ExtensionInfo {
             id: take_pwstr(id),
             name: take_pwstr(name),
@@ -991,7 +995,7 @@ pub fn list_extensions(webview: &WebView, done: impl FnOnce(Option<Vec<Extension
     let handler = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |hr, list| {
         let out = hr.ok().and(list).map(|list| unsafe {
             let mut n = 0u32;
-            let _ = list.Count(&mut n);
+            let _ = list.Count(&raw mut n);
             (0..n)
                 .filter_map(|i| list.GetValueAtIndex(i).ok())
                 .filter_map(|e| extension_info(&e))
@@ -1072,7 +1076,7 @@ pub fn change_extension(
         move |hr, list| {
             let ext = hr.ok().and(list).and_then(|list| unsafe {
                 let mut n = 0u32;
-                let _ = list.Count(&mut n);
+                let _ = list.Count(&raw mut n);
                 (0..n)
                     .filter_map(|i| list.GetValueAtIndex(i).ok())
                     .find(|e| extension_info(e).is_some_and(|info| info.id == id))
@@ -1159,7 +1163,7 @@ pub fn is_suspended(webview: &WebView) -> bool {
         webview
             .webview()
             .cast::<ICoreWebView2_3>()
-            .and_then(|w3| w3.IsSuspended(&mut s))
+            .and_then(|w3| w3.IsSuspended(&raw mut s))
             .is_ok()
             && s.as_bool()
     }
@@ -1185,7 +1189,8 @@ pub fn runtime_version() -> Option<String> {
     use webview2_com::Microsoft::Web::WebView2::Win32::GetAvailableCoreWebView2BrowserVersionString;
     let mut v = windows::core::PWSTR::null();
     unsafe {
-        GetAvailableCoreWebView2BrowserVersionString(windows::core::PCWSTR::null(), &mut v).ok()?;
+        GetAvailableCoreWebView2BrowserVersionString(windows::core::PCWSTR::null(), &raw mut v)
+            .ok()?;
     }
     if v.is_null() {
         return None;

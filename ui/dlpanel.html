@@ -19,7 +19,8 @@
   .status { font-size: var(--fs-xs); color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: var(--sp-0); }
   .status.err { color: var(--danger); }
   .bar { height: 3px; border-radius: var(--r-line); background: var(--border); margin-top: 5px; overflow: hidden; }
-  .bar > div { height: 100%; background: var(--accent); border-radius: var(--r-line); transition: width var(--dur-fade) var(--ease); }
+  /* Progress moves the full-width fill along (transform), clipped by the track. */
+  .bar > div { height: 100%; background: var(--accent); border-radius: var(--r-line); transition: transform var(--dur-fade) var(--ease); }
   .bar.indet > div { width: 30% !important; animation: fx-indet 1.2s linear infinite; }
   @keyframes fx-indet { from { transform: translateX(-100%); } to { transform: translateX(340%); } }
   :root.reduce-motion .bar.indet > div { animation: none; }
@@ -62,8 +63,9 @@
     if (active) {
       const pct = d.totalBytes ? Math.min(100, Math.round(d.receivedBytes * 100 / d.totalBytes)) : null;
       status = (d.state === "paused" ? "Paused, " : "") + fmtBytes(d.receivedBytes) + (d.totalBytes ? " of " + fmtBytes(d.totalBytes) : "");
-      status = '<div class="status">' + status + '</div><div class="bar' + (pct == null && d.state !== "paused" ? " indet" : "") +
-        '"><div style="width:' + (pct || 0) + '%"></div></div>';
+      const indet = pct == null && d.state !== "paused";
+      status = '<div class="status">' + status + '</div><div class="bar' + (indet ? " indet" : "") +
+        '"><div' + (indet ? "" : ' style="transform:translateX(' + ((pct || 0) - 100) + '%)"') + "></div></div>";
       acts = (d.state === "paused" ? btn("resume", "play", "Resume") : btn("pause", "pause", "Pause")) + btn("cancel", "close", "Cancel");
     } else if (d.state === "completed") {
       status = '<div class="status">' + (gone ? "Deleted" : fmtBytes(d.totalBytes || d.receivedBytes) + " · Done") + "</div>";

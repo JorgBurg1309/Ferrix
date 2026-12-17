@@ -103,14 +103,14 @@ impl Caps {
     };
 }
 
-/// Whether an engine can show this page. Ferrix's own pages (ferrix://, real form
-/// `http://ferrix.*/`) and `view-source:` need WebView2; Servo shows web pages and files.
+/// Whether an engine can show this page. `view-source:` and other special schemes need WebView2;
+/// Servo shows web pages, files and Ferrix's own pages (ferrix://, real form `http://ferrix.*/`).
 pub fn engine_can_open(kind: EngineKind, url: &str) -> bool {
     match kind {
         EngineKind::WebView2 => true,
         EngineKind::Servo => {
-            !crate::url_util::is_internal(url)
-                && (url.starts_with("http://")
+            crate::url_util::is_internal(url)
+                || (url.starts_with("http://")
                     || url.starts_with("https://")
                     || url.starts_with("file:")
                     || url.starts_with("data:")
@@ -122,6 +122,19 @@ pub fn engine_can_open(kind: EngineKind, url: &str) -> bool {
 /// Whether a tab may use this engine for `url`. Private windows always use WebView2: all Servo
 /// tabs share one in-memory cookie jar, so a private Servo tab would share sign-ins with normal
 /// Servo tabs.
+/// The engine for one of Ferrix's own pages: Servo when the setting is on, this build has Servo and
+/// Servo has not failed on an internal page this session; private windows always WebView2.
+pub fn internal_engine(servo_setting: bool, private: bool, servo_failed: bool) -> EngineKind {
+    if servo_setting
+        && !servo_failed
+        && engine_allowed(EngineKind::Servo, "http://ferrix.newtab/", private)
+    {
+        EngineKind::Servo
+    } else {
+        EngineKind::WebView2
+    }
+}
+
 pub fn engine_allowed(kind: EngineKind, url: &str, private: bool) -> bool {
     kind.available() && !(private && kind == EngineKind::Servo) && engine_can_open(kind, url)
 }
@@ -297,9 +310,20 @@ mod tests {
             "ferrix://settings",
             false
         ));
+        // Ferrix's own pages (real form): Servo can draw them, but not in private windows.
+        let settings = "http://ferrix.settings/";
+        assert_eq!(
+            super::engine_allowed(super::EngineKind::Servo, settings, false),
+            super::EngineKind::Servo.available()
+        );
         assert!(!super::engine_allowed(
             super::EngineKind::Servo,
-            "ferrix://settings",
+            settings,
+            true
+        ));
+        assert!(!super::engine_allowed(
+            super::EngineKind::Servo,
+            "view-source:https://a.b/",
             false
         ));
         assert_eq!(
@@ -309,6 +333,19 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn internal_pages_use_servo_unless_turned_off_failed_or_private() {
+        let servo = if EngineKind::Servo.available() {
+            EngineKind::Servo
+        } else {
+            EngineKind::WebView2
+        };
+        assert_eq!(internal_engine(true, false, false), servo);
+        assert_eq!(internal_engine(false, false, false), EngineKind::WebView2);
+        assert_eq!(internal_engine(true, true, false), EngineKind::WebView2);
+        assert_eq!(internal_engine(true, false, true), EngineKind::WebView2);
+    }
 
     #[test]
     fn parse_and_label() {
@@ -367,10 +404,8 @@ mod tests {
             EngineKind::Servo,
             "http://127.0.0.1:8765/page"
         ));
-        assert!(!engine_can_open(
-            EngineKind::Servo,
-            "http://ferrix.settings/"
-        ));
+        // Ferrix's own pages: Servo serves and draws them too.
+        assert!(engine_can_open(EngineKind::Servo, "http://ferrix.settings/"));
         assert!(!engine_can_open(
             EngineKind::Servo,
             "view-source:https://example.com/"

@@ -134,7 +134,7 @@ impl History {
     /// Case-insensitive search: every whitespace-separated word must appear in
     /// the title or URL. Empty query returns everything. Most recent first.
     pub fn search(&self, query: &str, limit: usize) -> Vec<&HistoryEntry> {
-        let words: Vec<String> = query.split_whitespace().map(|w| w.to_lowercase()).collect();
+        let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
         self.entries
             .iter()
             .filter(|e| {
@@ -162,29 +162,26 @@ impl History {
             if hidden.contains(&site) {
                 continue;
             }
-            match index.get(&site) {
-                Some(&i) => {
-                    let (tile, total, best) = &mut sites[i];
-                    *total += e.visit_count;
-                    if e.visit_count > *best {
-                        *best = e.visit_count;
-                        tile.url = e.url.clone();
-                        tile.title = e.title.clone();
-                        tile.favicon = e.favicon.clone().or(tile.favicon.take());
-                    } else if tile.favicon.is_none() {
-                        tile.favicon = e.favicon.clone();
-                    }
+            if let Some(&i) = index.get(&site) {
+                let (tile, total, best) = &mut sites[i];
+                *total += e.visit_count;
+                if e.visit_count > *best {
+                    *best = e.visit_count;
+                    tile.url = e.url.clone();
+                    tile.title = e.title.clone();
+                    tile.favicon = e.favicon.clone().or(tile.favicon.take());
+                } else if tile.favicon.is_none() {
+                    tile.favicon = e.favicon.clone();
                 }
-                None => {
-                    index.insert(site.clone(), sites.len());
-                    let tile = TopSite {
-                        site,
-                        url: e.url.clone(),
-                        title: e.title.clone(),
-                        favicon: e.favicon.clone(),
-                    };
-                    sites.push((tile, e.visit_count, e.visit_count));
-                }
+            } else {
+                index.insert(site.clone(), sites.len());
+                let tile = TopSite {
+                    site,
+                    url: e.url.clone(),
+                    title: e.title.clone(),
+                    favicon: e.favicon.clone(),
+                };
+                sites.push((tile, e.visit_count, e.visit_count));
             }
         }
         // Stable sort keeps recency order among equal totals.
