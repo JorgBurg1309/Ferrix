@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">Windows: version 1.0.0 · about 33 MB · Windows 10 and 11, 64-bit<br>
-Android: version 1.0.0 · about 17 MB · Android 8 or newer</p>
+Android: version 1.0.0 · about 43 MB · Android 8 or newer, 64-bit ARM</p>
 
 ![The Ferrix new tab page: a copper sun over teal waves behind the search box](docs/images/newtab.png)
 
