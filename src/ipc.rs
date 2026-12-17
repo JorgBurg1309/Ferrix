@@ -278,6 +278,10 @@ pub enum Msg {
     NewtabData,
     /// An internal page finished starting (common.js): its engine and bridge work.
     PageReady,
+    /// An internal page has drawn its first data; `at` is when (ms since 1970), for timing.
+    PageDrawn {
+        at: f64,
+    },
     /// Remove a site's tile from the new tab page.
     #[serde(rename = "newtab.hide")]
     NewtabHide {
@@ -461,6 +465,7 @@ impl Msg {
                 | Msg::SiteDataDelete { .. }
                 | Msg::NewtabData
                 | Msg::PageReady
+                | Msg::PageDrawn { .. }
                 | Msg::NewtabHide { .. }
                 | Msg::NewtabRestore { .. }
                 | Msg::NewtabSuggest { .. }

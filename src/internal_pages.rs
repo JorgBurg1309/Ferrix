@@ -49,6 +49,98 @@ pub fn asset(page: &str, path: &str) -> Option<(&'static str, &'static str)> {
     Some(("text/html", html))
 }
 
+/// The requests a Ferrix page sends while it loads that Ferrix answers at once (no waiting on
+/// WebView2 or the network), exactly as the page sends them. For Servo their answers go into the
+/// document itself (`servo_document`), so the page draws without a round trip.
+#[cfg_attr(not(feature = "servo-engine"), allow(dead_code))]
+pub fn initial_requests(page: &str) -> &'static [&'static str] {
+    match page {
+        // The shortcuts page asks for the new tab data only to receive the theme.
+        "newtab" | "shortcuts" => &[r#"{"cmd":"newtab.data"}"#],
+        "settings" => &[r#"{"cmd":"settings.get"}"#],
+        "history" => &[
+            r#"{"cmd":"history.query","query":""}"#,
+            r#"{"cmd":"history.closed"}"#,
+        ],
+        "bookmarks" => &[r#"{"cmd":"bookmarks.list"}"#],
+        "downloads" => &[r#"{"cmd":"downloads.list"}"#],
+        "engines" => &[r#"{"cmd":"engines.get"}"#],
+        _ => &[],
+    }
+}
+
+#[cfg_attr(not(feature = "servo-engine"), allow(dead_code))]
+const ASSET_LINKS: &str = r#"<link rel="stylesheet" href="/_rb/theme.css"><link rel="stylesheet" href="/_rb/common.css">"#;
+#[cfg_attr(not(feature = "servo-engine"), allow(dead_code))]
+const ASSET_SCRIPTS: &str =
+    r#"<script src="/_rb/icons.js"></script><script src="/_rb/common.js"></script>"#;
+
+thread_local! {
+    /// Built Servo documents by page (the static part; built on first use).
+    static SERVO_DOCS: std::cell::RefCell<std::collections::HashMap<String, std::rc::Rc<str>>> =
+        std::cell::RefCell::default();
+}
+
+/// A Ferrix page as one self-contained document for Servo: the theme, shared styles and scripts
+/// and the logo inline (each separate file would be another request through Servo's network
+/// thread and Ferrix's main thread), and `initial` - a JSON array of `{req, replies}`, the
+/// answers to the page's first requests - in `<script type="application/json"
+/// id="initial-data">`, which common.js answers those requests from. None for an unknown page.
+#[cfg_attr(not(feature = "servo-engine"), allow(dead_code))]
+pub fn servo_document(page: &str, initial: &str) -> Option<String> {
+    let base = SERVO_DOCS.with(|docs| {
+        if let Some(d) = docs.borrow().get(page) {
+            return Some(d.clone());
+        }
+        let Some(("text/html", html)) = asset(page, "/") else {
+            return None;
+        };
+        let logo = format!("data:image/svg+xml,{}", svg_data(LOGO_SVG));
+        let d: std::rc::Rc<str> = html
+            .replacen(
+                ASSET_LINKS,
+                &format!("<style>{THEME_CSS}</style><style>{COMMON_CSS}</style>"),
+                1,
+            )
+            .replacen(
+                ASSET_SCRIPTS,
+                &format!("<script>/*@MOTION@*/{ICONS_JS}</script><!--@INITIAL@--><script>{COMMON_JS}</script>"),
+                1,
+            )
+            .replace(r#"src="/_rb/logo.svg""#, &format!(r#"src="{logo}" data-logo"#))
+            .into();
+        docs.borrow_mut().insert(page.to_string(), d.clone());
+        Some(d)
+    })?;
+    // `<` never appears in JSON outside strings, so this keeps it valid and keeps "</script>"
+    // in a title or URL from ending the element.
+    let data = initial.replace('<', "\\u003c");
+    Some(
+        base.replacen(
+            "/*@MOTION@*/",
+            &motion_prelude(crate::frame::animations_enabled()),
+            1,
+        )
+        .replacen(
+            "<!--@INITIAL@-->",
+            &format!(r#"<script type="application/json" id="initial-data">{data}</script>"#),
+            1,
+        ),
+    )
+}
+
+/// SVG markup for a `data:` URL (only the characters that need escaping there).
+#[cfg_attr(not(feature = "servo-engine"), allow(dead_code))]
+fn svg_data(svg: &str) -> String {
+    inline_svg(svg)
+        .replace('%', "%25")
+        .replace('#', "%23")
+        .replace('"', "'")
+        .replace('<', "%3C")
+        .replace('>', "%3E")
+        .replace(['\n', '\r'], " ")
+}
+
 /// Inline the shared theme, icon set and logo into a UI document loaded with
 /// `with_html` (the window UI and the menu popup have no URL to fetch them from).
 pub fn compose(html: &str) -> String {
@@ -151,6 +243,50 @@ mod tests {
         assert!(motion_prelude(false).starts_with("if (true)"));
         assert!(motion_prelude(true).starts_with("if (false)"));
         assert!(compose("<script>//@ICONS@</script>").contains("reduce-motion"));
+    }
+
+    #[test]
+    fn servo_documents_are_self_contained() {
+        for page in [
+            "newtab",
+            "history",
+            "bookmarks",
+            "downloads",
+            "settings",
+            "shortcuts",
+            "extensions",
+            "engines",
+        ] {
+            let html = asset(page, "/").unwrap().1;
+            assert!(
+                html.contains(ASSET_LINKS) && html.contains(ASSET_SCRIPTS),
+                "{page}"
+            );
+            let doc =
+                servo_document(page, r#"[{"req":{"cmd":"x"},"replies":["</script>"]}]"#).unwrap();
+            assert!(
+                !doc.contains(r#"src="/_rb/"#) && !doc.contains(r#"href="/_rb/"#),
+                "{page} still loads a file"
+            );
+            assert!(
+                !doc.contains("@INITIAL@") && !doc.contains("@MOTION@"),
+                "{page}"
+            );
+            assert!(doc.contains(r#"id="initial-data">[{"req""#), "{page}");
+            assert!(
+                doc.contains("\\u003c/script>"),
+                "{page}: data must not end the element"
+            );
+            // Only the page's own scripts end a script element.
+            let ends = doc.matches("</script>").count();
+            assert_eq!(ends, html.matches("</script>").count() + 1, "{page}");
+        }
+        for page in ["newtab", "settings", "history", "shortcuts"] {
+            for req in initial_requests(page) {
+                assert!(crate::ipc::Msg::parse(req).is_some(), "{req}");
+            }
+        }
+        assert!(servo_document("nope", "[]").is_none());
     }
 
     #[test]

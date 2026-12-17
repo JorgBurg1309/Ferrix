@@ -5,24 +5,35 @@ if (/\bServo\//.test(navigator.userAgent)) document.documentElement.classList.ad
 
 // The bridge to Rust is the same on both engines: rb.send / window.ipc.postMessage out,
 // window.rbReceive in. WebView2 provides window.ipc; in Servo each message is a request to
-// /_rb/ipc on the page's own host, which Ferrix answers itself (servo_engine.rs). One at a time,
-// so messages arrive in order.
+// /_rb/ipc on the page's own host, which Ferrix answers itself (servo_engine.rs). Requests go
+// out at once, several at a time; the page's first data does not use it at all (fxInitial).
 if (!window.ipc) {
-  let queue = Promise.resolve();
   window.ipc = {
-    postMessage(s) {
-      const u = "/_rb/ipc?m=" + encodeURIComponent(s);
-      queue = queue.then(() => fetch(u, { cache: "no-store" }).catch(() => {}));
-    },
+    postMessage(s) { fetch("/_rb/ipc?m=" + encodeURIComponent(s), { cache: "no-store" }).catch(() => {}); },
   };
 }
+// The answers to the page's first requests, put into the document by Ferrix (Servo:
+// internal_pages::servo_document): [{req, replies}]. rb.send answers a matching request from here.
+const fxInitial = (() => {
+  const el = document.getElementById("initial-data");
+  try { return el ? JSON.parse(el.textContent) : []; } catch (_) { return []; }
+})();
 // :focus-within for engines without it (Servo): the class focus-within on the focused element's
 // ancestors (common.css and the pages pair each :focus-within rule with a .focus-within one).
 document.addEventListener("focusin", (e) => { for (let n = e.target; n && n.classList; n = n.parentElement) n.classList.add("focus-within"); });
 document.addEventListener("focusout", (e) => { for (let n = e.target; n && n.classList; n = n.parentElement) n.classList.remove("focus-within"); });
 
 const rb = {
-  send(msg) { window.ipc.postMessage(JSON.stringify(msg)); },
+  send(msg) {
+    const same = (e) => e.req.cmd === msg.cmd && Object.keys(msg).every((k) => JSON.stringify(msg[k]) === JSON.stringify(e.req[k]));
+    const i = fxInitial.findIndex(same);
+    if (i >= 0) {
+      const [e] = fxInitial.splice(i, 1);
+      e.replies.forEach((r) => window.rbReceive(r));
+      return;
+    }
+    window.ipc.postMessage(JSON.stringify(msg));
+  },
   handlers: {},
   on(type, fn) { rb.handlers[type] = fn; },
   esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); },
@@ -52,16 +63,28 @@ const rb = {
   debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; },
 };
 // Rust calls this with {type, ...}.
+const fxTheme = (theme) => {
+  document.documentElement.classList.toggle("dark", theme === "dark");
+  document.documentElement.classList.toggle("light", theme === "light");
+  document.documentElement.classList.toggle("private", theme === "private");
+};
+let fxDrawn = false;
 window.rbReceive = (msg) => {
   if (msg.theme) {
-    document.documentElement.classList.toggle("dark", msg.theme === "dark");
-    document.documentElement.classList.toggle("light", msg.theme === "light");
-    document.documentElement.classList.toggle("private", msg.theme === "private");
+    fxTheme(msg.theme);
     if (rb.tintIcons) rb.tintIcons();
   }
   const h = rb.handlers[msg.type];
   if (h) h(msg);
+  // The page has drawn its first data once the frame after this one starts: report when that
+  // was (ms since 1970), for the timing of pages in both engines (tools/page_timing.py).
+  if (!fxDrawn) {
+    fxDrawn = true;
+    requestAnimationFrame(() => requestAnimationFrame(() => rb.send({ cmd: "pageDrawn", at: Date.now() })));
+  }
 };
+// The theme of the first data at once, before anything is drawn.
+if (fxInitial[0] && fxInitial[0].replies[0] && fxInitial[0].replies[0].theme) fxTheme(fxInitial[0].replies[0].theme);
 
 // Shared page chrome: icon placeholders and a copper line tab icon for each internal page.
 (() => {
@@ -77,7 +100,8 @@ window.rbReceive = (msg) => {
     link.rel = "icon";
     link.href = "data:image/svg+xml," + encodeURIComponent(svg);
     document.head.appendChild(link);
-  } else if (page === "newtab") {
+  } else if (page === "newtab" && !document.documentElement.classList.contains("servo")) {
+    // (Servo shows no SVG icons; the toolbar draws the tab's icon for Ferrix pages.)
     const link = document.createElement("link");
     link.rel = "icon";
     link.href = "/_rb/logo-small.svg";
@@ -87,7 +111,7 @@ window.rbReceive = (msg) => {
   // light fringe): shift it by under a device pixel with relative positioning, never a transform.
   const snapLogos = () => {
     const dpr = devicePixelRatio || 1;
-    const els = document.querySelectorAll('img[src^="/_rb/logo"]');
+    const els = document.querySelectorAll('img[src^="/_rb/logo"], img[data-logo]');
     for (const el of els) { el.style.position = "relative"; el.style.left = el.style.top = "0px"; }
     for (const el of els) {
       const r = el.getBoundingClientRect();

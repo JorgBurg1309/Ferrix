@@ -142,6 +142,9 @@ pub struct BrowserWindow {
     pub fullscreen: bool,
     pub find: FindState,
     pub chrome_ready: bool,
+    /// Pages to open once the browser UI is ready (the startup window when its first tab uses
+    /// Servo: Servo starts on the UI thread and would hold the UI up).
+    pub pending_tabs: Vec<String>,
     pub show_bookmarks_bar: bool,
     /// Script calls queued until the chrome webview reports ready.
     pub pending_chrome_js: Vec<String>,
@@ -260,17 +263,9 @@ impl BrowserWindow {
 
     /// Position the chrome and all tab webviews for the current window size.
     pub fn layout(&self) {
-        use wry::WebViewExtWindows;
         let _ = self.chrome.set_bounds(self.chrome_rect());
         let _ = self.chrome.set_visible(!self.fullscreen);
-        let size = self.window.inner_size();
-        // The UI draws the window buttons itself, so it covers the whole client area.
-        crate::frame::clip_child(
-            self.chrome.hwnd(),
-            size.width as i32,
-            size.height as i32,
-            None,
-        );
+        self.clip_chrome();
         let rect = self.content_rect();
         for t in self.tabs.iter() {
             #[cfg(feature = "servo-engine")]
@@ -279,6 +274,44 @@ impl BrowserWindow {
             }
             t.engine.set_bounds(rect);
         }
+    }
+
+    /// The browser-UI webview covers the whole client area (it draws the window buttons
+    /// itself), below the page webviews. While a Servo page is shown, its area is cut out of it.
+    ///
+    /// WebView2 draws through DirectComposition, and DWM puts that above what ordinary child
+    /// windows present, whatever their order: the UI webview's layer covered Servo's page window
+    /// (fully without Mica; with Mica its see-through layer still let only about half of the page
+    /// through, so Servo pages looked darker in dark mode and washed out in light mode). WebView2
+    /// page tabs are composited themselves and are not affected. See DECISIONS.md.
+    pub fn clip_chrome(&self) {
+        use wry::WebViewExtWindows;
+        let size = self.window.inner_size();
+        #[cfg(feature = "servo-engine")]
+        let hole = self
+            .tabs
+            .active()
+            .filter(|t| t.engine.servo().is_some() && !self.fullscreen)
+            .map(|_| {
+                let scale = self.window.scale_factor();
+                let r = self.content_rect();
+                let p: wry::dpi::PhysicalPosition<i32> = r.position.to_physical(scale);
+                let s: wry::dpi::PhysicalSize<i32> = r.size.to_physical(scale);
+                windows::Win32::Foundation::RECT {
+                    left: p.x,
+                    top: p.y,
+                    right: p.x + s.width,
+                    bottom: p.y + s.height,
+                }
+            });
+        #[cfg(not(feature = "servo-engine"))]
+        let hole = None;
+        crate::frame::clip_child(
+            self.chrome.hwnd(),
+            size.width as i32,
+            size.height as i32,
+            hole,
+        );
     }
 
     pub fn active_tab(&self) -> Option<&Tab> {
@@ -311,6 +344,7 @@ impl BrowserWindow {
     /// Hidden pages also get a low memory target, and their hidden time is tracked for the memory
     /// saver; a suspended page wakes up by itself when shown.
     pub fn sync_visibility(&mut self) {
+        self.clip_chrome();
         let active = self.tabs.active().map(|t| t.id);
         let minimized = self.window.is_minimized();
         for t in self.tabs.iter_mut() {

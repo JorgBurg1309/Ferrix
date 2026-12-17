@@ -9,3 +9,4 @@ tools/__pycache__/
 # Local configuration
 .env.local
 .claude/settings.local.json
+/tools/wgc/target/

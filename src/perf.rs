@@ -44,3 +44,15 @@ pub fn mark(m: Mark) {
         }
     }
 }
+
+/// Whether timing lines are printed (debug builds, or FERRIX_PERF set).
+pub fn enabled() -> bool {
+    cfg!(debug_assertions) || std::env::var_os("FERRIX_PERF").is_some()
+}
+
+/// Print a named moment ("[perf] <name> <ms since start> ms"), every time it happens.
+pub fn mark_named(name: &str) {
+    if enabled() {
+        eprintln!("[perf] {name} {} ms", elapsed_ms());
+    }
+}

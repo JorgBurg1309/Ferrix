@@ -133,6 +133,7 @@ fn main() {
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     app::cleanup_stale_private_dirs();
     let mut app = App::new(event_loop.create_proxy(), data_dir, private);
+    app.warm_up_engines();
     automation::start(event_loop.create_proxy());
     let proxy = event_loop.create_proxy();
     server.serve(move |r| {

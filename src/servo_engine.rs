@@ -65,6 +65,40 @@ thread_local! {
     /// Dialogs and file pickers pages asked for, with the page's site, until the app answers
     /// them (`answer_controls`) outside Servo's callbacks.
     static CONTROLS: RefCell<Vec<(String, EmbedderControl)>> = const { RefCell::new(Vec::new()) };
+    /// Ferrix pages whose document waits for its first data from the app (`answer_page`).
+    static PAGE_LOADS: RefCell<HashMap<u64, (String, WebResourceLoad)>> = RefCell::new(HashMap::new());
+}
+
+/// Send the document of a Ferrix page Servo asked for (`UserEvent::ServoPageRequest`), with
+/// `initial` - the answers to its first requests, JSON - inside it (internal_pages::servo_document).
+pub fn answer_page(id: u64, initial: &str) {
+    let Some((page, load)) = PAGE_LOADS.with(|p| p.borrow_mut().remove(&id)) else {
+        return;
+    };
+    let url = load.request().url.clone();
+    let Some(doc) = crate::internal_pages::servo_document(&page, initial) else {
+        return;
+    };
+    crate::perf::mark_named(&format!("servo page {page} served"));
+    let mut headers = wry::http::HeaderMap::new();
+    for (k, v) in [
+        ("content-type", "text/html; charset=utf-8"),
+        ("x-frame-options", "DENY"),
+        (
+            "content-security-policy",
+            "frame-ancestors 'none'; default-src 'self' 'unsafe-inline'; img-src * data:",
+        ),
+        ("cache-control", "no-store"),
+    ] {
+        headers.insert(k, wry::http::HeaderValue::from_static(v));
+    }
+    let response = servo::WebResourceResponse::new(url)
+        .status_code(wry::http::StatusCode::OK)
+        .status_message(b"OK".to_vec())
+        .headers(headers);
+    let mut intercepted = load.intercept(response);
+    intercepted.send_body_data(doc.into_bytes());
+    intercepted.finish();
 }
 
 /// The title of Servo's own page for a failed load (resources/neterror.html), which Ferrix
@@ -155,6 +189,44 @@ pub fn shutdown() {
     }
 }
 
+/// Create and drop a Direct3D 11 device on a background thread. Servo has to start on the UI
+/// thread, and its first rendering context loaded Direct3D and the graphics driver there
+/// (about 130 ms in which the browser UI could not finish loading); after this, that part is
+/// done before the first Servo tab needs it.
+pub fn warm_up_gpu() {
+    std::thread::Builder::new()
+        .name("gpu-warm-up".into())
+        .spawn(|| {
+            use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_HARDWARE;
+            use windows::Win32::Graphics::Direct3D11::{
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11CreateDevice,
+            };
+            let t = std::time::Instant::now();
+            let mut device = None;
+            let ok = unsafe {
+                D3D11CreateDevice(
+                    None,
+                    D3D_DRIVER_TYPE_HARDWARE,
+                    windows::Win32::Foundation::HMODULE::default(),
+                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                    None,
+                    D3D11_SDK_VERSION,
+                    Some(&raw mut device),
+                    None,
+                    None,
+                )
+            }
+            .is_ok();
+            drop(device);
+            crate::perf::mark_named(&format!(
+                "gpu warm-up {} in {} ms",
+                if ok { "done" } else { "failed" },
+                t.elapsed().as_millis()
+            ));
+        })
+        .ok();
+}
+
 /// The shared Servo instance (started on first use).
 fn servo(proxy: &EventLoopProxy<UserEvent>) -> Servo {
     if let Some(s) = SERVO.with(|s| s.borrow().clone()) {
@@ -164,6 +236,7 @@ fn servo(proxy: &EventLoopProxy<UserEvent>) -> Servo {
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     register_class();
     let t = std::time::Instant::now();
+    crate::perf::mark_named("servo start");
     let s = ServoBuilder::default()
         .event_loop_waker(Box::new(Waker))
         .build();
@@ -173,6 +246,7 @@ fn servo(proxy: &EventLoopProxy<UserEvent>) -> Servo {
         t.elapsed().as_millis()
     );
     SERVO.with(|slot| *slot.borrow_mut() = Some(s.clone()));
+    crate::perf::mark_named("servo started");
     s
 }
 
@@ -191,7 +265,11 @@ struct View {
     swallow_char: Cell<bool>,
     /// Automation: paste the next painted frame into this screenshot file at (x, y).
     capture: RefCell<Option<(String, i64, i64)>>,
+    shared: Rc<Shared>,
 }
+
+/// Timer (child window) that shows a page whose content never reported ready (`content_ready`).
+const SHOW_TIMER: usize = 1;
 
 /// Page state shared between a tab and its delegate.
 struct Shared {
@@ -205,11 +283,45 @@ struct Shared {
     /// The address the browser itself asked this tab to load last (`load_url`), which
     /// `request_navigation` lets through even from one of Ferrix's own pages.
     expect: RefCell<Option<String>>,
-    /// Servo has painted a frame for this tab; until then its window stays hidden (the browser
-    /// window's backdrop shows through, in the theme's color) so a new tab never flashes white.
+    /// Servo has painted a frame with the page's content for this tab; until then its window
+    /// stays hidden (the browser window's backdrop shows through, in the theme's color), so a new
+    /// tab never flashes an empty frame.
     painted: Cell<bool>,
+    /// The page has content to show (`content_ready`); frames before it are empty.
+    content: Cell<bool>,
+    /// Servo has drawn at least one frame (maybe before `content`).
+    framed: Cell<bool>,
     /// The browser wants the tab shown (applied at the first frame).
     want_visible: Cell<bool>,
+}
+
+impl Shared {
+    /// The page has something to show: show the window at its next frame, or now if Servo has
+    /// already drawn one (and may not draw another soon).
+    fn content_ready(&self) {
+        if self.content.replace(true) {
+            return;
+        }
+        if self.framed.get() {
+            self.show_first_frame();
+            unsafe {
+                let _ = InvalidateRect(Some(HWND(self.hwnd as _)), None, false);
+            }
+        }
+    }
+
+    /// Show the window for its first frame with content (if the browser wants it shown).
+    fn show_first_frame(&self) {
+        if self.painted.replace(true) {
+            return;
+        }
+        crate::perf::mark_named("servo first content frame");
+        if self.want_visible.get() {
+            unsafe {
+                let _ = ShowWindow(HWND(self.hwnd as _), SW_SHOWNA);
+            }
+        }
+    }
 }
 
 /// A tab rendered by Servo.
@@ -278,6 +390,7 @@ impl ServoTab {
             }
         };
         let _ = ctx.make_current();
+        crate::perf::mark_named("servo context");
         let shared = Rc::new(Shared {
             tab,
             private,
@@ -287,6 +400,8 @@ impl ServoTab {
             url: RefCell::new(String::new()),
             expect: RefCell::new(None),
             painted: Cell::new(false),
+            content: Cell::new(false),
+            framed: Cell::new(false),
             want_visible: Cell::new(false),
         });
         let delegate = Rc::new(Delegate {
@@ -306,6 +421,7 @@ impl ServoTab {
             .hidpi_scale_factor(Scale::new(scale as f32))
             .delegate(delegate)
             .build();
+        crate::perf::mark_named("servo webview");
         // Servo's dark theme turns the default text light but leaves the page white (unreadable
         // on pages without their own colors), so Servo tabs always ask for the light style.
         let _ = dark;
@@ -323,6 +439,7 @@ impl ServoTab {
                     high_surrogate: Cell::new(None),
                     swallow_char: Cell::new(false),
                     capture: RefCell::new(None),
+                    shared: shared.clone(),
                 }),
             )
         });
@@ -648,10 +765,14 @@ struct Delegate {
 impl WebViewDelegate for Delegate {
     fn notify_new_frame_ready(&self, _: WebView) {
         let hwnd = HWND(self.shared.hwnd as _);
-        if !self.shared.painted.replace(true) && self.shared.want_visible.get() {
+        if !self.shared.framed.replace(true) {
+            // Safety net: a page that never reports content (an empty pop-up) is shown anyway.
             unsafe {
-                let _ = ShowWindow(hwnd, SW_SHOWNA);
+                SetTimer(Some(hwnd), SHOW_TIMER, 400, None);
             }
+        }
+        if self.shared.content.get() {
+            self.shared.show_first_frame();
         }
         unsafe {
             let _ = InvalidateRect(Some(hwnd), None, false);
@@ -699,12 +820,21 @@ impl WebViewDelegate for Delegate {
                     url,
                 });
             }
-            LoadStatus::Complete => post(UserEvent::PageLoad {
-                tab,
-                started: false,
-                url,
-            }),
-            LoadStatus::HeadParsed => {}
+            LoadStatus::Complete => {
+                self.shared.content_ready();
+                post(UserEvent::PageLoad {
+                    tab,
+                    started: false,
+                    url,
+                });
+            }
+            // A web page may draw its first content from here on; Ferrix's own pages are whole
+            // documents with their data inside, shown once complete (a frame later).
+            LoadStatus::HeadParsed => {
+                if !crate::url_util::is_internal(&url) {
+                    self.shared.content_ready();
+                }
+            }
         }
     }
     fn notify_history_changed(&self, _: WebView, _: Vec<url::Url>, _: usize) {
@@ -813,6 +943,27 @@ impl WebViewDelegate for Delegate {
 /// same handler as WebView2's custom protocol), and `/_rb/ipc` messages from the page in this tab.
 fn serve_internal(shared: &Shared, load: WebResourceLoad) {
     let req = load.request();
+    // A page's document: the app adds the page's first data (`answer_page`), one hop on this
+    // thread instead of a request per message after the page has started.
+    if req.is_for_main_frame && matches!(req.url.path(), "/" | "" | "/index.html") {
+        let page = req
+            .url
+            .host_str()
+            .and_then(|h| h.strip_prefix("ferrix."))
+            .unwrap_or_default()
+            .to_string();
+        if crate::internal_pages::servo_document(&page, "[]").is_some() {
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+            let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            PAGE_LOADS.with(|p| p.borrow_mut().insert(id, (page.clone(), load)));
+            post(UserEvent::ServoPageRequest {
+                tab: shared.tab,
+                page,
+                id,
+            });
+            return;
+        }
+    }
     let (status, headers, body) = if req.url.path() == "/_rb/ipc" {
         // Only the page this tab shows may talk to the browser: a web page can request this
         // address too, but it is never the tab's page while it runs.
@@ -1026,6 +1177,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             return LRESULT(0);
         }
         WM_ERASEBKGND => return LRESULT(1),
+        WM_TIMER if wparam.0 == SHOW_TIMER => {
+            unsafe {
+                let _ = KillTimer(Some(hwnd), SHOW_TIMER);
+            }
+            v.shared.show_first_frame();
+            return LRESULT(0);
+        }
         WM_SETCURSOR if (lparam.0 & 0xFFFF) as u32 == HTCLIENT => {
             unsafe {
                 if let Ok(c) = LoadCursorW(None, cursor_id(v.cursor.get())) {

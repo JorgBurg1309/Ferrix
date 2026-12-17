@@ -129,6 +129,27 @@ pub fn start(proxy: EventLoopProxy<UserEvent>) {
                     ));
                     continue;
                 }
+                "capture" => {
+                    // `capture name`: the window as DWM composes it (Windows Graphics Capture,
+                    // tools/wgc), GPU child windows such as Servo's included; no overlay, and the
+                    // window does not have to be in front.
+                    let out = if arg.contains('/') {
+                        format!("{arg}.png")
+                    } else {
+                        format!("shots/{arg}.png")
+                    };
+                    let st = std::process::Command::new("tools/wgc/target/release/wgc.exe")
+                        .arg(&out)
+                        .output();
+                    log(&format!(
+                        "capture {out}: {}",
+                        st.map_or_else(
+                            |e| e.to_string(),
+                            |o| String::from_utf8_lossy(&o.stdout).trim().to_string()
+                        )
+                    ));
+                    continue;
+                }
                 "shot" | "screen" | "screen-inactive" => {
                     // `shot name` → shots/name.png; `shot dir/name` → dir/name.png
                     let out = if arg.contains('/') {

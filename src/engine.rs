@@ -405,7 +405,10 @@ mod tests {
             "http://127.0.0.1:8765/page"
         ));
         // Ferrix's own pages: Servo serves and draws them too.
-        assert!(engine_can_open(EngineKind::Servo, "http://ferrix.settings/"));
+        assert!(engine_can_open(
+            EngineKind::Servo,
+            "http://ferrix.settings/"
+        ));
         assert!(!engine_can_open(
             EngineKind::Servo,
             "view-source:https://example.com/"

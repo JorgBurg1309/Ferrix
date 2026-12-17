@@ -242,6 +242,14 @@ pub enum UserEvent {
     ServoControl {
         tab: TabId,
     },
+    /// A Servo tab asks for the document of a Ferrix page: answer with its first data
+    /// (`servo_engine::answer_page`).
+    #[cfg(feature = "servo-engine")]
+    ServoPageRequest {
+        tab: TabId,
+        page: String,
+        id: u64,
+    },
     /// A Servo tab could not load `url` (`reason`: Servo's text): show Ferrix's error page.
     #[cfg(feature = "servo-engine")]
     ServoNetError {
@@ -309,6 +317,13 @@ pub struct App {
     servo_internal_failed: bool,
     /// Servo tabs showing one of Ferrix's own pages that has not reported `pageReady` yet.
     servo_page_pending: std::collections::HashSet<TabId>,
+    /// While a Ferrix page's first data is collected for its document (`initial_page_data`): the
+    /// tab and the messages `send_to_tab` would have sent it.
+    page_capture: std::cell::RefCell<Option<(TabId, Vec<serde_json::Value>)>>,
+    /// When a tab started loading a Ferrix page (ms since 1970), until it reports `pageDrawn`.
+    page_started: HashMap<TabId, f64>,
+    /// The session to restore once the first window's browser UI is ready (`startup`).
+    pending_restore: Option<(WindowId, Vec<crate::session::SessionWindow>)>,
     pub windows: HashMap<WindowId, BrowserWindow>,
     profile: Profile,
     private_profile: Option<Profile>,
@@ -475,6 +490,9 @@ impl App {
             clear_at_start: clear_marker.exists(),
             servo_internal_failed: false,
             servo_page_pending: Default::default(),
+            page_capture: std::cell::RefCell::default(),
+            page_started: HashMap::new(),
+            pending_restore: None,
             clear_marker,
             blocker,
             proxy,
@@ -733,6 +751,7 @@ impl App {
             fullscreen: false,
             find: FindState::default(),
             chrome_ready: false,
+            pending_tabs: Vec::new(),
             show_bookmarks_bar: self.profile(private).settings.show_bookmarks_bar,
             pending_chrome_js: Vec::new(),
             popup: None,
@@ -1392,6 +1411,19 @@ impl App {
         self.create_tab_with(wid, url, index, activate, kind, None)
     }
 
+    /// Load what Servo's first tab needs from the GPU side off the UI thread, while the window
+    /// and its UI start (only when Servo will be used: Ferrix pages or the default engine).
+    #[cfg_attr(not(feature = "servo-engine"), allow(clippy::unused_self))]
+    pub fn warm_up_engines(&self) {
+        #[cfg(feature = "servo-engine")]
+        {
+            let s = &self.profile.settings;
+            if s.servo_internal_pages || s.default_engine == crate::engine::EngineKind::Servo {
+                crate::servo_engine::warm_up_gpu();
+            }
+        }
+    }
+
     /// The engine for a new tab: Ferrix's own pages use Servo (setting "Render Ferrix pages with
     /// Servo", see `internal_engine`), private windows WebView2; web pages the default engine.
     fn engine_for(&self, url: &str, private: bool) -> crate::engine::EngineKind {
@@ -1422,6 +1454,7 @@ impl App {
         kind: crate::engine::EngineKind,
         opener: Option<OpenerRequest>,
     ) -> Option<Box<dyn crate::engine::Engine>> {
+        self.start_page_timer(tab, url);
         #[cfg(feature = "servo-engine")]
         if kind == crate::engine::EngineKind::Servo {
             use crate::engine::Engine;
@@ -1562,6 +1595,7 @@ impl App {
     }
 
     pub fn close_tab(&mut self, wid: WindowId, id: TabId) {
+        self.page_started.remove(&id);
         self.hide_hovercard(wid);
         let Some(w) = self.windows.get_mut(&wid) else {
             return;
@@ -2252,7 +2286,6 @@ impl App {
         self.start_memory_saver();
         if urls.is_empty() && !private && self.profile.settings.restore_session {
             let session = Session::load(&self.profile.storage);
-            let mut opened = false;
             let screens: Vec<[f64; 4]> = target
                 .available_monitors()
                 .map(|m| {
@@ -2262,63 +2295,121 @@ impl App {
                     [p.x, p.y, z.width, z.height]
                 })
                 .collect();
-            for sw in session.windows {
-                self.next_geometry = Some((sw.usable_bounds(&screens), sw.maximized));
-                let pinned = sw.pinned;
-                let tab_count = sw.tabs.len();
-                if let Some(wid) = self.open_window(target, false, sw.tabs) {
-                    opened = true;
-                    // Group ids are given out again so they stay unique in this run.
-                    let ids: Vec<(GroupId, GroupId)> = sw
-                        .groups
-                        .iter()
-                        .map(|g| {
-                            self.next_group_id += 1;
-                            (g.id, self.next_group_id)
-                        })
-                        .collect();
-                    let new_id = |old: GroupId| ids.iter().find(|p| p.0 == old).map(|p| p.1);
-                    if let Some(w) = self.windows.get_mut(&wid) {
-                        for i in 0..pinned.min(w.tabs.len()) {
-                            if let Some(t) = w.tabs.get_mut(i) {
-                                t.pinned = true;
-                            }
-                        }
-                        if w.tabs.len() == tab_count {
-                            for (i, g) in sw.tab_groups.iter().enumerate() {
-                                if let Some(t) = w.tabs.get_mut(i)
-                                    && !t.pinned
-                                {
-                                    t.group = g.and_then(new_id);
-                                }
-                            }
-                            w.groups = sw
-                                .groups
-                                .iter()
-                                .filter_map(|g| {
-                                    Some(TabGroup {
-                                        id: new_id(g.id)?,
-                                        name: crate::tab_groups::sanitize_name(&g.name),
-                                        color: crate::tab_groups::sanitize_color(&g.color),
-                                        collapsed: g.collapsed,
-                                    })
-                                })
-                                .collect();
-                            w.prune_groups();
-                        }
-                    }
-                    if let Some(w) = self.windows.get(&wid)
-                        && sw.active < w.tabs.len()
-                    {
-                        self.activate_index(wid, sw.active);
-                    }
+            let windows = session.windows;
+            // A first window with a tab in Servo is filled once its browser UI is ready: Servo
+            // starts on the UI thread, and starting it here held the UI up.
+            if let Some(first) = windows.first()
+                && first
+                    .tabs
+                    .iter()
+                    .any(|u| self.engine_for(u, false) != crate::engine::EngineKind::WebView2)
+            {
+                self.next_geometry = Some((first.usable_bounds(&screens), first.maximized));
+                if let Some(wid) = self.build_window(target, false, None) {
+                    self.pending_restore = Some((wid, windows));
+                    return true;
                 }
+                return false;
             }
+            let opened = self.restore_windows(target, None, windows, &screens);
             if opened {
                 return true;
             }
         }
+        // A first tab in Servo opens once the browser UI is ready: Servo has to start on the UI
+        // thread, and starting it here held the UI up by about 150 ms.
+        let urls = if urls.is_empty() {
+            vec![self.homepage_real(private)]
+        } else {
+            urls
+        };
+        if self.engine_for(&urls[0], private) != crate::engine::EngineKind::WebView2 {
+            let Some(wid) = self.build_window(target, private, None) else {
+                return false;
+            };
+            if let Some(w) = self.windows.get_mut(&wid) {
+                w.pending_tabs = urls;
+            }
+            return true;
+        }
         self.open_window(target, private, urls).is_some()
+    }
+
+    /// Open the windows of a saved session; `first`: an already built window for the first one.
+    /// Returns whether any window opened.
+    fn restore_windows(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        first: Option<WindowId>,
+        windows: Vec<crate::session::SessionWindow>,
+        screens: &[[f64; 4]],
+    ) -> bool {
+        let mut opened = first.is_some();
+        for (i, sw) in windows.into_iter().enumerate() {
+            let pinned = sw.pinned;
+            let tab_count = sw.tabs.len();
+            let wid = match first.filter(|_| i == 0) {
+                Some(wid) => {
+                    for (j, u) in sw.tabs.iter().enumerate() {
+                        self.create_tab(wid, u, None, j == 0);
+                    }
+                    self.after_change(wid);
+                    Some(wid)
+                }
+                None => {
+                    self.next_geometry = Some((sw.usable_bounds(screens), sw.maximized));
+                    self.open_window(target, false, sw.tabs.clone())
+                }
+            };
+            if let Some(wid) = wid {
+                opened = true;
+                // Group ids are given out again so they stay unique in this run.
+                let ids: Vec<(GroupId, GroupId)> = sw
+                    .groups
+                    .iter()
+                    .map(|g| {
+                        self.next_group_id += 1;
+                        (g.id, self.next_group_id)
+                    })
+                    .collect();
+                let new_id = |old: GroupId| ids.iter().find(|p| p.0 == old).map(|p| p.1);
+                if let Some(w) = self.windows.get_mut(&wid) {
+                    for i in 0..pinned.min(w.tabs.len()) {
+                        if let Some(t) = w.tabs.get_mut(i) {
+                            t.pinned = true;
+                        }
+                    }
+                    if w.tabs.len() == tab_count {
+                        for (i, g) in sw.tab_groups.iter().enumerate() {
+                            if let Some(t) = w.tabs.get_mut(i)
+                                && !t.pinned
+                            {
+                                t.group = g.and_then(new_id);
+                            }
+                        }
+                        w.groups = sw
+                            .groups
+                            .iter()
+                            .filter_map(|g| {
+                                Some(TabGroup {
+                                    id: new_id(g.id)?,
+                                    name: crate::tab_groups::sanitize_name(&g.name),
+                                    color: crate::tab_groups::sanitize_color(&g.color),
+                                    collapsed: g.collapsed,
+                                })
+                            })
+                            .collect();
+                        w.prune_groups();
+                    }
+                }
+                if let Some(w) = self.windows.get(&wid)
+                    && sw.active < w.tabs.len()
+                {
+                    self.activate_index(wid, sw.active);
+                }
+            }
+        }
+        opened
     }
 
     fn history_json(&self, private: bool, query: &str) -> serde_json::Value {
@@ -2949,10 +3040,51 @@ impl App {
         if let Some(obj) = msg.as_object_mut() {
             obj.insert("theme".into(), json!(self.page_theme(wid)));
         }
+        // Answers being collected for a page's document (`initial_page_data`).
+        if let Some((t, replies)) = self.page_capture.borrow_mut().as_mut()
+            && *t == tab
+        {
+            replies.push(msg);
+            return;
+        }
         if let Some(t) = w.tabs.iter().find(|t| t.id == tab) {
             t.engine
                 .eval(&format!("window.rbReceive && window.rbReceive({msg})"));
         }
+    }
+
+    /// The answers to a Ferrix page's first requests (`internal_pages::initial_requests`), as a
+    /// JSON array of `{req, replies}`, for its document (Servo): the page draws complete without
+    /// asking. A request without an answer yet (none come later: the list holds only requests
+    /// answered at once) is left out, and the page asks for it itself.
+    #[cfg(feature = "servo-engine")]
+    fn initial_page_data(
+        &mut self,
+        target: &EventLoopWindowTarget<UserEvent>,
+        tab: TabId,
+        page: &str,
+    ) -> String {
+        let Some(wid) = self.window_of_tab(tab) else {
+            return "[]".into();
+        };
+        let mut out = Vec::new();
+        for req in crate::internal_pages::initial_requests(page) {
+            let Some((msg, _)) = Msg::parse(req) else {
+                continue;
+            };
+            *self.page_capture.borrow_mut() = Some((tab, Vec::new()));
+            self.handle_msg(target, wid, Some(tab), msg);
+            let replies = self
+                .page_capture
+                .borrow_mut()
+                .take()
+                .map_or_default(|(_, r)| r);
+            if !replies.is_empty() {
+                let req: serde_json::Value = serde_json::from_str(req).unwrap_or_default();
+                out.push(json!({"req": req, "replies": replies}));
+            }
+        }
+        serde_json::Value::Array(out).to_string()
     }
 
     // ------------------------------------------------------------------
@@ -3323,7 +3455,20 @@ impl App {
         }
     }
 
+    /// Time a Ferrix page from here until it has drawn its data (`Msg::PageDrawn`).
+    fn start_page_timer(&mut self, tab: TabId, url: &str) {
+        if url_util::is_internal(url) {
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0.0, |d| d.as_secs_f64() * 1000.0);
+            self.page_started.insert(tab, now);
+        } else {
+            self.page_started.remove(&tab);
+        }
+    }
+
     fn navigate_tab(&mut self, wid: WindowId, tab: TabId, url: &str) {
+        self.start_page_timer(tab, url);
         let Some(t) = self.windows.get(&wid).and_then(|w| w.tab(tab)) else {
             return;
         };
@@ -3565,6 +3710,11 @@ impl App {
                     let owner = self.windows[&wid].hwnd();
                     crate::servo_engine::answer_controls(owner.0 as isize);
                 }
+            }
+            #[cfg(feature = "servo-engine")]
+            UserEvent::ServoPageRequest { tab, page, id } => {
+                let initial = self.initial_page_data(target, tab, &page);
+                crate::servo_engine::answer_page(id, &initial);
             }
             #[cfg(feature = "servo-engine")]
             UserEvent::ServoNetError { tab, url, reason } => {
@@ -5368,6 +5518,31 @@ impl App {
                         let _ = w.chrome.evaluate_script(&js);
                     }
                 }
+                let pending = self
+                    .windows
+                    .get_mut(&wid)
+                    .map(|w| std::mem::take(&mut w.pending_tabs))
+                    .unwrap_or_default();
+                for (i, u) in pending.iter().enumerate() {
+                    self.create_tab(wid, u, None, i == 0);
+                }
+                if self
+                    .pending_restore
+                    .as_ref()
+                    .is_some_and(|(w, _)| *w == wid)
+                    && let Some((_, windows)) = self.pending_restore.take()
+                {
+                    let screens: Vec<[f64; 4]> = target
+                        .available_monitors()
+                        .map(|m| {
+                            let sf = m.scale_factor();
+                            let p = m.position().to_logical::<f64>(sf);
+                            let z = m.size().to_logical::<f64>(sf);
+                            [p.x, p.y, z.width, z.height]
+                        })
+                        .collect();
+                    self.restore_windows(target, Some(wid), windows, &screens);
+                }
                 self.after_change(wid);
             }
             Msg::Navigate { input, new_tab } => {
@@ -5776,6 +5951,25 @@ impl App {
             Msg::PageReady => {
                 if let Some(tab) = from_tab {
                     self.servo_page_pending.remove(&tab);
+                }
+            }
+            Msg::PageDrawn { at } => {
+                if let Some(tab) = from_tab
+                    && let (Some(start), Some(t)) = (
+                        self.page_started.remove(&tab),
+                        self.windows.get(&wid).and_then(|w| w.tab(tab)),
+                    )
+                {
+                    let page = url_util::internal_page_name(&t.url).unwrap_or_default();
+                    let line = format!(
+                        "page drawn {page} {:?} {:.0} ms",
+                        t.engine.kind(),
+                        at - start
+                    );
+                    crate::perf::mark_named(&line);
+                    if std::env::var_os("RB_SCRIPT").is_some() {
+                        crate::automation::log(&line);
+                    }
                 }
             }
             Msg::NewtabData => {
