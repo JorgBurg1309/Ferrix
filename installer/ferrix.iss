@@ -60,10 +60,14 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 [Run]
 ; Register with Windows as a browser (per user), so it can be chosen as the default.
 Filename: "{app}\{#AppExe}"; Parameters: "--register"; Flags: runhidden waituntilterminated
+; Device sync: let paired phones reach Ferrix on Private networks only, never Public (needs an
+; all-users install; a per-user install gets Windows' own question the first time sync listens).
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Ferrix device sync"" dir=in action=allow program=""{app}\{#AppExe}"" protocol=TCP localport=47600-47609 profile=private"; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
 Filename: "{app}\{#AppExe}"; Description: "Start Ferrix now"; Flags: nowait postinstall skipifsilent
 
 [UninstallRun]
 Filename: "{app}\{#AppExe}"; Parameters: "--unregister"; Flags: runhidden waituntilterminated; RunOnceId: "Unregister"
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""Ferrix device sync"""; Flags: runhidden waituntilterminated; RunOnceId: "SyncFirewall"; Check: IsAdminInstallMode
 
 [Code]
 const
