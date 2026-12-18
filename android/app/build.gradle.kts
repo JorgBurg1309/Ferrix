@@ -117,6 +117,9 @@ dependencies {
     implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("androidx.webkit:webkit:1.18.0")
+    // Device sync: periodic background sync on Wi-Fi, and scanning the PC's pairing QR code.
+    implementation("androidx.work:work-runtime-ktx:2.11.0")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
     // UniFFI's Kotlin bindings call the Rust library through JNA.
     implementation("net.java.dev.jna:jna:5.19.1@aar")

@@ -121,6 +121,7 @@ class Browser(private val activity: ComponentActivity) {
 
     fun save() {
         core.saveTabs(tabs.filter { !it.private }.map { OpenTab(it.guid, it.url, it.title, it.group, it.lastUsed) })
+        core.syncSetTabs(syncTabs())
     }
 
     /** Opens a tab with `input` (an address or words to search), or the new tab page. */

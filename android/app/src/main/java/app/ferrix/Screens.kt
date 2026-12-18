@@ -230,7 +230,7 @@ private fun Browser.open(url: String) {
 @Composable
 fun BookmarksScreen(b: Browser) {
     var version by remember { mutableIntStateOf(0) }
-    val items = remember(version) { b.core.bookmarks().reversed() }
+    val items = remember(version, b.app.sync.changes) { b.core.bookmarks().reversed() }
     Page(b, "Bookmarks") { mod ->
         if (items.isEmpty()) Text("Bookmarks you add from the menu show here.", mod.padding(24.dp), color = MaterialTheme.colorScheme.onSurfaceVariant)
         LazyColumn(mod.testTag("bookmarkList")) {
@@ -246,7 +246,7 @@ fun HistoryScreen(b: Browser) {
     var query by remember { mutableStateOf("") }
     var version by remember { mutableIntStateOf(0) }
     var confirm by remember { mutableStateOf(false) }
-    val items = remember(query, version) { b.core.history(query, 500u) }
+    val items = remember(query, version, b.app.sync.changes) { b.core.history(query, 500u) }
     Page(b, "History", actions = { TextButton(onClick = { confirm = true }) { Text("Clear") } }) { mod ->
         Column(mod) {
             TextField(
@@ -371,12 +371,7 @@ fun SettingsScreen(b: Browser) {
             ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text("Export bookmarks") }, modifier = Modifier.clickable { export.launch("bookmarks.html") })
 
             Section("Devices")
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text("Sync with your PC") },
-                supportingContent = { Text("Pairing with Ferrix for Windows comes in a later version") },
-                modifier = Modifier.testTag("devices"),
-            )
+            DevicesSection(b)
 
             Section("Default browser")
             ListItem(

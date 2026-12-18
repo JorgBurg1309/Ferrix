@@ -1710,7 +1710,7 @@ impl App {
         if p.bookmarks.set_favicon(&url, fav.as_deref()) {
             let changes = p.save_bookmarks();
             if !private {
-                self.sync_local(crate::bookmarks::BOOKMARKS_DOC, changes);
+                self.sync_local(ferrix_core::sync::engine::BOOKMARKS, changes);
             }
             self.refresh_bookmarks(private);
         }
@@ -1733,7 +1733,7 @@ impl App {
     fn bookmarks_changed(&mut self, private: bool) {
         let changes = self.profile_mut(private).save_bookmarks();
         if !private {
-            self.sync_local(crate::bookmarks::BOOKMARKS_DOC, changes);
+            self.sync_local(ferrix_core::sync::engine::BOOKMARKS, changes);
         }
         self.refresh_bookmarks(private);
     }
@@ -2061,7 +2061,7 @@ impl App {
     /// Save changed stores to disk.
     pub fn flush(&mut self) {
         let history = self.profile.flush();
-        self.sync_local(crate::history::HISTORY_DOC, history);
+        self.sync_local(ferrix_core::sync::engine::HISTORY, history);
         if let Some(days) = self.blocker.take_stats()
             && let Err(e) = self.profile.storage.save(crate::blocker::STATS_FILE, &days)
         {
@@ -6729,8 +6729,8 @@ impl App {
     fn sync_start(&mut self, data_dir: &std::path::Path) {
         let s = crate::sync_service::SyncService::start(data_dir, self.proxy.clone());
         // The hub starts from the documents as they are (a copy: the app's own save cursor stays).
-        s.hub.local_change(crate::bookmarks::BOOKMARKS_DOC, self.profile.bookmarks.doc_mut().am.clone().save());
-        s.hub.local_change(crate::history::HISTORY_DOC, self.profile.history.doc_mut().am.clone().save());
+        s.hub.local_change(ferrix_core::sync::engine::BOOKMARKS, self.profile.bookmarks.doc_mut().am.clone().save());
+        s.hub.local_change(ferrix_core::sync::engine::HISTORY, self.profile.history.doc_mut().am.clone().save());
         s.hub.set_settings(&self.synced_settings());
         self.sync = Some(s);
     }
@@ -6808,7 +6808,7 @@ impl App {
             .iter()
             .map(|d| {
                 json!({"id": d.id, "name": d.name, "kind": d.kind, "address": d.address, "error": d.error,
-                       "syncing": d.syncing, "status": sync_status(d.last_sync, now, &d.error, d.syncing)})
+                       "syncing": d.syncing, "status": d.describe(now)})
             })
             .collect();
         let tabs: Vec<_> = s
@@ -6827,6 +6827,7 @@ impl App {
             "remoteTabs": tabs,
             "types": {"bookmarks": t.bookmarks, "history": t.history, "settings": t.settings, "tabs": t.tabs},
             "qr": self.sync_qr.as_ref().map(|q| &q.0),
+            "qrText": self.sync_qr.as_ref().map(|q| &q.1),
             "pairing": s.pairing.as_ref().map(|(code, peer)| json!({"code": format!("{} {}", &code[..3], &code[3..]), "peer": peer})),
             "pairingError": s.hub.pairing_error(),
         })
@@ -6853,13 +6854,13 @@ impl App {
         match ev {
             SyncEvent::Changed { doc, bytes } => {
                 let p = &mut self.profile;
-                if doc == crate::bookmarks::BOOKMARKS_DOC {
+                if doc == ferrix_core::sync::engine::BOOKMARKS {
                     if p.bookmarks.doc_mut().merge_bytes(&bytes) {
                         p.bookmarks.rebuild();
                         let _ = p.save_bookmarks();
                         self.refresh_bookmarks(false);
                     }
-                } else if doc == crate::history::HISTORY_DOC && p.history.doc_mut().merge_bytes(&bytes) {
+                } else if doc == ferrix_core::sync::engine::HISTORY && p.history.doc_mut().merge_bytes(&bytes) {
                     p.history.rebuild();
                     let _ = p.history.save(&p.storage);
                 }
@@ -6906,25 +6907,5 @@ impl App {
                 self.refresh_sync_pages();
             }
         }
-    }
-}
-
-/// "Synced 2 min ago", "Syncing…", or the error, for a device row.
-fn sync_status(last: i64, now: i64, error: &str, syncing: bool) -> String {
-    if syncing {
-        return "Syncing".into();
-    }
-    if !error.is_empty() {
-        return error.into();
-    }
-    if last == 0 {
-        return "Not synced yet".into();
-    }
-    let min = (now - last).max(0) / 60_000;
-    match min {
-        0 => "Synced just now".into(),
-        1..=59 => format!("Synced {min} min ago"),
-        60..=1439 => format!("Synced {} h ago", min / 60),
-        _ => format!("Synced {} days ago", min / 1440),
     }
 }

@@ -447,6 +447,7 @@
     if (!m.available) return;
     $("pair").textContent = m.devices.length ? "Pair another phone" : "Pair a phone";
     $("pair-box").hidden = !m.qr || !!m.pairing;
+    window.syncQrText = m.qrText || "";
     if (m.qr && !m.pairing) {
       $("qr").innerHTML = m.qr;
       if (!pairTimer) {

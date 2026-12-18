@@ -84,6 +84,28 @@ pub struct DeviceStatus {
     pub syncing: bool,
 }
 
+impl DeviceStatus {
+    /// What a device row says: "Syncing", the error, "Not synced yet" or "Synced 2 min ago".
+    pub fn describe(&self, now: i64) -> String {
+        if self.syncing {
+            return "Syncing".into();
+        }
+        if !self.error.is_empty() {
+            return self.error.clone();
+        }
+        if self.last_sync == 0 {
+            return "Not synced yet".into();
+        }
+        let min = (now - self.last_sync).max(0) / 60_000;
+        match min {
+            0 => "Synced just now".into(),
+            1..=59 => format!("Synced {min} min ago"),
+            60..=1439 => format!("Synced {} h ago", min / 60),
+            _ => format!("Synced {} days ago", min / 1440),
+        }
+    }
+}
+
 #[derive(Default, Serialize, Deserialize)]
 struct Outbox {
     items: Vec<(String, SentTab)>,
@@ -185,6 +207,8 @@ impl Hub {
     /// A change to the app's document (`engine::BOOKMARKS`, `engine::HISTORY`): its saved bytes or
     /// the changes since the last save. Syncs a few seconds later.
     pub fn local_change(&self, doc: &str, bytes: Vec<u8>) {
+        // The sync names, not the file names (a mix-up would quietly sync nothing).
+        debug_assert!(doc == engine::BOOKMARKS || doc == engine::HISTORY, "unknown document {doc}");
         if !bytes.is_empty() {
             lock(&self.s.queue).push((doc.to_string(), bytes));
             self.sync_soon();

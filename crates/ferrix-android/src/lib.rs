@@ -14,6 +14,9 @@
 use ferrix_core::blocker::{Blocker, FILTER_CACHE, SharedBlocker};
 use ferrix_core::bookmark_html;
 use ferrix_core::bookmarks::Bookmarks;
+use ferrix_core::sync::engine::{BOOKMARKS, HISTORY};
+use ferrix_core::sync::hub::{DeviceStatus, Events, Hub, PORT, RemoteTab, SyncedSettings};
+use ferrix_core::sync::wire::Identity;
 use ferrix_core::history::History;
 use ferrix_core::omnibox::{self, Known};
 use ferrix_core::storage::{Storage, flush_writes, now_ms};
@@ -72,6 +75,8 @@ pub struct Core {
     history: Mutex<History>,
     bookmarks: Mutex<Bookmarks>,
     blocker: SharedBlocker,
+    /// Device sync, once started (`sync_start`).
+    hub: Mutex<Option<Hub>>,
 }
 
 fn engine(id: &str) -> SearchEngine {
@@ -144,6 +149,7 @@ impl Core {
             bookmarks: Mutex::new(Bookmarks::load(&storage)),
             storage,
             blocker,
+            hub: Mutex::new(None),
         })
     }
 
@@ -209,14 +215,14 @@ impl Core {
     pub fn record_visit(&self, url: String, title: String) {
         let mut h = lock(&self.history);
         if h.record_visit(&url, &title, now_ms()) {
-            h.save(&self.storage);
+            self.feed(HISTORY, h.save(&self.storage));
         }
     }
 
     pub fn set_title(&self, url: String, title: String) {
         let mut h = lock(&self.history);
         if h.set_title(&url, &title) {
-            h.save(&self.storage);
+            self.feed(HISTORY, h.save(&self.storage));
         }
     }
 
@@ -237,14 +243,14 @@ impl Core {
     pub fn remove_history(&self, url: String) {
         let mut h = lock(&self.history);
         if h.remove(&[url]) > 0 {
-            h.save(&self.storage);
+            self.feed(HISTORY, h.save(&self.storage));
         }
     }
 
     pub fn clear_history(&self) {
         let mut h = lock(&self.history);
         h.clear();
-        h.save(&self.storage);
+        self.feed(HISTORY, h.save(&self.storage));
     }
 
     /// Most visited sites, for the new tab page's tiles.
@@ -283,13 +289,13 @@ impl Core {
     pub fn add_bookmark(&self, title: String, url: String) {
         let mut b = lock(&self.bookmarks);
         b.add(&title, &url, None, now_ms());
-        b.save(&self.storage);
+        self.feed(BOOKMARKS, b.save(&self.storage));
     }
 
     pub fn remove_bookmark(&self, url: String) {
         let mut b = lock(&self.bookmarks);
         if b.remove_url(&url) {
-            b.save(&self.storage);
+            self.feed(BOOKMARKS, b.save(&self.storage));
         }
     }
 
@@ -297,7 +303,7 @@ impl Core {
     pub fn import_bookmarks(&self, html: String) -> u32 {
         let mut b = lock(&self.bookmarks);
         let n = b.import(&bookmark_html::parse(&html), now_ms());
-        b.save(&self.storage);
+        self.feed(BOOKMARKS, b.save(&self.storage));
         n as u32
     }
 
@@ -537,6 +543,266 @@ mod jni_window {
         if window != 0 {
             // Safety: a window from nativeWindow, released once.
             unsafe { ANativeWindow_release(window as *mut c_void) }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Device sync: the same hub as on Windows. Changes from other devices are merged into the
+// bookmarks and history here; Kotlin is told to refresh. Never fed private tabs.
+
+/// The app's side of sync (implemented in Kotlin; called from worker threads).
+#[uniffi::export(callback_interface)]
+pub trait SyncEvents: Send + Sync {
+    /// Bookmarks or history changed from another device (already merged): refresh.
+    fn changed(&self, doc: String);
+    fn settings(&self, engine: String, bead: bool, bead_allowed: Vec<String>);
+    fn tab_received(&self, from: String, url: String, title: String);
+    /// Devices, their status or their open tabs changed.
+    fn status(&self);
+    /// A pairing waits for the user to compare `code` with the PC's.
+    fn pairing(&self, code: String, peer: String);
+}
+
+#[derive(uniffi::Record, Debug, Clone, PartialEq)]
+pub struct SyncDevice {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub address: String,
+    /// "Synced 2 min ago", "PC not found on this network", …
+    pub status: String,
+    pub error: String,
+}
+
+#[derive(uniffi::Record, Debug, Clone, PartialEq)]
+pub struct SyncTab {
+    pub url: String,
+    pub title: String,
+    pub favicon: String,
+    pub last_used: i64,
+}
+
+#[derive(uniffi::Record, Debug, Clone, PartialEq)]
+pub struct SyncDeviceTabs {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub updated: i64,
+    pub tabs: Vec<SyncTab>,
+}
+
+#[allow(clippy::struct_excessive_bools, reason = "a plain record for Kotlin")]
+#[derive(uniffi::Record, Debug, Clone, Copy, PartialEq)]
+pub struct SyncTypes {
+    pub bookmarks: bool,
+    pub history: bool,
+    pub settings: bool,
+    pub tabs: bool,
+}
+
+/// A new device key (64 bytes: private, public), for Kotlin to keep in the Android Keystore.
+#[uniffi::export]
+pub fn new_sync_key() -> Vec<u8> {
+    let id = Identity::generate();
+    let mut key = id.private;
+    key.extend_from_slice(&id.public);
+    key
+}
+
+struct CoreEvents {
+    core: std::sync::Weak<Core>,
+    app: Box<dyn SyncEvents>,
+}
+
+impl Events for CoreEvents {
+    fn changed(&self, doc: &str, bytes: &[u8]) {
+        if let Some(core) = self.core.upgrade() {
+            core.merge(doc, bytes);
+        }
+        self.app.changed(doc.into());
+    }
+    fn settings(&self, s: &SyncedSettings) {
+        self.app.settings(s.engine.clone(), s.bead, s.bead_allowed.clone());
+    }
+    fn tab_received(&self, from: &str, tab: &ferrix_core::sync::engine::SentTab) {
+        self.app.tab_received(from.into(), tab.url.clone(), tab.title.clone());
+    }
+    fn status(&self) {
+        self.app.status();
+    }
+    fn pairing(&self, code: &str, peer: &str) {
+        self.app.pairing(code.into(), peer.into());
+    }
+}
+
+impl Core {
+    /// Hands the hub new changes of a document (no-op until sync is started).
+    fn feed(&self, doc: &str, bytes: Vec<u8>) {
+        if let Some(hub) = lock(&self.hub).as_ref() {
+            hub.local_change(doc, bytes);
+        }
+    }
+
+    /// Changes from another device into this device's document.
+    fn merge(&self, doc: &str, bytes: &[u8]) {
+        if doc == BOOKMARKS {
+            let mut b = lock(&self.bookmarks);
+            if b.doc_mut().merge_bytes(bytes) {
+                b.rebuild();
+                let _ = b.save(&self.storage);
+            }
+        } else if doc == HISTORY {
+            let mut h = lock(&self.history);
+            if h.doc_mut().merge_bytes(bytes) {
+                h.rebuild();
+                let _ = h.save(&self.storage);
+            }
+        }
+    }
+
+    fn hub(&self) -> Option<Hub> {
+        lock(&self.hub).clone()
+    }
+}
+
+#[uniffi::export]
+impl Core {
+    /// Starts sync with this device's key (from `new_sync_key`, kept by the app) and name. Listens
+    /// for the PC when a device is paired already.
+    pub fn sync_start(self: Arc<Self>, key: Vec<u8>, name: String, events: Box<dyn SyncEvents>) {
+        if key.len() != 64 || lock(&self.hub).is_some() {
+            return;
+        }
+        let identity = Identity::from_parts(key[..32].to_vec(), key[32..].to_vec());
+        let ev = Arc::new(CoreEvents { core: Arc::downgrade(&self), app: events });
+        let hub = Hub::new(self.storage.clone(), identity, &name, "android", ev);
+        hub.local_change(BOOKMARKS, lock(&self.bookmarks).doc_mut().am.clone().save());
+        hub.local_change(HISTORY, lock(&self.history).doc_mut().am.clone().save());
+        if !hub.devices().is_empty() {
+            let _ = hub.listen(PORT);
+        }
+        *lock(&self.hub) = Some(hub);
+    }
+
+    /// This device's id (its public key in hex), or "" before `sync_start`.
+    pub fn sync_id(&self) -> String {
+        self.hub().map_or_else(String::new, |h| h.id())
+    }
+
+    pub fn sync_devices(&self) -> Vec<SyncDevice> {
+        let now = now_ms();
+        self.hub().map_or_else(Vec::new, |h| {
+            h.devices()
+                .iter()
+                .map(|d: &DeviceStatus| SyncDevice {
+                    id: d.id.clone(),
+                    name: d.name.clone(),
+                    kind: d.kind.clone(),
+                    address: d.address.clone(),
+                    status: d.describe(now),
+                    error: d.error.clone(),
+                })
+                .collect()
+        })
+    }
+
+    pub fn sync_remote_tabs(&self) -> Vec<SyncDeviceTabs> {
+        self.hub().map_or_else(Vec::new, |h| {
+            h.remote_tabs()
+                .into_iter()
+                .map(|d| SyncDeviceTabs {
+                    id: d.id,
+                    name: d.name,
+                    kind: d.kind,
+                    updated: d.updated,
+                    tabs: d.tabs.into_iter().map(|t| SyncTab { url: t.url, title: t.title, favicon: t.favicon, last_used: t.last_used }).collect(),
+                })
+                .collect()
+        })
+    }
+
+    /// Pairs with the PC in the scanned (or pasted) QR text; returns a problem in words, or "".
+    /// `SyncEvents::pairing` then shows the code to compare.
+    pub fn sync_pair(&self, uri: String) -> String {
+        match self.hub() {
+            Some(h) => h.pair_join(uri.trim()).err().map_or_else(String::new, |e| e.to_string()),
+            None => "Sync is not ready".into(),
+        }
+    }
+
+    pub fn sync_confirm(&self, accept: bool) {
+        if let Some(h) = self.hub() {
+            h.confirm_pairing(accept);
+            if accept {
+                let _ = h.listen(PORT);
+            }
+        }
+    }
+
+    pub fn sync_pairing_error(&self) -> String {
+        self.hub().map_or_else(String::new, |h| h.pairing_error())
+    }
+
+    pub fn sync_remove(&self, id: String) {
+        if let Some(h) = self.hub() {
+            h.remove_device(&id);
+        }
+    }
+
+    pub fn sync_set_address(&self, id: String, address: String) {
+        if let Some(h) = self.hub() {
+            h.set_address(&id, address.trim());
+            h.sync_now();
+        }
+    }
+
+    /// Sync with every paired device now (in the background).
+    pub fn sync_now(&self) {
+        if let Some(h) = self.hub() {
+            h.sync_now();
+        }
+    }
+
+    /// Sync with every paired device and return when done (WorkManager's background job).
+    pub fn sync_wait(&self) {
+        if let Some(h) = self.hub() {
+            for d in h.devices() {
+                h.sync_with(&d.id);
+            }
+        }
+    }
+
+    /// This device's open tabs (never private ones).
+    pub fn sync_set_tabs(&self, tabs: Vec<SyncTab>) {
+        if let Some(h) = self.hub() {
+            let tabs: Vec<RemoteTab> = tabs.into_iter().map(|t| RemoteTab { url: t.url, title: t.title, favicon: t.favicon, last_used: t.last_used }).collect();
+            h.set_tabs(&tabs);
+        }
+    }
+
+    pub fn sync_set_settings(&self, engine: String, bead: bool, bead_allowed: Vec<String>) {
+        if let Some(h) = self.hub() {
+            let mut bead_allowed = bead_allowed;
+            bead_allowed.sort();
+            h.set_settings(&SyncedSettings { engine, bead, bead_allowed });
+        }
+    }
+
+    pub fn sync_send_tab(&self, device: String, url: String, title: String) {
+        if let Some(h) = self.hub() {
+            h.send_tab(&device, &url, &title);
+        }
+    }
+
+    pub fn sync_types(&self) -> SyncTypes {
+        let t = self.hub().map_or_else(ferrix_core::sync::engine::Types::default, |h| h.types());
+        SyncTypes { bookmarks: t.bookmarks, history: t.history, settings: t.settings, tabs: t.tabs }
+    }
+
+    pub fn sync_set_types(&self, types: SyncTypes) {
+        if let Some(h) = self.hub() {
+            h.set_types(ferrix_core::sync::engine::Types { bookmarks: types.bookmarks, history: types.history, settings: types.settings, tabs: types.tabs });
         }
     }
 }

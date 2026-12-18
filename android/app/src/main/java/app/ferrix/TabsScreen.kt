@@ -236,7 +236,7 @@ fun TabsScreen(b: Browser, dark: Boolean) {
                     )
                     Box(Modifier.weight(1f).fillMaxWidth()) {
                         if (segment == Segment.Pc) {
-                            PcEmpty(b)
+                            if (b.app.sync.remoteTabs.any { it.tabs.isNotEmpty() }) RemoteTabs(b) else PcEmpty(b)
                         } else {
                             AnimatedContent(
                                 targetState = group,
@@ -287,6 +287,14 @@ fun TabsScreen(b: Browser, dark: Boolean) {
                         count = selected.size,
                         modifier = Modifier.align(Alignment.BottomCenter),
                         onGroup = { grouping = b.tabs.filter { it.id in selected } },
+                        pc = if (private) null else b.app.sync.pc?.name,
+                        onSend = {
+                            val pc = b.app.sync.pc ?: return@SelectionBar
+                            val sending = b.tabs.filter { it.id in selected && !it.isNewTab }
+                            sending.forEach { b.core.syncSendTab(pc.id, it.url, it.title) }
+                            exitSelect()
+                            scope.launch { snackbar.showSnackbar("Sent to ${pc.name}") }
+                        },
                         onBookmark = {
                             b.tabs.filter { it.id in selected && !it.isNewTab }.forEach { b.core.addBookmark(it.title, it.url) }
                             val n = selected.size
@@ -888,7 +896,7 @@ private fun SegmentButton(on: Boolean, label: String, tag: String, onClick: () -
 
 /** Select mode's floating bar: Group, Bookmark, Close N (Send to PC once a PC is paired). */
 @Composable
-private fun SelectionBar(count: Int, modifier: Modifier, onGroup: () -> Unit, onBookmark: () -> Unit, onClose: () -> Unit) {
+private fun SelectionBar(count: Int, modifier: Modifier, onGroup: () -> Unit, pc: String?, onSend: () -> Unit, onBookmark: () -> Unit, onClose: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val danger = if (isDark()) Color(0xFFF2A08C) else Color(0xFFB3261E)
     Row(
@@ -903,8 +911,9 @@ private fun SelectionBar(count: Int, modifier: Modifier, onGroup: () -> Unit, on
         horizontalArrangement = Arrangement.SpaceAround,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Send to PC: shown once sync can pair a PC (not in this version).
         BarButton(Icons.Outlined.Tab, "Group", colors.onSurface, count > 0, "groupSelected", onGroup)
+        // Only when a PC is paired.
+        if (pc != null) BarButton(Icons.Outlined.Computer, "Send to PC", colors.onSurface, count > 0, "sendSelected", onSend)
         BarButton(Icons.Outlined.BookmarkBorder, "Bookmark", colors.onSurface, count > 0, "bookmarkSelected", onBookmark)
         BarButton(Icons.Outlined.Close, "Close $count", danger, count > 0, "closeSelected", onClose)
     }
@@ -938,7 +947,8 @@ private fun PcEmpty(b: Browser) {
         Text("Tabs on your PC", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(8.dp))
         Text(
-            "Pair Ferrix on your PC to see the tabs open there",
+            if (b.app.sync.devices.isEmpty()) "Pair Ferrix on your PC to see the tabs open there"
+            else "The tabs open on your PC show here after the next sync",
             color = colors.onSurfaceVariant,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )

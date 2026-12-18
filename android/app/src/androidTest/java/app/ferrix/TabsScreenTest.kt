@@ -28,6 +28,9 @@ class TabsScreenTest {
     @Before
     fun threeTabs() {
         rule.runOnUiThread {
+            // No paired devices (an end-to-end sync run may have left one): the PC segment is empty.
+            b.app.sync.devices.forEach { b.core.syncRemove(it.id) }
+            b.app.sync.refresh()
             b.newTab()
             b.tabs.filter { it !== b.current }.forEach { b.close(it) }
             b.tabs.forEach { it.group = "" }

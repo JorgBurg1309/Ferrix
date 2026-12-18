@@ -417,7 +417,7 @@ fn hub(name: &str, kind: &str) -> (Hub, mpsc::Receiver<Ev>) {
 }
 
 /// The first event `pick` accepts, within 10 s.
-fn wait<T>(rx: &mpsc::Receiver<Ev>, pick: impl Fn(Ev) -> Option<T>) -> T {
+fn wait<T>(rx: &mpsc::Receiver<Ev>, mut pick: impl FnMut(Ev) -> Option<T>) -> T {
     let end = std::time::Instant::now() + D::from_secs(10);
     loop {
         let left = end.saturating_duration_since(std::time::Instant::now());
@@ -477,6 +477,86 @@ fn two_hubs_pair_and_sync() {
     pc.remove_device(&phone.id());
     phone.sync_with(&pc.id());
     assert!(!phone.devices()[0].error.is_empty(), "the phone sees the refusal");
+    pc.stop();
+    phone.stop();
+}
+
+// ---- Nothing readable on the wire ----
+
+/// A relay between two devices that records every byte both ways (a packet capture, in-process).
+fn recording_relay(to: String) -> (String, std::sync::Arc<std::sync::Mutex<Vec<u8>>>) {
+    use std::io::{Read, Write};
+    let (l, addr) = listener();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let rec = seen.clone();
+    thread::spawn(move || {
+        for client in l.incoming() {
+            let Ok(client) = client else { break };
+            let Ok(server) = TcpStream::connect(&to) else { break };
+            for (mut from, mut into) in [(client.try_clone().unwrap(), server.try_clone().unwrap()), (server, client)] {
+                let rec = rec.clone();
+                thread::spawn(move || {
+                    let mut buf = [0u8; 4096];
+                    while let Ok(n) = from.read(&mut buf) {
+                        if n == 0 || into.write_all(&buf[..n]).is_err() {
+                            break;
+                        }
+                        rec.lock().unwrap().extend_from_slice(&buf[..n]);
+                    }
+                    let _ = into.shutdown(std::net::Shutdown::Write);
+                });
+            }
+        }
+    });
+    (addr, seen)
+}
+
+#[test]
+fn nothing_readable_goes_over_the_network() {
+    let (pc, pc_rx) = hub("Jorg-PC-secretname", "windows");
+    let (phone, phone_rx) = hub("Phone-secretname", "android");
+    let port = pc.listen(0).unwrap();
+    let (relay, seen) = recording_relay(format!("127.0.0.1:{port}"));
+    // Pairing through the relay.
+    let uri = pc.pair_offer(vec![relay.clone()]);
+    phone.pair_join(&uri).unwrap();
+    wait(&phone_rx, |e| if let Ev::Pairing(c) = e { Some(c) } else { None });
+    wait(&pc_rx, |e| if let Ev::Pairing(c) = e { Some(c) } else { None });
+    pc.confirm_pairing(true);
+    phone.confirm_pairing(true);
+    let end = std::time::Instant::now() + D::from_secs(10);
+    while (pc.devices().is_empty() || phone.devices().is_empty()) && std::time::Instant::now() < end {
+        std::thread::sleep(D::from_millis(50));
+    }
+    // A sync through the relay with a bookmark, history, open tabs, settings and a sent tab.
+    phone.set_address(&pc.id(), &relay);
+    let mut bm = crate::bookmarks::Bookmarks::default();
+    bm.add("Secret bookmark title", "https://secret-bookmark.example/path", None, 1);
+    let mut h = crate::history::History::default();
+    h.record_visit("https://secret-history.example/", "Secret history title", crate::storage::now_ms());
+    phone.local_change(engine::BOOKMARKS, bm.doc_mut().am.save());
+    phone.local_change(engine::HISTORY, h.doc_mut().am.save());
+    phone.set_settings(&SyncedSettings { engine: "google".into(), bead: true, bead_allowed: vec!["secret-site.example".into()] });
+    phone.set_tabs(&[RemoteTab { url: "https://secret-tab.example/".into(), title: "Secret tab title".into(), favicon: String::new(), last_used: 1 }]);
+    phone.send_tab(&pc.id(), "https://secret-sent.example/", "Secret sent title");
+    // The sent tab comes last in the session that also carried everything else.
+    let mut history_seen = false;
+    wait(&pc_rx, |e| match e {
+        Ev::Changed(d, _) if d == engine::HISTORY => {
+            history_seen = true;
+            None
+        }
+        Ev::Tab(_, u) => Some(u),
+        _ => None,
+    });
+    assert!(history_seen, "history went across");
+    let bytes = seen.lock().unwrap().clone();
+    assert!(bytes.len() > 1000, "traffic was recorded");
+    for secret in ["secret", "Secret", "example", "https", "google", "Jorg", "Phone", "bookmark", "title"] {
+        assert!(!bytes.windows(secret.len()).any(|w| w == secret.as_bytes()), "\"{secret}\" readable on the wire");
+    }
+    // Only the protocol header is in the clear.
+    assert!(bytes.windows(11).any(|w| w == b"FERRIX-SYNC"));
     pc.stop();
     phone.stop();
 }

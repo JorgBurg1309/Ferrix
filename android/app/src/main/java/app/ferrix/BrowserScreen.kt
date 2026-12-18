@@ -132,6 +132,7 @@ import uniffi.ferrix_android.wantsRemote
 import uniffi.ferrix_android.servoAvailable
 import androidx.compose.runtime.key
 import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Computer
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -214,6 +215,7 @@ fun BrowserScreen(b: Browser, dark: Boolean = when (b.prefs.theme) {
                 Screen.Settings -> SettingsScreen(b)
             }
             if (menu) PageMenu(b, tab) { menu = false }
+            PairingDialog(b)
             b.customView?.let { v ->
                 AndroidView(
                     factory = { ctx -> FrameLayout(ctx).apply { setBackgroundColor(android.graphics.Color.BLACK) } },
@@ -590,6 +592,14 @@ private fun PageMenu(b: Browser, tab: Tab, close: () -> Unit) {
             if (!tab.servo) {
                 MenuRow(Icons.Outlined.TravelExplore, "Find in page") { go { b.finding = true; b.findResult = 0 to 0 } }
                 MenuRow(Icons.Outlined.DesktopWindows, "Desktop site", checked = tab.desktopSite) { go { b.setDesktopSite(tab, !tab.desktopSite) } }
+            }
+            b.app.sync.pc?.takeIf { !tab.private }?.let { pc ->
+                MenuRow(Icons.Outlined.Computer, "Send to ${pc.name}", tag = "sendToPc") {
+                    go {
+                        b.core.syncSendTab(pc.id, tab.url, tab.title)
+                        android.widget.Toast.makeText(ctx, "Sent to ${pc.name}", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
             if (!tab.private && servoAvailable()) {
                 MenuRow(Icons.Outlined.Science, "Servo engine (experimental)", checked = tab.servo, tag = "servoSwitch") { go { b.setServo(tab, !tab.servo) } }

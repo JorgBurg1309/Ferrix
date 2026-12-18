@@ -12,6 +12,7 @@ import java.io.File
 class FerrixApp : Application() {
     lateinit var core: Core
     lateinit var prefs: Prefs
+    lateinit var sync: Sync
 
     override fun onCreate() {
         super.onCreate()
@@ -19,6 +20,11 @@ class FerrixApp : Application() {
         // Bead's filter lists compile on a background thread at the first start, then load from a cache.
         core = Core(File(filesDir, "profile").path, prefs.bead, prefs.beadAllowed.toList())
         Browser.initServo(core)
+        sync = Sync(this)
+        sync.start()
+        // Search engine and Bead settings go to the other devices when they change here.
+        prefs.onSyncedChange = { core.syncSetSettings(prefs.engine, prefs.bead, prefs.beadAllowed.toList()) }
+        prefs.onSyncedChange?.invoke()
         // Pre-warm: load the WebView engine once the first frame is up, so the first page opens fast.
         Looper.myQueue().addIdleHandler {
             WebView(this).destroy()
@@ -41,16 +47,27 @@ class Prefs(context: Context) {
         }.toMap(),
     )
 
+    /** Called when a setting other devices share changes here (not when it came from them). */
+    var onSyncedChange: (() -> Unit)? = null
+
     var engine: String
         get() = engineState.value
-        set(v) { engineState.value = v; p.edit { putString("engine", v) } }
+        set(v) { engineState.value = v; p.edit { putString("engine", v) }; onSyncedChange?.invoke() }
     var bead: Boolean
         get() = beadState.value
-        set(v) { beadState.value = v; p.edit { putBoolean("bead", v) } }
+        set(v) { beadState.value = v; p.edit { putBoolean("bead", v) }; onSyncedChange?.invoke() }
     /** Sites where Bead is off. */
     var beadAllowed: Set<String>
         get() = allowedState.value
-        set(v) { allowedState.value = v; p.edit { putStringSet("beadAllowed", v) } }
+        set(v) { allowedState.value = v; p.edit { putStringSet("beadAllowed", v) }; onSyncedChange?.invoke() }
+
+    /** Settings from another device (without sending them back). */
+    fun applySynced(engine: String, bead: Boolean, beadAllowed: Set<String>) {
+        engineState.value = engine
+        beadState.value = bead
+        allowedState.value = beadAllowed
+        p.edit { putString("engine", engine); putBoolean("bead", bead); putStringSet("beadAllowed", beadAllowed) }
+    }
     /** system, light or dark. */
     var theme: String
         get() = themeState.value

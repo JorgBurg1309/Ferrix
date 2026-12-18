@@ -67,6 +67,13 @@ class MainActivity : ComponentActivity() {
         if (!input.isNullOrBlank()) browser.newTab(input)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // Catch up with the other devices whenever Ferrix comes to the front.
+        browser.app.sync.refresh()
+        browser.core.syncNow()
+    }
+
     override fun onPause() {
         super.onPause()
         browser.save()
