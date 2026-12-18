@@ -32,3 +32,8 @@
 *.exe
 *.msi
 .env*
+
+# Device sync: device keys and profile documents never belong in git (they live in profile folders).
+sync-key.bin
+*.automerge
+devices.json

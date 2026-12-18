@@ -51,6 +51,7 @@ fun DevicesSection(b: Browser) {
     val colors = MaterialTheme.colorScheme
     var pasting by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<String?>(null) }
+    var addressing by remember { mutableStateOf<Pair<String, String>?>(null) }
     val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let { sync.pair(it) } }
     val clear = ListItemDefaults.colors(containerColor = Color.Transparent)
 
@@ -60,7 +61,12 @@ fun DevicesSection(b: Browser) {
             leadingContent = { Icon(if (d.kind == "windows") Icons.Outlined.Computer else Icons.Outlined.Smartphone, null, tint = colors.onSurfaceVariant) },
             headlineContent = { Text(d.name) },
             supportingContent = { Text(d.status, color = if (d.error.isEmpty()) colors.onSurfaceVariant else colors.error) },
-            trailingContent = { TextButton(onClick = { removing = d.id }) { Text("Remove") } },
+            trailingContent = {
+                Row {
+                    TextButton(onClick = { addressing = d.id to d.address }) { Text("Address") }
+                    TextButton(onClick = { removing = d.id }) { Text("Remove") }
+                }
+            },
             modifier = Modifier.testTag("syncDevice"),
         )
     }
@@ -110,6 +116,21 @@ fun DevicesSection(b: Browser) {
             text = { OutlinedTextField(text, { text = it }, Modifier.testTag("syncCode"), label = { Text("ferrix-pair:…") }, singleLine = true) },
             confirmButton = { TextButton(onClick = { sync.pair(text); pasting = false }, Modifier.testTag("syncCodeGo")) { Text("Pair") } },
             dismissButton = { TextButton(onClick = { pasting = false }) { Text("Cancel") } },
+        )
+    }
+    addressing?.let { (id, current) ->
+        var text by remember { mutableStateOf(current) }
+        AlertDialog(
+            onDismissRequest = { addressing = null },
+            title = { Text("Address of this device") },
+            text = {
+                Column {
+                    Text("Found by itself on your network. Set it here for a VPN like Tailscale, or a network that hides devices from each other.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(text, { text = it }, Modifier.padding(top = 12.dp), label = { Text("IP address or host, port optional") }, singleLine = true)
+                }
+            },
+            confirmButton = { TextButton(onClick = { b.core.syncSetAddress(id, text); addressing = null }) { Text("Save") } },
+            dismissButton = { TextButton(onClick = { addressing = null }) { Text("Cancel") } },
         )
     }
     removing?.let { id ->

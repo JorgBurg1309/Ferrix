@@ -75,8 +75,12 @@ The profile is plain JSON in `%LOCALAPPDATA%\Ferrix`:
 | File | Contents |
 | --- | --- |
 | `settings.json` | Settings |
-| `history.json` | History |
-| `bookmarks.json` | Bookmarks |
+| `history.automerge` | History (an automerge document; `history.json.pre-sync` is the old file) |
+| `bookmarks.automerge` | Bookmarks (an automerge document; `bookmarks.json.pre-sync` is the old file) |
+| `devices.json`, `sync-prefs.json` | Paired devices (public keys, names, addresses) and what syncs |
+| `sync-key.bin` | This PC's device key, encrypted with DPAPI |
+| `sync-settings.automerge`, `sync-tabs-*.automerge` | Synced settings, open tabs of each device |
+| `sync-outbox.json` | Tabs sent to a device that has not synced yet |
 | `downloads.json` | Download list |
 | `session.json` | Open tabs from the last session |
 | `permissions.json` | Per-site permissions and exceptions |
@@ -108,6 +112,8 @@ default download folder.
 | `crates/ferrix-android/` | ferrix-core for Kotlin, through UniFFI |
 | `android/` | The Android app (Kotlin, Jetpack Compose, Android System WebView; Servo tabs in `ServoView.kt` and `crates/ferrix-android/src/servo_android.rs`) |
 | `ui/` | Browser UI (`shell.html`, menus and panels), injected scripts and Ferrix's pages |
+| `crates/ferrix-core/src/crdt.rs`, `sync/` | Device sync: automerge documents, the encrypted transport (`wire`), pairing, sessions (`engine`) and the service both apps run (`hub`) |
+| `src/sync_service.rs` | Device sync on Windows: DPAPI key, mDNS, the pairing QR code |
 | `assets/` | Logo and icons, the bundled EasyList and EasyPrivacy filter lists, the new tab artwork |
 | `installer/` | Inno Setup script |
 | `tools/` | Installer build, license list, Servo build environment |
@@ -145,6 +151,27 @@ of the repo. The outputs are in `android/app/build/outputs/apk/release/` and `bu
 `./gradlew installDebug installDebugAndroidTest`, then
 `adb shell am instrument -w -e class app.ferrix.ScreenshotTest app.ferrix.test/androidx.test.runner.AndroidJUnitRunner`,
 and `adb pull /sdcard/Android/data/app.ferrix/files/screenshots`.
+
+## Device sync
+
+Bookmarks and history are automerge documents (CRDTs), so two devices' changes merge without a
+server. `ferrix_core::sync` carries them: a cleartext header (protocol version and mode), a Noise
+handshake (XX between paired devices; XXpsk3 with the QR code's one-time secret while pairing),
+then encrypted, length-prefixed messages; a session exchanges automerge sync messages per shared
+document. Both apps run the same `sync::hub::Hub`. Discovery: mDNS `_ferrix-sync._tcp` on TCP port
+47600 (or the next free one up to 47609); a device's address can also be set by hand.
+
+Tests: `cargo test -p ferrix-core` covers convergence (proptest: random edits on two or three
+devices), the protocol (pairing, wrong or removed keys, expired codes, versions, sizes, cut
+connections), two hubs end to end, and a recording relay that checks nothing readable crosses the
+wire. End to end with the real apps (the emulator reaches the PC as 10.0.2.2):
+
+```sh
+RB_SYNC_LOCAL=1 RB_DATA_DIR=<temp folder> ferrix.exe      # listens on 127.0.0.1 only
+# Settings > Devices > Pair a phone, copy the code text (window.syncQrText in the page), then:
+adb shell "am instrument -w -e class app.ferrix.SyncE2ETest -e pair '<code text>' app.ferrix.test/androidx.test.runner.AndroidJUnitRunner"
+# and confirm the code on the PC.
+```
 
 ## Licenses
 

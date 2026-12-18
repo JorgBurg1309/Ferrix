@@ -105,6 +105,38 @@ your old browser (see above) to the phone, then tap **Import bookmarks** in Sett
 To uninstall, press and hold the Ferrix icon and choose **Uninstall**. This also deletes its
 history, bookmarks and settings.
 
+## Sync your phone and PC
+
+Ferrix on your phone and on your PC can share bookmarks, history, open tabs and your search and
+Bead settings, and send a tab from one to the other. They talk to each other directly on your
+own network: there is no account and no cloud, and everything between them is encrypted end to
+end. Private windows and private tabs are never synced. (This comes with the next version of both
+apps.)
+
+To pair them, with both on the same Wi-Fi:
+
+1. On your PC, open Ferrix's **Settings**, go to **Devices** and click **Pair a phone**. A code
+   appears; it works once, for two minutes.
+2. On your phone, open Ferrix's **Settings**, go to **Devices** and tap **Scan the code**. Point
+   the camera at the code on your PC.
+3. Both now show the same six digits. If they match, confirm on both.
+
+Then:
+
+- **Your PC's tabs** are in the phone's tab screen, under the PC icon. **Your phone's tabs** are
+  in Ferrix on your PC under the menu, **Devices**.
+- **Send a tab:** on the phone, open the page menu and tap **Send to** your PC (or select several
+  tabs and tap **Send to PC**). On the PC, right-click a tab and choose **Send to** your phone; it
+  arrives as a notification the next time the phone syncs.
+- Your phone syncs when you open Ferrix and about every 15 minutes on Wi-Fi. Settings > Devices
+  shows when each device last synced, or why it couldn't ("PC not found on this network").
+- In **Settings > Devices** you choose what syncs, and **Remove** a device to stop it syncing.
+- Using a VPN such as Tailscale, or a network that keeps devices apart? Enter the other device's
+  address under **Devices**.
+
+Windows asks whether Ferrix may accept connections the first time you pair. Allow it on
+**private** networks (your home) only.
+
 ## Privacy
 
 What Ferrix stores, and where:
@@ -112,7 +144,9 @@ What Ferrix stores, and where:
 - Your history, bookmarks, settings, open tabs, download list and site permissions are stored in
   `%LOCALAPPDATA%\Ferrix` on your PC. Cookies, the cache and saved passwords are in its `webview2`
   folder.
-- There is no account and no sync. Nothing is copied to a server.
+- There is no account. Nothing is copied to a server. If you pair your phone, the two copy your
+  bookmarks, history, open tabs and search and Bead settings to each other, directly and
+  encrypted (see "Sync your phone and PC").
 - Private windows keep their data in a temporary folder that is deleted when you close the last
   one.
 

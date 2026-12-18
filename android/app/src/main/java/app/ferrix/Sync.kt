@@ -42,6 +42,8 @@ import javax.crypto.spec.GCMParameterSpec
 /** Device sync on Android: the shared hub (in the Rust core) and what the screens show of it. */
 class Sync(private val app: FerrixApp) : SyncEvents {
     private val main = Handler(Looper.getMainLooper())
+    /** mDNS: paired PCs' addresses, and this phone for the PC (while Ferrix runs). */
+    val discovery = Discovery(app)
 
     var devices by mutableStateOf(emptyList<SyncDevice>())
         private set
@@ -67,6 +69,7 @@ class Sync(private val app: FerrixApp) : SyncEvents {
 
     fun refresh() {
         devices = app.core.syncDevices()
+        if (devices.isNotEmpty()) discovery.start() else discovery.stop()
         remoteTabs = app.core.syncRemoteTabs()
         pairingError = app.core.syncPairingError()
     }
