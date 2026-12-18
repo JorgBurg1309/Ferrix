@@ -488,6 +488,48 @@ example.com##.ad-box
     }
 
     #[test]
+    fn sign_in_requests_are_not_blocked() {
+        // Sign-in pages, their scripts and frames, and OAuth callbacks load from other sites.
+        let b = Blocker::new(true, &[]);
+        let _ = b.engine.set(build_engine(&[EASYLIST, EASYPRIVACY]));
+        b.set_page(1, "https://claude.ai/settings/connectors");
+        for (url, kind) in [
+            ("https://accounts.google.com/gsi/client", "script"),
+            (
+                "https://accounts.google.com/o/oauth2/v2/auth?client_id=x",
+                "document",
+            ),
+            (
+                "https://accounts.google.com/gsi/iframe/select",
+                "subdocument",
+            ),
+            (
+                "https://appleid.cdn-apple.com/appleauth/static/jsapi/appleid/1/en_US/appleid.auth.js",
+                "script",
+            ),
+            (
+                "https://login.microsoftonline.com/common/oauth2/v2.0/authorize",
+                "document",
+            ),
+            (
+                "https://github.com/login/oauth/authorize?client_id=x",
+                "document",
+            ),
+            (
+                "https://claude.ai/api/mcp/auth_callback?code=x&state=y",
+                "document",
+            ),
+            (
+                "https://challenges.cloudflare.com/turnstile/v0/api.js",
+                "script",
+            ),
+            ("https://www.google.com/recaptcha/api.js", "script"),
+        ] {
+            assert!(!b.should_block(false, 1, url, kind), "{url} blocked");
+        }
+    }
+
+    #[test]
     fn counts_blocked_requests_per_day() {
         let b = Blocker::with_rules("||ads.example^");
         assert!(b.should_block(false, 1, "https://ads.example/x.js", "script"));

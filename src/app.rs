@@ -231,6 +231,10 @@ pub enum UserEvent {
         tab: TabId,
         url: String,
     },
+    /// A page asked to close its window (`window.close()` in a pop-up).
+    CloseRequest {
+        tab: TabId,
+    },
     Download(DownloadEvent),
     Automation(automation::Command),
     /// Servo has work for the UI thread.
@@ -317,6 +321,8 @@ struct DownloadOp {
 
 pub struct App {
     proxy: EventLoopProxy<UserEvent>,
+    /// The pop-up request the next content webview answers (it then loads nothing itself).
+    new_window: Option<crate::wv2::NewWindow>,
     /// Servo failed on one of Ferrix's own pages this session: draw them with WebView2 from now on.
     servo_internal_failed: bool,
     /// Servo tabs showing one of Ferrix's own pages that has not reported `pageReady` yet.
@@ -504,6 +510,7 @@ impl App {
             clear_marker,
             blocker,
             proxy,
+            new_window: None,
             windows: HashMap::new(),
             profile,
             private_profile: None,
@@ -1293,8 +1300,11 @@ impl App {
         if let Some(ua) = &self.user_agent {
             builder = builder.with_user_agent(ua);
         }
+        let new_window = self.new_window.take();
+        if new_window.is_none() {
+            builder = builder.with_url(url);
+        }
         let webview = builder
-            .with_url(url)
             .with_bounds(rect)
             .with_visible(visible)
             .with_focused(visible)
@@ -1392,6 +1402,12 @@ impl App {
         }
         if let Err(e) = crate::wv2::attach_new_window_gesture(&webview, tab) {
             eprintln!("[app] pop-up hook failed: {e}");
+        }
+        if let Err(e) = crate::wv2::attach_close_request(&webview, tab, self.proxy.clone()) {
+            eprintln!("[app] close hook failed: {e}");
+        }
+        if let Some(request) = new_window {
+            request.open_in(&webview);
         }
         if let Err(e) = crate::wv2::attach_context_menu(&webview, tab, self.proxy.clone()) {
             eprintln!("[app] context menu hook failed: {e}");
@@ -3953,7 +3969,8 @@ impl App {
             UserEvent::NewWindowRequest { tab, url } => {
                 if let Some(wid) = self.window_of_tab(tab) {
                     let private = self.is_private(wid);
-                    let user = crate::wv2::new_window_user_initiated(tab, &url);
+                    let request = crate::wv2::take_new_window(tab, &url);
+                    let user = request.as_ref().map(|r| r.user);
                     let opener = self.windows[&wid]
                         .tab(tab)
                         .map_or_default(|t| t.url.clone());
@@ -3968,7 +3985,15 @@ impl App {
                         return;
                     }
                     let idx = self.windows[&wid].tab_index(tab).map(|i| i + 1);
+                    // A WebView2 tab answers the request (keeps `window.opener`); else it is dropped.
+                    self.new_window = request;
                     self.create_tab(wid, &url, idx, true);
+                    self.new_window = None;
+                }
+            }
+            UserEvent::CloseRequest { tab } => {
+                if let Some(wid) = self.window_of_tab(tab) {
+                    self.close_tab(wid, tab);
                 }
             }
             UserEvent::Download(ev) => self.on_download(ev),

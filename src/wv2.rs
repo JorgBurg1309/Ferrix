@@ -514,14 +514,38 @@ pub fn add_document_script(webview: &WebView, js: &str) {
     }
 }
 
+/// A page's request for a new window (`window.open`, a `target=_blank` link), held open
+/// until Ferrix has decided: dropping it answers "no window here"; `open_in` gives the page
+/// the new tab's webview, so the pop-up keeps `window.opener` (sign-in pop-ups post back).
+pub struct NewWindow {
+    pub user: bool,
+    args: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2NewWindowRequestedEventArgs,
+    deferral: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Deferral,
+}
+
+impl NewWindow {
+    /// Open the pop-up in `webview`, which must not have navigated yet.
+    pub fn open_in(self, webview: &WebView) {
+        let _ = unsafe { self.args.SetNewWindow(&webview.webview()) };
+    }
+}
+
+impl Drop for NewWindow {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.args.SetHandled(true);
+            let _ = self.deferral.Complete();
+        }
+    }
+}
+
 thread_local! {
-    /// Whether each new-window request (by tab and address) came from a click or key press.
-    static NEW_WINDOW_GESTURE: std::cell::RefCell<std::collections::HashMap<(TabId, String), bool>> =
+    /// New-window requests waiting for `UserEvent::NewWindowRequest`, by tab and address.
+    static NEW_WINDOWS: std::cell::RefCell<std::collections::HashMap<(TabId, String), NewWindow>> =
         Default::default();
 }
 
-/// Record whether a tab's new-window requests are user initiated (wry does not say), for
-/// the pop-up blocker: see `new_window_user_initiated`.
+/// Hold a tab's new-window requests (wry only gives the address) until `take_new_window`.
 pub fn attach_new_window_gesture(webview: &WebView, tab: TabId) -> windows::core::Result<()> {
     use webview2_com::NewWindowRequestedEventHandler;
     let core = webview.webview();
@@ -536,13 +560,13 @@ pub fn attach_new_window_gesture(webview: &WebView, tab: TabId) -> windows::core
                 args.Uri(&raw mut uri)?;
                 let mut user = BOOL::default();
                 args.IsUserInitiated(&raw mut user)?;
-                NEW_WINDOW_GESTURE.with(|m| {
-                    let mut m = m.borrow_mut();
-                    if m.len() > 64 {
-                        m.clear();
-                    }
-                    m.insert((tab, take_pwstr(uri)), user.as_bool());
-                });
+                let deferral = args.GetDeferral()?;
+                let request = NewWindow {
+                    user: user.as_bool(),
+                    args,
+                    deferral,
+                };
+                NEW_WINDOWS.with(|m| m.borrow_mut().insert((tab, take_pwstr(uri)), request));
                 Ok(())
             })),
             &raw mut token,
@@ -551,9 +575,28 @@ pub fn attach_new_window_gesture(webview: &WebView, tab: TabId) -> windows::core
     Ok(())
 }
 
-/// Whether the new-window request of `tab` for `url` was user initiated (None: unknown).
-pub fn new_window_user_initiated(tab: TabId, url: &str) -> Option<bool> {
-    NEW_WINDOW_GESTURE.with(|m| m.borrow_mut().remove(&(tab, url.to_string())))
+/// The waiting new-window request of `tab` for `url`, if any.
+pub fn take_new_window(tab: TabId, url: &str) -> Option<NewWindow> {
+    NEW_WINDOWS.with(|m| m.borrow_mut().remove(&(tab, url.to_string())))
+}
+
+/// Report a page's `window.close()` (allowed for windows a script opened) as `UserEvent::CloseRequest`.
+pub fn attach_close_request(
+    webview: &WebView,
+    tab: TabId,
+    proxy: EventLoopProxy<UserEvent>,
+) -> windows::core::Result<()> {
+    let mut token = 0i64;
+    unsafe {
+        webview.webview().add_WindowCloseRequested(
+            &webview2_com::WindowCloseRequestedEventHandler::create(Box::new(move |_, _| {
+                let _ = proxy.send_event(UserEvent::CloseRequest { tab });
+                Ok(())
+            })),
+            &raw mut token,
+        )?;
+    }
+    Ok(())
 }
 
 thread_local! {
