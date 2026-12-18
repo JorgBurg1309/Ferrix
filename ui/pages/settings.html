@@ -50,6 +50,12 @@
   .checks label { display: flex; align-items: center; gap: 10px; }
   .note { padding: 16px 20px; font-size: var(--fs-sm); color: var(--muted); }
   .saved { position: fixed; top: var(--sp-4); right: var(--sp-5); z-index: 10; }
+  /* The code draws its own white background and quiet zone (scanners need the light margin). */
+  .qr { flex: none; width: 160px; height: 160px; border-radius: var(--r-card); overflow: hidden; }
+  .qr svg { width: 100%; height: 100%; display: block; }
+  .code { font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+  .dev .ic { color: var(--text-muted); display: flex; }
+  .dev .addr { width: 180px; }
   .private-only { display: none; }
   html.private .private-only { display: block; }
   @media (max-width: 980px) { nav.side a { display: none; } .layout { flex-direction: column; align-items: center; gap: 0; }
@@ -61,7 +67,7 @@
 <nav class="side" aria-label="Settings sections"><h1>Settings</h1>
   <a href="#general">General</a><a href="#search">Search</a><a href="#appearance">Appearance</a><a href="#tabs">Tabs</a>
   <a href="#security">Privacy and security</a><a href="#blocker">Bead blocker</a><a href="#permissions">Site permissions</a>
-  <a href="#passwords">Passwords and autofill</a><a href="#downloads">Downloads</a><a href="#rendering" id="engine-link" hidden>Engines</a>
+  <a href="#passwords">Passwords and autofill</a><a href="#devices">Devices</a><a href="#downloads">Downloads</a><a href="#rendering" id="engine-link" hidden>Engines</a>
   <a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
 <main>
   <div class="card private-only"><div class="note">This is a private window: changes made here apply only to this private session and are not saved.</div></div>
@@ -235,6 +241,36 @@
     </div>
   </section>
 
+  <section id="devices">
+    <p class="label-above">Devices</p>
+    <div class="card" id="sync-card">
+      <div class="set">
+        <div class="label">Sync with your phone<div class="muted">Bookmarks, history, open tabs and your search and Bead settings go straight between your devices over your own network, encrypted end to end. No account, no cloud. Private windows are never synced.</div></div>
+        <button class="btn primary" id="pair">Pair a phone</button>
+      </div>
+      <div class="set" id="pair-box" hidden>
+        <div class="qr" id="qr" aria-label="Pairing code to scan with your phone"></div>
+        <div class="label">Scan this with your phone<div class="muted">In Ferrix on your phone: Settings, Devices, Pair with your PC. The code works once and for two minutes (<span id="pair-left">2:00</span>).</div></div>
+      </div>
+      <div class="set" id="confirm-box" hidden>
+        <div class="label">Does <span id="confirm-peer">your phone</span> show <b class="code" id="confirm-code"></b>?<div class="muted">Pair only if both devices show the same six digits.</div></div>
+        <button class="btn" id="confirm-no">No</button>
+        <button class="btn primary" id="confirm-yes">Yes, pair</button>
+      </div>
+      <div class="note" id="pair-error" hidden></div>
+    </div>
+    <div class="card" id="device-list" hidden></div>
+    <div class="card" id="types-card" hidden>
+      <div class="checks">
+        <label><input type="checkbox" id="st-bookmarks"> Bookmarks</label>
+        <label><input type="checkbox" id="st-history"> History</label>
+        <label><input type="checkbox" id="st-tabs"> Open tabs</label>
+        <label><input type="checkbox" id="st-settings"> Search engine and Bead settings</label>
+      </div>
+      <div class="note">What this PC syncs. A kind syncs only when both devices have it on.</div>
+    </div>
+  </section>
+
   <section id="downloads">
     <p class="label-above">Downloads</p>
     <div class="card">
@@ -404,8 +440,55 @@
   };
   $("shortcuts-link").onclick = (e) => { e.preventDefault(); rb.send({ cmd: "openUrl", url: "ferrix://shortcuts", newTab: false }); };
   if (location.hash === "#clear") setTimeout(() => $("privacy").scrollIntoView(), 100);
+  // Devices (sync).
+  let pairTimer = null;
+  rb.on("sync", (m) => {
+    $("devices").hidden = !m.available || document.documentElement.classList.contains("private");
+    if (!m.available) return;
+    $("pair").textContent = m.devices.length ? "Pair another phone" : "Pair a phone";
+    $("pair-box").hidden = !m.qr || !!m.pairing;
+    if (m.qr && !m.pairing) {
+      $("qr").innerHTML = m.qr;
+      if (!pairTimer) {
+        const end = Date.now() + 120000;
+        pairTimer = setInterval(() => {
+          const left = Math.max(0, Math.round((end - Date.now()) / 1000));
+          $("pair-left").textContent = Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0");
+          if (!left) { clearInterval(pairTimer); pairTimer = null; $("pair-box").hidden = true; $("pair").textContent = "Show a new code"; }
+        }, 1000);
+      }
+    }
+    $("confirm-box").hidden = !m.pairing;
+    if (m.pairing) { $("confirm-code").textContent = m.pairing.code; $("confirm-peer").textContent = m.pairing.peer || "your phone"; }
+    $("pair-error").hidden = !m.pairingError;
+    $("pair-error").textContent = m.pairingError ? "Pairing didn't work: " + m.pairingError : "";
+    $("device-list").hidden = !m.devices.length;
+    $("device-list").innerHTML = m.devices.map((d) =>
+      '<div class="set dev" data-id="' + rb.esc(d.id) + '"><span class="ic">' + fxIcon(d.kind === "android" ? "phone" : "laptop", 16) + "</span>" +
+      '<div class="label">' + rb.esc(d.name) + '<div class="muted">' + rb.esc(d.status) + "</div></div>" +
+      '<input type="text" class="addr" placeholder="Address (optional)" aria-label="Address of ' + rb.esc(d.name) + '" value="' + rb.esc(d.address) + '">' +
+      '<button class="btn danger rm">Remove</button></div>').join("");
+    $("types-card").hidden = !m.devices.length;
+    for (const k of ["bookmarks", "history", "tabs", "settings"]) $("st-" + k).checked = m.types[k];
+  });
+  $("pair").onclick = () => { clearInterval(pairTimer); pairTimer = null; rb.send({ cmd: "sync.pair" }); };
+  $("confirm-yes").onclick = () => rb.send({ cmd: "sync.confirm", accept: true });
+  $("confirm-no").onclick = () => rb.send({ cmd: "sync.confirm", accept: false });
+  $("device-list").addEventListener("click", (e) => {
+    const rm = e.target.closest(".rm");
+    if (rm && confirm("Remove this device? It can no longer sync with this PC until you pair it again.")) {
+      rb.send({ cmd: "sync.remove", id: rm.closest(".dev").dataset.id });
+    }
+  });
+  $("device-list").addEventListener("change", (e) => {
+    if (e.target.classList.contains("addr")) rb.send({ cmd: "sync.address", id: e.target.closest(".dev").dataset.id, address: e.target.value });
+  });
+  $("types-card").addEventListener("change", () => rb.send({ cmd: "sync.types",
+    bookmarks: $("st-bookmarks").checked, history: $("st-history").checked, tabs: $("st-tabs").checked, settings: $("st-settings").checked }));
+
   rb.send({ cmd: "settings.get" });
   rb.send({ cmd: "siteData.list" });
+  rb.send({ cmd: "sync.get" });
   // Side navigation follows the section on screen.
   (() => {
     const links = [...document.querySelectorAll("nav.side a[href^='#']")];

@@ -19,6 +19,7 @@
 <div class="item" role="menuitem" tabindex="-1" data-v="reopenServo" id="engine" hidden><i data-size="16" data-icon="reload"></i><span class="label">Reopen in Servo (experimental)</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-v="pin" id="pin"><i data-size="16" data-icon="pin"></i><span class="label">Pin</span></div>
 <div class="item" role="menuitem" tabindex="-1" data-v="mute" id="mute"><i data-size="16" data-icon="volumeOff"></i><span class="label">Mute tab</span></div>
+<div id="send"></div>
 <div class="item" role="menuitem" tabindex="-1" data-v="moveToNewWindow" id="move"><i data-size="16" data-icon="window"></i><span class="label">Move to new window</span></div>
 <div class="sep"></div>
 <div class="item" role="menuitem" tabindex="-1" data-v="close"><i data-size="16" data-icon="close"></i><span class="label">Close</span><span class="key">Ctrl+W</span></div>
@@ -44,6 +45,10 @@
     '<div class="item" role="menuitem" tabindex="-1" data-v="toGroup-' + g.id + '" style="--gc: var(--grp-' + escH(g.color) + ')">' +
     '<span class="dot"></span><span class="label">Add to ' + (g.name ? "\u201c" + escH(g.name) + "\u201d" : escH(g.color) + " group") + '</span></div>').join("");
   document.getElementById("ungroup").hidden = S.group == null;
+  // Device sync: send the page to a paired device.
+  document.getElementById("send").innerHTML = (S.devices || []).slice(0, 3).map((d) =>
+    '<div class="item" role="menuitem" tabindex="-1" data-v="sendTo-' + escH(d.id) + '">' + fxIcon(d.kind === "android" ? "phone" : "laptop", 16) +
+    '<span class="label">Send to ' + escH(d.name) + '</span></div>').join("");
   if (S.pinned) set("pin", "unpin", "pin", "Unpin");
   if (S.muted) set("mute", "unmute", "volume", "Unmute tab");
   document.getElementById("others").classList.toggle("disabled", !S.hasOthers);

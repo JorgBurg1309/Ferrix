@@ -91,6 +91,7 @@ fn with_newtab_class(html: &str, private: bool) -> String {
 const HISTORY: &str = include_str!("../ui/pages/history.html");
 const BOOKMARKS: &str = include_str!("../ui/pages/bookmarks.html");
 const DOWNLOADS: &str = include_str!("../ui/pages/downloads.html");
+const DEVICES: &str = include_str!("../ui/pages/devices.html");
 const SETTINGS: &str = include_str!("../ui/pages/settings.html");
 const SHORTCUTS: &str = include_str!("../ui/pages/shortcuts.html");
 const EXTENSIONS: &str = include_str!("../ui/pages/extensions.html");
@@ -115,6 +116,7 @@ pub fn asset(page: &str, path: &str) -> Option<(&'static str, &'static str)> {
         "history" => HISTORY,
         "bookmarks" => BOOKMARKS,
         "downloads" => DOWNLOADS,
+        "devices" => DEVICES,
         "settings" => SETTINGS,
         "shortcuts" => SHORTCUTS,
         "extensions" => EXTENSIONS,
@@ -139,6 +141,7 @@ pub fn initial_requests(page: &str) -> &'static [&'static str] {
         ],
         "bookmarks" => &[r#"{"cmd":"bookmarks.list"}"#],
         "downloads" => &[r#"{"cmd":"downloads.list"}"#],
+        "devices" => &[r#"{"cmd":"sync.get"}"#],
         "engines" => &[r#"{"cmd":"engines.get"}"#],
         _ => &[],
     }
@@ -338,6 +341,7 @@ mod tests {
             "history",
             "bookmarks",
             "downloads",
+            "devices",
             "settings",
             "shortcuts",
             "extensions",

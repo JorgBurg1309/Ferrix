@@ -63,20 +63,24 @@ impl Profile {
         self.history_dirty || self.downloads_dirty
     }
 
-    /// Write changed stores to disk (no-op for memory-only storage).
-    pub fn flush(&mut self) {
+    /// Write changed stores to disk (no-op for memory-only storage). Returns the history's new
+    /// changes (for device sync).
+    pub fn flush(&mut self) -> Vec<u8> {
+        let mut history = Vec::new();
         if self.history_dirty {
-            self.history.save(&self.storage);
+            history = self.history.save(&self.storage);
             self.history_dirty = false;
         }
         if self.downloads_dirty {
             self.downloads.save(&self.storage);
             self.downloads_dirty = false;
         }
+        history
     }
 
-    pub fn save_bookmarks(&mut self) {
-        self.bookmarks.save(&self.storage);
+    /// Saves the bookmarks; returns their new changes (for device sync).
+    pub fn save_bookmarks(&mut self) -> Vec<u8> {
+        self.bookmarks.save(&self.storage)
     }
 
     pub fn save_permissions(&self) {

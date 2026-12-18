@@ -19,6 +19,7 @@ pub const INTERNAL_PAGES: &[&str] = &[
     "shortcuts",
     "extensions",
     "engines",
+    "devices",
 ];
 
 /// Default homepage / new tab page.

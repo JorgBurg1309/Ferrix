@@ -322,6 +322,40 @@ pub enum Msg {
     HistoryReopen {
         id: u64,
     },
+    // ---- device sync (Settings > Devices, ferrix://devices, the tab menu) ----
+    #[serde(rename = "sync.get")]
+    SyncGet,
+    #[serde(rename = "sync.pair")]
+    SyncPair,
+    #[serde(rename = "sync.confirm")]
+    SyncConfirm {
+        accept: bool,
+    },
+    #[serde(rename = "sync.remove")]
+    SyncRemove {
+        id: String,
+    },
+    #[serde(rename = "sync.types")]
+    SyncTypes {
+        bookmarks: bool,
+        history: bool,
+        settings: bool,
+        tabs: bool,
+    },
+    #[serde(rename = "sync.address")]
+    SyncAddress {
+        id: String,
+        address: String,
+    },
+    #[serde(rename = "sync.now")]
+    SyncNow,
+    #[serde(rename = "sync.sendTab")]
+    SyncSendTab {
+        device: String,
+        url: String,
+        #[serde(default)]
+        title: String,
+    },
     #[serde(rename = "bookmarks.list")]
     BookmarksList,
     #[serde(rename = "bookmarks.import")]
@@ -501,6 +535,14 @@ impl Msg {
                 | Msg::DownloadsPause { .. }
                 | Msg::DownloadsResume { .. }
                 | Msg::SettingsGet
+                | Msg::SyncGet
+                | Msg::SyncPair
+                | Msg::SyncConfirm { .. }
+                | Msg::SyncRemove { .. }
+                | Msg::SyncTypes { .. }
+                | Msg::SyncAddress { .. }
+                | Msg::SyncNow
+                | Msg::SyncSendTab { .. }
                 | Msg::EnginesGet
                 | Msg::SettingsSet { .. }
                 | Msg::SettingsClearData { .. }

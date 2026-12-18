@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Devices</title>
+<link rel="stylesheet" href="/_rb/theme.css"><link rel="stylesheet" href="/_rb/common.css">
+<script src="/_rb/icons.js"></script><script src="/_rb/common.js"></script>
+<style>
+  /* One card per paired device: its open tabs, newest device first. */
+  .card h2 { display: flex; align-items: center; gap: 10px; }
+  .card h2 .when { margin-left: auto; font-weight: var(--fw-regular); color: var(--text-muted); font-size: var(--fs-sm); }
+  .row .title { flex: 0 1 auto; max-width: 60%; }
+  .row .domain { flex: 1; min-width: 0; color: var(--text-muted); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .empty-actions { display: flex; justify-content: center; padding: 0 20px 24px; }
+</style></head>
+<body>
+<header class="top">
+  <h1>Devices</h1>
+  <button class="btn" id="now">Sync now</button>
+</header>
+<main>
+  <div id="list"></div>
+</main>
+<script>
+  const list = document.getElementById("list");
+  const ago = (t) => {
+    if (!t) return "";
+    const m = Math.max(0, Math.round((Date.now() - t) / 60000));
+    return m < 1 ? "Just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : Math.round(m / 1440) + " days ago";
+  };
+  rb.on("sync", (m) => {
+    document.getElementById("now").hidden = !(m.devices && m.devices.length);
+    if (!m.available || !m.devices.length) {
+      list.innerHTML = '<div class="card">' + rb.empty("laptop", "No devices yet",
+        "Pair your phone in Settings to see the tabs open there, and send tabs between them.") +
+        '<div class="empty-actions"><button class="btn primary" id="pair">Pair a phone</button></div></div>';
+      document.getElementById("pair").onclick = () => rb.send({ cmd: "openUrl", url: "ferrix://settings#devices", newTab: false });
+      return;
+    }
+    let html = "";
+    for (const d of m.remoteTabs) {
+      html += '<div class="card"><h2>' + fxIcon(d.kind === "android" ? "phone" : "laptop", 16) + rb.esc(d.name) +
+        '<span class="when">' + rb.esc(ago(d.updated)) + "</span></h2>";
+      if (!d.tabs.length) html += '<div class="note">No open tabs</div>';
+      for (const t of d.tabs) {
+        html += '<div class="row">' + rb.favicon(t.favicon || null, t.url, t.title) +
+          '<span class="title"><a href="' + rb.esc(t.url) + '" title="' + rb.esc(t.url) + '">' + rb.esc(t.title || t.url) + "</a></span>" +
+          '<span class="domain">' + rb.esc(rb.host(t.url)) + "</span></div>";
+      }
+      html += "</div>";
+    }
+    const silent = m.devices.filter((d) => !m.remoteTabs.some((r) => r.id === d.id));
+    for (const d of silent) {
+      html += '<div class="card"><h2>' + fxIcon(d.kind === "android" ? "phone" : "laptop", 16) + rb.esc(d.name) +
+        '</h2><div class="note">' + rb.esc(d.status) + "</div></div>";
+    }
+    list.innerHTML = html;
+  });
+  document.getElementById("now").onclick = () => rb.send({ cmd: "sync.now" });
+  window.addEventListener("focus", () => rb.send({ cmd: "sync.get" }));
+  rb.send({ cmd: "sync.get" });
+</script>
+</body></html>

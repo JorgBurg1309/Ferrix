@@ -83,6 +83,7 @@ mod settings;
 mod single_instance;
 mod site_data;
 mod spellcheck;
+mod sync_service;
 mod tab_drop;
 mod tab_groups;
 mod tabs;

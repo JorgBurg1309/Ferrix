@@ -399,8 +399,13 @@ impl Hub {
     /// Listens on `port` (or the next free one up to 10 further) on all interfaces; returns the
     /// port. Each connection is handled on its own thread.
     pub fn listen(&self, port: u16) -> std::io::Result<u16> {
+        self.listen_on(std::net::Ipv4Addr::UNSPECIFIED, port)
+    }
+
+    /// `listen` on one address (tests: 127.0.0.1, which no firewall asks about).
+    pub fn listen_on(&self, ip: std::net::Ipv4Addr, port: u16) -> std::io::Result<u16> {
         let listener = (port..port.saturating_add(10))
-            .find_map(|p| TcpListener::bind(("0.0.0.0", p)).ok())
+            .find_map(|p| TcpListener::bind((ip, p)).ok())
             .ok_or_else(|| std::io::Error::other("no free port"))?;
         let bound = listener.local_addr()?.port();
         let h = self.clone();

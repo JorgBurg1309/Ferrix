@@ -71,14 +71,16 @@ impl Doc {
         Some(Doc { am, file })
     }
 
-    /// Append what changed since the last save to the file (cheap: only the new changes).
-    pub fn save(&mut self, storage: &Storage) {
+    /// Append what changed since the last save to the file (cheap: only the new changes); returns
+    /// those changes, for the sync service.
+    pub fn save(&mut self, storage: &Storage) -> Vec<u8> {
         let bytes = self.am.save_incremental();
         if !bytes.is_empty()
-            && let Err(e) = storage.append_bytes(self.file, bytes)
+            && let Err(e) = storage.append_bytes(self.file, bytes.clone())
         {
             eprintln!("[crdt] could not save {}: {e}", self.file);
         }
+        bytes
     }
 
     /// Write the whole document now (migration: on disk before the old file is moved away).

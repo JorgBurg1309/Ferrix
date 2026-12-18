@@ -96,6 +96,8 @@ pub type OpenerRequest = std::convert::Infallible;
 /// Events posted from webview callbacks to the event loop.
 #[derive(Debug)]
 pub enum UserEvent {
+    /// Device sync: something arrived or changed (`sync_service`).
+    Sync(crate::sync_service::SyncEvent),
     ChromeIpc {
         window: WindowId,
         body: String,
@@ -371,6 +373,10 @@ pub struct App {
     parked: Vec<(WindowId, Tab)>,
     /// Window that most recently had focus.
     last_focused: Option<WindowId>,
+    /// Device sync (normal profile only; None in a private-only start).
+    sync: Option<crate::sync_service::SyncService>,
+    /// The pairing QR code on screen: (SVG, text).
+    sync_qr: Option<(String, String)>,
     /// User agent for web pages (engine default with our brand token).
     user_agent: Option<String>,
 }
@@ -488,7 +494,7 @@ impl App {
         blocker.load_bundled(data_dir.join(crate::blocker::FILTER_CACHE), !private_only);
         blocker.load_stats(profile.storage.load(crate::blocker::STATS_FILE));
         let clear_marker = data_dir.join("clear-site-data.pending");
-        App {
+        let mut app = App {
             clear_at_start: clear_marker.exists(),
             servo_internal_failed: false,
             servo_page_pending: Default::default(),
@@ -522,7 +528,13 @@ impl App {
             session_dirty: false,
             last_focused: None,
             user_agent: None,
+            sync: None,
+            sync_qr: None,
+        };
+        if !private_only {
+            app.sync_start(&data_dir);
         }
+        app
     }
 
     fn profile(&self, private: bool) -> &Profile {
@@ -1696,7 +1708,10 @@ impl App {
         let (url, fav) = (t.url.clone(), t.favicon.clone());
         let p = self.profile_mut(private);
         if p.bookmarks.set_favicon(&url, fav.as_deref()) {
-            p.save_bookmarks();
+            let changes = p.save_bookmarks();
+            if !private {
+                self.sync_local(crate::bookmarks::BOOKMARKS_DOC, changes);
+            }
             self.refresh_bookmarks(private);
         }
     }
@@ -1716,7 +1731,10 @@ impl App {
 
     /// After bookmarks change: save, then update every window/page of that profile.
     fn bookmarks_changed(&mut self, private: bool) {
-        self.profile_mut(private).save_bookmarks();
+        let changes = self.profile_mut(private).save_bookmarks();
+        if !private {
+            self.sync_local(crate::bookmarks::BOOKMARKS_DOC, changes);
+        }
         self.refresh_bookmarks(private);
     }
 
@@ -2042,7 +2060,8 @@ impl App {
 
     /// Save changed stores to disk.
     pub fn flush(&mut self) {
-        self.profile.flush();
+        let history = self.profile.flush();
+        self.sync_local(crate::history::HISTORY_DOC, history);
         if let Some(days) = self.blocker.take_stats()
             && let Err(e) = self.profile.storage.save(crate::blocker::STATS_FILE, &days)
         {
@@ -2053,6 +2072,7 @@ impl App {
             if self.windows.values().any(|w| !w.private) {
                 self.snapshot_session().save(&self.profile.storage);
             }
+            self.sync_tabs();
         }
     }
 
@@ -2542,6 +2562,9 @@ impl App {
             list.sort();
         }
         self.profile(private).save_settings();
+        if !private {
+            self.sync_settings_changed();
+        }
         self.push_state_all(private);
         self.refresh_settings_pages(private);
     }
@@ -3725,6 +3748,7 @@ impl App {
             UserEvent::MemoryTick => self.memory_tick(),
             #[cfg(feature = "servo-engine")]
             UserEvent::ServoWake => crate::servo_engine::spin(),
+            UserEvent::Sync(ev) => self.on_sync(ev),
             #[cfg(feature = "servo-engine")]
             UserEvent::ServoControl { tab } => {
                 if let Some(wid) = self.window_of_tab(tab) {
@@ -4371,6 +4395,10 @@ impl App {
                 if let Ok(gid) = v["toGroup-".len()..].parse() {
                     self.set_tab_group(wid, id, Some(gid));
                 }
+            }
+            v if v.starts_with("sendTo-") => {
+                let title = self.windows[&wid].tabs.get(idx).map_or_else(String::new, |t| t.title.clone());
+                self.send_tab_to(wid, &v["sendTo-".len()..], &url, &title);
             }
             "pin" => self.set_pinned(wid, id, true),
             "unpin" => self.set_pinned(wid, id, false),
@@ -5333,6 +5361,8 @@ impl App {
             "private": w.private,
             "otherEngine": other_engine,
             "muteUnsupported": crate::engine::unsupported_reason(t.engine.kind(), t.engine.caps().mute),
+            // Paired devices to send the tab to (web pages of normal windows only).
+            "devices": if w.private || !url_util::is_recordable(&t.url) { vec![] } else { self.sync_devices() },
         });
         let html =
             crate::internal_pages::compose(TAB_MENU_HTML).replace("__STATE__", &state.to_string());
@@ -5344,7 +5374,8 @@ impl App {
             .count()
             .min(6)
             + usize::from(t.group.is_some());
-        let h = TAB_MENU_H + 32.0 * (rows + usize::from(other_engine.is_some())) as f64;
+        let sends = if w.private || !url_util::is_recordable(&t.url) { 0 } else { self.sync_devices().len().min(3) };
+        let h = TAB_MENU_H + 32.0 * (rows + usize::from(other_engine.is_some()) + sends) as f64;
         self.close_menu(wid);
         self.open_popup(wid, html, x, y, TAB_MENU_W, h, false);
     }
@@ -6308,7 +6339,52 @@ impl App {
             Msg::SettingsSet { key, value } => {
                 let private = self.is_private(wid);
                 self.set_setting(private, &key, &value);
+                if !private {
+                    self.sync_settings_changed();
+                }
             }
+            Msg::SyncGet => {
+                if let Some(t) = from_tab {
+                    self.send_to_tab(t, self.sync_json());
+                }
+            }
+            Msg::SyncPair => {
+                if let Some(s) = self.sync.as_mut() {
+                    self.sync_qr = Some(s.pair_qr());
+                }
+                self.refresh_sync_pages();
+            }
+            Msg::SyncConfirm { accept } => {
+                if let Some(s) = self.sync.as_mut() {
+                    s.hub.confirm_pairing(accept);
+                    s.pairing = None;
+                }
+                self.sync_qr = None;
+                self.refresh_sync_pages();
+            }
+            Msg::SyncRemove { id } => {
+                if let Some(s) = &self.sync {
+                    s.hub.remove_device(&id);
+                }
+            }
+            Msg::SyncTypes { bookmarks, history, settings, tabs } => {
+                if let Some(s) = &self.sync {
+                    s.hub.set_types(ferrix_core::sync::engine::Types { bookmarks, history, settings, tabs });
+                }
+                self.refresh_sync_pages();
+            }
+            Msg::SyncAddress { id, address } => {
+                if let Some(s) = &self.sync {
+                    s.hub.set_address(&id, address.trim());
+                    s.hub.sync_now();
+                }
+            }
+            Msg::SyncNow => {
+                if let Some(s) = &self.sync {
+                    s.hub.sync_now();
+                }
+            }
+            Msg::SyncSendTab { device, url, title } => self.send_tab_to(wid, &device, &url, &title),
             Msg::SettingsClearData {
                 history,
                 downloads,
@@ -6468,6 +6544,7 @@ impl App {
             "history" => self.open_internal(wid, "history"),
             "bookmarks" => self.open_internal(wid, "bookmarks"),
             "downloads" => self.open_internal(wid, "downloads"),
+            "devices" => self.open_internal(wid, "devices"),
             "settings" => self.open_internal(wid, "settings"),
             "shortcuts" => self.open_internal(wid, "shortcuts"),
             "extensions" => self.open_internal(wid, "extensions"),
@@ -6642,5 +6719,212 @@ fn zone_json(d: Option<crate::tab_drop::Drop>) -> serde_json::Value {
     match d {
         Some(d) => json!({"index": d.index, "group": d.group}),
         None => serde_json::Value::Null,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Device sync (sync_service, ferrix-core's sync hub). Only the normal profile is ever synced.
+
+impl App {
+    fn sync_start(&mut self, data_dir: &std::path::Path) {
+        let s = crate::sync_service::SyncService::start(data_dir, self.proxy.clone());
+        // The hub starts from the documents as they are (a copy: the app's own save cursor stays).
+        s.hub.local_change(crate::bookmarks::BOOKMARKS_DOC, self.profile.bookmarks.doc_mut().am.clone().save());
+        s.hub.local_change(crate::history::HISTORY_DOC, self.profile.history.doc_mut().am.clone().save());
+        s.hub.set_settings(&self.synced_settings());
+        self.sync = Some(s);
+    }
+
+    /// Hands the hub new changes of the bookmarks or history document.
+    fn sync_local(&self, doc: &str, changes: Vec<u8>) {
+        if let Some(s) = &self.sync {
+            s.hub.local_change(doc, changes);
+        }
+    }
+
+    fn synced_settings(&self) -> ferrix_core::sync::hub::SyncedSettings {
+        let st = &self.profile.settings;
+        ferrix_core::sync::hub::SyncedSettings {
+            engine: st.search_engine.id().into(),
+            bead: st.block_ads,
+            bead_allowed: st.adblock_allowed.clone(),
+        }
+    }
+
+    fn sync_settings_changed(&self) {
+        if let Some(s) = &self.sync {
+            s.hub.set_settings(&self.synced_settings());
+        }
+    }
+
+    /// This PC's open tabs (normal windows only) for the other devices.
+    fn sync_tabs(&self) {
+        let Some(s) = &self.sync else { return };
+        let tabs: Vec<ferrix_core::sync::hub::RemoteTab> = self
+            .windows
+            .values()
+            .filter(|w| !w.private)
+            .flat_map(|w| {
+                let shown = w.active_tab().map(|t| t.id);
+                w.tabs.iter().map(move |t| (Some(t.id) == shown, t))
+            })
+            .filter(|(_, t)| url_util::is_recordable(&t.url))
+            .map(|(active, t)| ferrix_core::sync::hub::RemoteTab {
+                url: t.url.clone(),
+                title: t.title.clone(),
+                favicon: t.favicon.clone().unwrap_or_default(),
+                // The shown tab of each window counts as used now (tabs keep no other time).
+                last_used: if active { crate::storage::now_ms() } else { 0 },
+            })
+            .collect();
+        s.hub.set_tabs(&tabs);
+    }
+
+    /// Paired devices as `{id, name, kind}` (for the tab menu).
+    fn sync_devices(&self) -> Vec<serde_json::Value> {
+        self.sync.as_ref().map_or_else(Vec::new, |s| {
+            s.hub.devices().iter().map(|d| json!({"id": d.id, "name": d.name, "kind": d.kind})).collect()
+        })
+    }
+
+    fn send_tab_to(&mut self, wid: WindowId, device: &str, url: &str, title: &str) {
+        let Some(s) = &self.sync else { return };
+        let Some(d) = s.hub.devices().into_iter().find(|d| d.id == device) else { return };
+        s.hub.send_tab(device, url, title);
+        if let Some(w) = self.windows.get_mut(&wid) {
+            w.chrome_js(js_call("rb.notice", &json!(format!("Sent to {}", d.name))));
+        }
+    }
+
+    /// Everything Settings > Devices and ferrix://devices show.
+    fn sync_json(&self) -> serde_json::Value {
+        let Some(s) = &self.sync else {
+            return json!({"type": "sync", "available": false});
+        };
+        let now = crate::storage::now_ms();
+        let devices: Vec<_> = s
+            .hub
+            .devices()
+            .iter()
+            .map(|d| {
+                json!({"id": d.id, "name": d.name, "kind": d.kind, "address": d.address, "error": d.error,
+                       "syncing": d.syncing, "status": sync_status(d.last_sync, now, &d.error, d.syncing)})
+            })
+            .collect();
+        let tabs: Vec<_> = s
+            .hub
+            .remote_tabs()
+            .iter()
+            .map(|d| json!({"id": d.id, "name": d.name, "kind": d.kind, "updated": d.updated,
+                            "tabs": d.tabs.iter().map(|t| json!({"url": url_util::real_to_display(&t.url), "title": t.title, "favicon": t.favicon})).collect::<Vec<_>>()}))
+            .collect();
+        let t = s.hub.types();
+        json!({
+            "type": "sync",
+            "available": true,
+            "name": std::env::var("COMPUTERNAME").unwrap_or_default(),
+            "devices": devices,
+            "remoteTabs": tabs,
+            "types": {"bookmarks": t.bookmarks, "history": t.history, "settings": t.settings, "tabs": t.tabs},
+            "qr": self.sync_qr.as_ref().map(|q| &q.0),
+            "pairing": s.pairing.as_ref().map(|(code, peer)| json!({"code": format!("{} {}", &code[..3], &code[3..]), "peer": peer})),
+            "pairingError": s.hub.pairing_error(),
+        })
+    }
+
+    /// Updates every open settings and devices page.
+    fn refresh_sync_pages(&mut self) {
+        let tabs: Vec<TabId> = self
+            .windows
+            .values()
+            .filter(|w| !w.private)
+            .flat_map(|w| w.tabs.iter())
+            .filter(|t| matches!(url_util::internal_page_name(&t.url).as_deref(), Some("settings" | "devices")))
+            .map(|t| t.id)
+            .collect();
+        let msg = self.sync_json();
+        for t in tabs {
+            self.send_to_tab(t, msg.clone());
+        }
+    }
+
+    fn on_sync(&mut self, ev: crate::sync_service::SyncEvent) {
+        use crate::sync_service::SyncEvent;
+        match ev {
+            SyncEvent::Changed { doc, bytes } => {
+                let p = &mut self.profile;
+                if doc == crate::bookmarks::BOOKMARKS_DOC {
+                    if p.bookmarks.doc_mut().merge_bytes(&bytes) {
+                        p.bookmarks.rebuild();
+                        let _ = p.save_bookmarks();
+                        self.refresh_bookmarks(false);
+                    }
+                } else if doc == crate::history::HISTORY_DOC && p.history.doc_mut().merge_bytes(&bytes) {
+                    p.history.rebuild();
+                    let _ = p.history.save(&p.storage);
+                }
+            }
+            SyncEvent::Settings(s) => {
+                if let Some(e) = SearchEngine::from_id(&s.engine) {
+                    self.profile.settings.search_engine = e;
+                }
+                if self.profile.settings.block_ads != s.bead {
+                    self.set_setting(false, "blockAds", &json!(s.bead));
+                }
+                let old = self.profile.settings.adblock_allowed.clone();
+                for site in old.iter().filter(|x| !s.bead_allowed.contains(x)) {
+                    self.blocker.allow_site(false, site, false);
+                }
+                for site in s.bead_allowed.iter().filter(|x| !old.contains(x)) {
+                    self.blocker.allow_site(false, site, true);
+                }
+                self.profile.settings.adblock_allowed = s.bead_allowed;
+                self.profile.save_settings();
+                self.push_state_all(false);
+                self.refresh_settings_pages(false);
+            }
+            SyncEvent::Tab { from, url, title } => {
+                let wid = self
+                    .last_focused
+                    .filter(|w| self.windows.get(w).is_some_and(|w| !w.private))
+                    .or_else(|| self.windows.iter().find(|(_, w)| !w.private).map(|(id, _)| *id));
+                if let Some(wid) = wid
+                    && url_util::is_recordable(&url)
+                {
+                    self.create_tab(wid, &url, None, false);
+                    let what = if title.is_empty() { url_util::real_to_display(&url) } else { title };
+                    if let Some(w) = self.windows.get_mut(&wid) {
+                        w.chrome_js(js_call("rb.notice", &json!(format!("From {from}: {what}"))));
+                    }
+                }
+            }
+            SyncEvent::Status => self.refresh_sync_pages(),
+            SyncEvent::Pairing { code, peer } => {
+                if let Some(s) = self.sync.as_mut() {
+                    s.pairing = Some((code, peer));
+                }
+                self.refresh_sync_pages();
+            }
+        }
+    }
+}
+
+/// "Synced 2 min ago", "Syncing…", or the error, for a device row.
+fn sync_status(last: i64, now: i64, error: &str, syncing: bool) -> String {
+    if syncing {
+        return "Syncing".into();
+    }
+    if !error.is_empty() {
+        return error.into();
+    }
+    if last == 0 {
+        return "Not synced yet".into();
+    }
+    let min = (now - last).max(0) / 60_000;
+    match min {
+        0 => "Synced just now".into(),
+        1..=59 => format!("Synced {min} min ago"),
+        60..=1439 => format!("Synced {} h ago", min / 60),
+        _ => format!("Synced {} days ago", min / 1440),
     }
 }

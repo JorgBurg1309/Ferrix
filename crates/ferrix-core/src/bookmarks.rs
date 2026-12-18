@@ -111,8 +111,9 @@ impl Bookmarks {
         b
     }
 
-    pub fn save(&mut self, storage: &Storage) {
-        self.doc.save(storage);
+    /// Saves the changes since the last save; returns them (for the sync service).
+    pub fn save(&mut self, storage: &Storage) -> Vec<u8> {
+        self.doc.save(storage)
     }
 
     /// The document, for syncing with other devices. Call `rebuild` after changing it.
