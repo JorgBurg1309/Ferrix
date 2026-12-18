@@ -73,7 +73,7 @@ again if you reinstall it. To remove them later, delete that folder.
 <p>
   <img src="docs/images/android-newtab.png" width="240" alt="Ferrix for Android: the new tab page with the copper sun">
   <img src="docs/images/android-browsing.png" width="240" alt="Ferrix for Android showing a web page, with the address bar at the bottom">
-  <img src="docs/images/android-tabs.png" width="240" alt="Ferrix for Android: open tabs as a grid of cards">
+  <img src="docs/images/android-tabs.png" width="240" alt="Ferrix for Android: open tabs as a grid of page cards, a tab group shown as a stack">
 </p>
 
 The same Bead blocker, bookmarks and sunset new tab page, made for your phone:
@@ -82,7 +82,9 @@ The same Bead blocker, bookmarks and sunset new tab page, made for your phone:
   Swipe on it to switch tabs, or move it to the top in Settings. The + next to it opens a new tab.
 - **On a foldable or tablet,** Ferrix spreads out like on your PC: the address bar on top and your
   tabs in a row below it.
-- **Tabs as cards.** Swipe a card away to close it, or long-press it to put it in a group.
+- **Tabs as cards** with a picture of each page. Swipe a card away to close it; groups show as
+  a stack you can open. Long-press to select several tabs, then group, bookmark or close them
+  (with Undo).
 - **Private tabs** keep no history, and their cookies are deleted when you close the last one.
 - **Bead per site,** bookmarks, history, find in page, downloads and a desktop site switch in
   the menu.
