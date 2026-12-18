@@ -75,20 +75,21 @@
   html.sunset .brand, html.sunset .tiles, html.sunset .hint, html.sunset .bead, html.sunset .restore { position: relative; z-index: 1; }
   /* The 1600x900 artwork is scaled by the page height, centred, so the sun is whole on any screen
      (the sky color fills the sides). The waves stretch to the page width on wider screens; their
-     images are 1640 units wide (see sunset_svg). */
+     images are 1760 units wide (see sunset_svg). */
   .scene .layer { position: absolute; bottom: 0; left: 50%; display: block; height: 100vh;
     width: calc(100vh * 16 / 9); transform: translateX(-50%); }
-  .scene .wave { width: calc(max(100vw, calc(100vh * 16 / 9)) * 1.025); }
+  .scene .wave { width: calc(max(100vw, calc(100vh * 16 / 9)) * 1.1); }
   /* Mutes the artwork's colors: a little in light mode, more in dark mode. */
   .scene::after { content: ""; position: absolute; inset: 0; background: var(--sunset-dim); }
   html.sunset { background: var(--sunset-sky); }
   html.sunset body { background: transparent; }
   html.sunset .scene { display: block; }
-  /* The three wave layers drift left and right, each at its own pace (transform only). */
-  @keyframes fx-drift { from { transform: translateX(calc(-50% - 10px)); } to { transform: translateX(calc(-50% + 10px)); } }
-  html.sunset .wave { animation: fx-drift 12s ease-in-out infinite alternate; }
-  html.sunset .w2 { animation-duration: 16s; animation-delay: -5s; }
-  html.sunset .w3 { animation-duration: 20s; animation-delay: -9s; }
+  /* The three wave layers drift left and right, each at its own pace (transform only). ±3% of
+     the wave's width (about ±40 px on a 1280 px window) stays inside its 4.5% overhang. */
+  @keyframes fx-drift { from { transform: translateX(-53%); } to { transform: translateX(-47%); } }
+  html.sunset .wave { animation: fx-drift 10s ease-in-out infinite alternate; }
+  html.sunset .w2 { animation-duration: 13s; animation-delay: -4s; }
+  html.sunset .w3 { animation-duration: 17s; animation-delay: -8s; }
   html.still .wave, html.reduce-motion .wave { animation: none; }
   @media (prefers-reduced-motion: reduce) { .wave { animation: none !important; } }
   html.sunset .brand .word { color: var(--sunset-text); }

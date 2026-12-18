@@ -24,7 +24,7 @@ fn newtab_html() -> &'static str {
 
 /// The scene as image layers (Servo draws SVG only as images, not inline `<svg>`): sky, sun and
 /// glint in one, then each wave layer on its own (`wave w1`..`w3`, they drift). A wave image is
-/// 20 units wider on each side (the paths reach x -20..1620) so a drifting wave never shows its end,
+/// 80 units wider on each side (the paths reach x -80..1680) so a drifting wave never shows its end,
 /// and stretches with its box (newtab.html widens it on wide screens).
 fn sunset_svg() -> String {
     // A warm glint instead of the artwork's white: muted in dark mode, white turns a cold gray.
@@ -48,7 +48,7 @@ fn sunset_svg() -> String {
     let wave_head = head
         .replacen(
             r#"viewBox="0 0 1600 900""#,
-            r#"viewBox="-20 0 1640 900""#,
+            r#"viewBox="-80 0 1760 900""#,
             1,
         )
         .replacen("xMidYMax slice", "none", 1);
@@ -395,7 +395,7 @@ mod tests {
             3,
             "one wave per image: {svg}"
         );
-        assert!(svg.contains("viewBox='-20 0 1640 900'"), "{svg}");
+        assert!(svg.contains("viewBox='-80 0 1760 900'"), "{svg}");
         assert_eq!(
             svg.matches("preserveAspectRatio='none'").count(),
             3,

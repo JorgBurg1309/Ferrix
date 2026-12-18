@@ -9,7 +9,7 @@
   <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/android-v1.1.1/Ferrix-Android.apk"><img src="docs/images/download-android.svg" width="300" height="52" alt="Download Ferrix for Android"></a>
 </p>
 
-<p align="center">Windows: version 1.1.0 · about 34 MB · Windows 10 and 11, 64-bit<br>
+<p align="center">Windows: version 1.1.1 · about 34 MB · Windows 10 and 11, 64-bit<br>
 Android: version 1.1.1 · about 44 MB · Android 8 or newer, 64-bit ARM</p>
 
 ![The Ferrix new tab page: a copper sun over teal waves behind the search box](docs/images/newtab.png)
