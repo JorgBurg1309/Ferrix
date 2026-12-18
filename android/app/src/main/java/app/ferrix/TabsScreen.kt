@@ -318,13 +318,7 @@ fun TabsScreen(b: Browser, dark: Boolean) {
 
 private fun cells(tabs: List<Tab>, stacks: Boolean): List<Cell> {
     if (!stacks) return tabs.map { Cell.One(it) }
-    val out = mutableListOf<Cell>()
-    val seen = mutableSetOf<String>()
-    for (t in tabs) {
-        if (t.group.isEmpty()) out += Cell.One(t)
-        else if (seen.add(t.group)) out += Cell.Stack(t.group, tabs.filter { it.group == t.group })
-    }
-    return out
+    return groupRuns(tabs).map { (group, members) -> if (group.isEmpty()) Cell.One(members[0]) else Cell.Stack(group, members) }
 }
 
 @Composable
@@ -534,9 +528,15 @@ private fun Grid(
         }
     }
 
+    // Two columns on a phone (folded too, at any display size), as many 160 dp ones as fit on a
+    // wide screen; a card keeps the A2 proportions (160 x 180) whatever its width.
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+    val inner = maxWidth - 32.dp
+    val columns = if (maxWidth < 600.dp) 2 else ((inner + 12.dp) / (160.dp + 12.dp)).toInt().coerceAtLeast(1)
+    val cardHeight = (inner - 12.dp * (columns - 1)) / columns * (180f / 160f)
     LazyVerticalGrid(
-        GridCells.Adaptive(160.dp),
-        Modifier.fillMaxSize().onGloballyPositioned { gridBounds = it.boundsInRoot() },
+        GridCells.Fixed(columns),
+        Modifier.fillMaxSize().onGloballyPositioned { gridBounds = it.boundsInRoot() }.testTag("tabGrid"),
         state = state,
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = if (selecting) 112.dp else 16.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -610,18 +610,19 @@ private fun Grid(
                 }
             when (cell) {
                 is Cell.One -> TabTile(
-                    b, cell.tab, cell.tab === current, selecting, isSelected, pressedKey == cell.key, modifier, gestures,
+                    b, cell.tab, cell.tab === current, selecting, isSelected, pressedKey == cell.key, modifier, gestures, cardHeight,
                     onClose = { onClose(cell.tab) },
                     onSelect = { onSelectStart(listOf(cell.tab)) },
                     onGroup = { onGroupTabs(listOf(cell.tab)) },
                 )
-                is Cell.Stack -> StackTile(b, cell, current, selecting, isSelected, pressedKey == cell.key, modifier, gestures)
+                is Cell.Stack -> StackTile(b, cell, current, selecting, isSelected, pressedKey == cell.key, modifier, gestures, cardHeight)
             }
         }
     }
+    }
 }
 
-/** A tab's card: thumbnail (180 dp, 16 dp corners), close or select circle, favicon and title. */
+/** A tab's card: thumbnail (160 x 180 proportions, 16 dp corners), close or select circle, favicon and title. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun TabTile(
@@ -633,6 +634,7 @@ private fun TabTile(
     pressed: Boolean,
     modifier: Modifier,
     gestures: Modifier,
+    cardHeight: androidx.compose.ui.unit.Dp,
     onClose: () -> Unit,
     onSelect: () -> Unit,
     onGroup: () -> Unit,
@@ -673,7 +675,7 @@ private fun TabTile(
                 }
                 .testTag("tabCard"),
         ) {
-            Card(isCurrent, selecting, isSelected, pressed, gestures) {
+            Card(isCurrent, selecting, isSelected, pressed, gestures, cardHeight) {
                 Thumbnail(tab)
                 Corner(selecting, isSelected, onClose = { closing = true })
             }
@@ -696,7 +698,7 @@ private fun TabTile(
 
 /** The 180 dp card, with its ring (2 dp copper for the current or a selected tab) and press scale. */
 @Composable
-private fun Card(isCurrent: Boolean, selecting: Boolean, isSelected: Boolean, pressed: Boolean, gestures: Modifier, content: @Composable BoxScope.() -> Unit) {
+private fun Card(isCurrent: Boolean, selecting: Boolean, isSelected: Boolean, pressed: Boolean, gestures: Modifier, height: androidx.compose.ui.unit.Dp, content: @Composable BoxScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     val press by animateFloatAsState(if (pressed) 0.97f else 1f, tween(120), label = "press")
     val strong = if (selecting) isSelected else isCurrent
@@ -705,7 +707,7 @@ private fun Card(isCurrent: Boolean, selecting: Boolean, isSelected: Boolean, pr
         Modifier
             .padding(top = 12.dp)
             .fillMaxWidth()
-            .height(180.dp)
+            .height(height)
             .graphicsLayer { scaleX = press; scaleY = press; alpha = if (selecting && !isSelected) 0.72f else 1f }
             .clip(shape)
             .background(colors.surface)
@@ -777,6 +779,7 @@ private fun StackTile(
     pressed: Boolean,
     modifier: Modifier,
     gestures: Modifier,
+    cardHeight: androidx.compose.ui.unit.Dp,
 ) {
     val colors = MaterialTheme.colorScheme
     val c = groupColor(b.groupColor(cell.name))
@@ -790,18 +793,18 @@ private fun StackTile(
             }
             .testTag("groupStack"),
     ) {
-        Box(Modifier.fillMaxWidth().height(192.dp)) {
+        Box(Modifier.fillMaxWidth().height(cardHeight + 12.dp)) {
             Box(
-                Modifier.padding(start = 10.dp).fillMaxWidth().height(180.dp).nudge(2)
+                Modifier.padding(start = 10.dp).fillMaxWidth().height(cardHeight).nudge(2)
                     .background(Color(c.back), RoundedCornerShape(16.dp)),
             )
             Box(
-                Modifier.padding(start = 5.dp, end = 3.dp, top = 6.dp).fillMaxWidth().height(180.dp)
+                Modifier.padding(start = 5.dp, end = 3.dp, top = 6.dp).fillMaxWidth().height(cardHeight)
                     .background(Color(c.middle), RoundedCornerShape(16.dp))
                     .border(1.dp, Color(c.ring), RoundedCornerShape(16.dp)),
             )
             Box(Modifier.padding(end = 8.dp)) {
-                Card(cell.members.any { it === current }, selecting, isSelected, pressed, gestures) {
+                Card(cell.members.any { it === current }, selecting, isSelected, pressed, gestures, cardHeight) {
                     Thumbnail(front)
                     if (selecting) Corner(true, isSelected) {}
                 }

@@ -13,6 +13,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -155,7 +156,7 @@ fun BrowserScreen(b: Browser, dark: Boolean = when (b.prefs.theme) {
             b.customView != null -> b.exitFullscreen()
             b.editing -> b.editing = false
             b.finding -> b.stopFind()
-            b.screen != Screen.Browser -> b.screen = Screen.Browser
+            b.screen != Screen.Browser -> b.screen = b.screen.up
             else -> b.back()
         }
     }
@@ -165,19 +166,27 @@ fun BrowserScreen(b: Browser, dark: Boolean = when (b.prefs.theme) {
     var zoomOrigin by remember { mutableStateOf(androidx.compose.ui.graphics.TransformOrigin.Center) }
     val windowSize = LocalWindowInfo.current.containerSize
     LaunchedEffect(b.zoomFrom) {
+        // The key is cleared only after the animation: clearing it first re-keyed this effect, which
+        // cancelled the animation at its first frame and left the page invisible (a grey screen).
         val from = b.zoomFrom ?: return@LaunchedEffect
-        b.zoomFrom = null
-        if (b.reduceMotion || windowSize.width == 0) return@LaunchedEffect
-        zoomOrigin = androidx.compose.ui.graphics.TransformOrigin(from.x / windowSize.width, from.y / windowSize.height)
-        zoom.snapTo(0.2f)
-        zoom.animateTo(1f, androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        try {
+            if (b.reduceMotion || windowSize.width == 0) return@LaunchedEffect
+            zoomOrigin = androidx.compose.ui.graphics.TransformOrigin(from.x / windowSize.width, from.y / windowSize.height)
+            zoom.snapTo(0.2f)
+            zoom.animateTo(1f, androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        } finally {
+            // Whatever ends the animation (a newer one, a fold or rotation, leaving), the page is whole.
+            withContext(kotlinx.coroutines.NonCancellable) { zoom.snapTo(1f) }
+            if (b.zoomFrom == from) b.zoomFrom = null
+        }
     }
     FerrixTheme(dark, tab.private) {
         Box(
             Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).graphicsLayer {
                 scaleX = zoom.value
                 scaleY = zoom.value
-                alpha = (zoom.value - 0.2f) / 0.8f
+                // Never fully transparent, so the page can't vanish even mid-animation.
+                alpha = 0.3f + 0.7f * (zoom.value - 0.2f) / 0.8f
                 transformOrigin = zoomOrigin
             },
         ) {
@@ -213,6 +222,7 @@ fun BrowserScreen(b: Browser, dark: Boolean = when (b.prefs.theme) {
                 Screen.Bookmarks -> BookmarksScreen(b)
                 Screen.History -> HistoryScreen(b)
                 Screen.Settings -> SettingsScreen(b)
+                Screen.Licenses -> LicensesScreen(b)
             }
             if (menu) PageMenu(b, tab) { menu = false }
             PairingDialog(b)
@@ -378,13 +388,22 @@ private fun WideChrome(b: Browser, tab: Tab, onMenu: () -> Unit) {
     }
 }
 
-/** The tab strip of the wide layout: the current tab brightest, a close button on each, then a new tab button. */
+/** The tab strip of the wide layout: the current tab brightest, a close button on each, then a new tab button.
+ *  A group shows as a label in its colour before its tabs (gathered where its first tab is); tapping
+ *  the label folds the group, leaving only the current tab of it. */
 @Composable
 private fun TabShelf(b: Browser, current: Tab) {
     val colors = MaterialTheme.colorScheme
     val shown = b.tabs.filter { it.private == current.private }
+    var folded by remember { mutableStateOf(setOf<String>()) }
+    val rows: List<Any> = groupRuns(shown).flatMap { (group, members) ->
+        if (group.isEmpty()) members else listOf(group) + members.filter { group !in folded || it === current }
+    }
     val list = rememberLazyListState()
-    LaunchedEffect(current) { shown.indexOf(current).takeIf { it >= 0 }?.let { list.animateScrollToItem(it) } }
+    // To the current tab, or to its group's label so the label stays in view.
+    LaunchedEffect(current) {
+        rows.indexOf(if (current.group.isEmpty()) current else current.group).takeIf { it >= 0 }?.let { list.animateScrollToItem(it) }
+    }
     LazyRow(
         state = list,
         modifier = Modifier.fillMaxWidth().height(48.dp),
@@ -392,15 +411,43 @@ private fun TabShelf(b: Browser, current: Tab) {
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        items(shown, key = { it.id }) { t ->
+        items(rows, key = { if (it is Tab) it.id else "group:$it" }) { row ->
+            if (row is String) {
+                val gc = groupColor(b.groupColor(row))
+                val count = shown.count { it.group == row }
+                val isFolded = row in folded
+                Row(
+                    Modifier
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Color(gc.back))
+                        .clickable { folded = if (isFolded) folded - row else folded + row }
+                        .semantics { contentDescription = "Group $row, $count tabs, ${if (isFolded) "folded" else "open"}" }
+                        .testTag("groupPill")
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(gc.dot)))
+                    Spacer(Modifier.width(8.dp))
+                    Text(row, style = MaterialTheme.typography.labelLarge, color = Color(gc.text), maxLines = 1)
+                    if (isFolded) Text(" · $count", style = MaterialTheme.typography.labelLarge, color = Color(gc.text))
+                }
+                return@items
+            }
+            val t = row as Tab
             val active = t === current
+            val ring = when {
+                t.group.isNotEmpty() -> groupColor(b.groupColor(t.group)).let { Color(if (active) it.dot else it.ring) }
+                active -> colors.outlineVariant
+                else -> null
+            }
             Row(
                 Modifier
                     .widthIn(min = 120.dp, max = 220.dp)
                     .height(36.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(if (active) colors.surface else colors.surfaceContainerHigh)
-                    .then(if (active) Modifier.border(1.dp, colors.outlineVariant, RoundedCornerShape(18.dp)) else Modifier)
+                    .then(if (ring != null) Modifier.border(1.dp, ring, RoundedCornerShape(18.dp)) else Modifier)
                     .clickable { b.select(t) }
                     .semantics { contentDescription = "${t.title.ifEmpty { "New tab" }}${if (active) ", current tab" else ""}" }
                     .testTag("tabPill")

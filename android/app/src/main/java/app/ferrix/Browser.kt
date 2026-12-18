@@ -81,7 +81,23 @@ class Tab(val id: Long, val guid: String, val private: Boolean, url: String, tit
 }
 
 /** The full-screen pages over the browser. */
-enum class Screen { Browser, Tabs, Bookmarks, History, Settings }
+enum class Screen { Browser, Tabs, Bookmarks, History, Settings, Licenses }
+
+/** Tabs as the tab screen and the tab strip show them: a group gathered where its first tab is.
+ *  Each run is (group name, its tabs), or ("", one ungrouped tab). */
+fun groupRuns(tabs: List<Tab>): List<Pair<String, List<Tab>>> {
+    val seen = mutableSetOf<String>()
+    return tabs.mapNotNull { t ->
+        when {
+            t.group.isEmpty() -> "" to listOf(t)
+            seen.add(t.group) -> t.group to tabs.filter { it.group == t.group }
+            else -> null
+        }
+    }
+}
+
+/** Where Back goes from a screen. */
+val Screen.up get() = if (this == Screen.Licenses) Screen.Settings else Screen.Browser
 
 /** All tabs and their WebViews. Lives as long as the activity (WebView needs it for popups). */
 class Browser(private val activity: ComponentActivity) {

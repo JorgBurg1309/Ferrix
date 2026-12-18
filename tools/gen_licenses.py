@@ -3,6 +3,11 @@ shipped inside each crate in the local cargo registry.
 
 Usage: python tools/gen_licenses.py [--servo]   (run from the repo root; needs cargo-license)
   --servo  include the crates of the `servo-engine` feature (release builds ship Servo, phase 3)
+
+       python tools/gen_licenses.py --android <aboutlibraries.json> <out.json>
+  The Android app's licenses.json (run by its Gradle build): the Gradle dependencies (as exported
+  by the AboutLibraries plugin), the Rust crates of the phone library with Servo, and the bundled
+  filter lists. Exits non-zero if any of them has no license.
 """
 
 import hashlib
@@ -12,7 +17,7 @@ import subprocess
 import sys
 from collections import OrderedDict
 
-OWN_CRATE = "ferrix"
+OWN_CRATES = ("ferrix", "ferrix-core", "ferrix-android")
 LICENSE_PREFIXES = ("license", "licence", "copying", "unlicense", "notice")
 
 WEBVIEW2_NOTICE = """\
@@ -123,16 +128,106 @@ def read_text(p):
         return fh.read().replace("\r\n", "\n").strip() + "\n"
 
 
+def android_crates():
+    """Every normal dependency of ferrix-android built for the phone with Servo (cargo license
+    leaves out the Servo crates there: they are behind a target-specific optional dependency)."""
+    meta = json.loads(subprocess.check_output([
+        "cargo", "metadata", "--format-version", "1", "--filter-platform", "aarch64-linux-android",
+        "--features", "ferrix-android/servo",
+    ]))
+    pkgs = {p["id"]: p for p in meta["packages"]}
+    nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
+    start = next(i for i, p in pkgs.items() if p["name"] == "ferrix-android")
+    seen, todo = set(), [start]
+    while todo:
+        i = todo.pop()
+        if i in seen:
+            continue
+        seen.add(i)
+        for d in nodes[i]["deps"]:
+            if any(k["kind"] is None for k in d["dep_kinds"]):
+                todo.append(d["pkg"])
+    return [{k: pkgs[i].get(k) for k in ("name", "version", "license", "repository")} for i in seen]
+
+
+# Components in the APK that neither Gradle nor Cargo lists.
+ANDROID_EXTRAS = [
+    {"name": "EasyList and EasyPrivacy", "version": "bundled", "website": "https://easylist.to/",
+     "license": "CC-BY-SA-3.0", "text": FILTER_LISTS_NOTICE},
+    {"name": "libc++ (Android NDK)", "version": "NDK", "website": "https://libcxx.llvm.org/",
+     "license": "Apache-2.0 WITH LLVM-exception", "spdx": "Apache-2.0",
+     "text": "libc++, the C++ standard library of the Android NDK, is part of the LLVM Project and is "
+             "licensed under the Apache License v2.0 with LLVM Exceptions "
+             "(https://llvm.org/LICENSE.txt). The Apache License 2.0 text follows.\n\n"},
+]
+
+
+def android_json(aboutlibraries, out):
+    """licenses.json for the Android app: {"libraries": [...], "licenses": {id: {name, text}}}."""
+    about = json.load(open(aboutlibraries, encoding="utf-8"))
+    licenses = {k: {"name": v.get("name") or k, "text": v.get("content") or ""} for k, v in about["licenses"].items()}
+    libs = []
+    for l in about["libraries"]:
+        libs.append({
+            "name": l.get("name") or l["uniqueId"], "version": l.get("artifactVersion") or "",
+            "kind": "Android", "website": l.get("website") or "",
+            "license": ", ".join(licenses[i]["name"] for i in l.get("licenses", []) if i in licenses),
+            "ids": [i for i in l.get("licenses", []) if licenses.get(i, {}).get("text")],
+        })
+    # Rust crates: the license files they ship, else the standard text of their SPDX license.
+    by_spdx = {}
+    for c in sorted(android_crates(), key=lambda c: (c["name"], c["version"])):
+        if c["name"] in OWN_CRATES:
+            continue
+        d = crate_dir(c["name"], c["version"])
+        ids = []
+        for t in [read_text(p) for p in (license_files(d) if d else [])]:
+            h = "rust-" + hashlib.sha1(t.encode()).hexdigest()[:10]
+            licenses.setdefault(h, {"name": c["license"] or "", "text": t})
+            ids.append(h)
+        libs.append({"name": c["name"], "version": c["version"], "kind": "Rust",
+                     "website": c.get("repository") or "", "license": c["license"] or "", "ids": ids})
+    markers = {"MPL-2.0": "Mozilla Public License Version 2.0", "Apache-2.0": "Apache License",
+               "MIT": "Permission is hereby granted, free of charge", "BSD-3-Clause": "Neither the name",
+               "Unicode-3.0": "UNICODE LICENSE V3", "Zlib": "This software is provided 'as-is'"}
+    for k, v in licenses.items():
+        for spdx, marker in markers.items():
+            if marker in v["text"] and (spdx != "MIT" or "Apache License" not in v["text"]):
+                by_spdx.setdefault(spdx, k)
+    for lib in libs:
+        if not lib["ids"]:
+            spdx = lib["license"].replace("(", " ").replace(")", " ").replace("/", " ").split()
+            lib["ids"] = [by_spdx[x] for x in spdx if x in by_spdx][:1]
+    for e in ANDROID_EXTRAS:
+        key = "extra-" + hashlib.sha1(e["name"].encode()).hexdigest()[:10]
+        text = e["text"] + (licenses[by_spdx[e["spdx"]]]["text"] if "spdx" in e else "")
+        licenses[key] = {"name": e["license"], "text": text}
+        libs.append({"name": e["name"], "version": e["version"], "kind": "Bundled", "website": e["website"],
+                     "license": e["license"], "ids": [key]})
+    # The build check: every component names a license and carries its text.
+    bad = [f"{l['name']} {l['version']}" for l in libs if not l["license"] or not l["ids"]]
+    if bad:
+        print("No license information for:\n  " + "\n  ".join(bad), file=sys.stderr)
+        return 1
+    used = {i for l in libs for i in l["ids"]}
+    libs.sort(key=lambda l: l["name"].lower())
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    with open(out, "w", encoding="utf-8", newline="\n") as fh:
+        json.dump({"libraries": libs, "licenses": {k: v for k, v in licenses.items() if k in used}}, fh,
+                  ensure_ascii=False, separators=(",", ":"))
+    print(f"{len(libs)} components, {len(used)} license texts")
+    return 0
+
+
 def main():
+    if sys.argv[1:2] == ["--android"]:
+        return android_json(sys.argv[2], sys.argv[3])
     servo = "--servo" in sys.argv[1:]
-    cmd = [
-        "cargo", "license", "--json", "--avoid-build-deps", "--avoid-dev-deps",
-        "--filter-platform", "x86_64-pc-windows-msvc",
-    ]
+    cmd = ["cargo", "license", "--json", "--avoid-build-deps", "--avoid-dev-deps",
+           "--filter-platform", "x86_64-pc-windows-msvc"]
     if servo:
         cmd += ["--features", "servo-engine"]
-    raw = subprocess.check_output(cmd)
-    crates = [c for c in json.loads(raw) if c["name"] != OWN_CRATE]
+    crates = [c for c in json.loads(subprocess.check_output(cmd)) if c["name"] not in OWN_CRATES]
     crates.sort(key=lambda c: (c["name"], c["version"]))
 
     texts = OrderedDict()  # hash -> (text, [crate ids])

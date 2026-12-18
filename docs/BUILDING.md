@@ -128,6 +128,9 @@ Requirements:
 - JDK 21 (`JAVA_HOME`), the Android SDK with platform 37.2, build tools 37 and NDK 30.0.16248370
   (`android/local.properties`: `sdk.dir=C:/Android/Sdk`).
 - `cargo install cargo-ndk` and `rustup target add aarch64-linux-android x86_64-linux-android`.
+- Python 3 on the `PATH`: the build writes Settings > Open-source licenses (`licenses.json`) with
+  `tools/gen_licenses.py --android`, from the Gradle dependencies (AboutLibraries plugin) and the Rust
+  crates of the phone library (`cargo metadata`). It fails if a dependency has no license.
 
 ```sh
 cd android

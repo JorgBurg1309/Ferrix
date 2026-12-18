@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -92,6 +94,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
+import androidx.activity.compose.BackHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -194,13 +197,14 @@ private fun Page(
     title: String,
     actions: @Composable () -> Unit = {},
     fab: @Composable () -> Unit = {},
+    onBack: () -> Unit = { b.screen = b.screen.up },
     content: @Composable (Modifier) -> Unit,
 ) {
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(title, Modifier.semantics { heading() }) },
-                navigationIcon = { IconButton(onClick = { b.screen = Screen.Browser }) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+                navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
                 actions = { actions() },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
             )
@@ -249,20 +253,7 @@ fun HistoryScreen(b: Browser) {
     val items = remember(query, version, b.app.sync.changes) { b.core.history(query, 500u) }
     Page(b, "History", actions = { TextButton(onClick = { confirm = true }) { Text("Clear") } }) { mod ->
         Column(mod) {
-            TextField(
-                query, { query = it },
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                placeholder = { Text("Search history") },
-                leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                singleLine = true,
-                shape = RoundedCornerShape(24.dp),
-                colors = TextFieldDefaults.colors(
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                ),
-            )
+            SearchField(query, { query = it }, "Search history")
             LazyColumn {
                 items(items, key = { it.url }) { p ->
                     val now = System.currentTimeMillis()
@@ -281,6 +272,24 @@ fun HistoryScreen(b: Browser) {
             dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
         )
     }
+}
+
+@Composable
+private fun SearchField(query: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+    TextField(
+        query, onChange,
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        placeholder = { Text(placeholder) },
+        leadingIcon = { Icon(Icons.Outlined.Search, null) },
+        singleLine = true,
+        shape = RoundedCornerShape(24.dp),
+        colors = TextFieldDefaults.colors(
+            focusedIndicatorColor = Color.Transparent,
+            unfocusedIndicatorColor = Color.Transparent,
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        ),
+    )
 }
 
 @Composable
@@ -380,6 +389,13 @@ fun SettingsScreen(b: Browser) {
                 supportingContent = { Text("Opens Android's default apps settings") },
                 modifier = Modifier.clickable { runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } },
             )
+            Section("About")
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                headlineContent = { Text("Open-source licenses") },
+                supportingContent = { Text("The software Ferrix is built from") },
+                modifier = Modifier.clickable { b.screen = Screen.Licenses }.testTag("licenses"),
+            )
             HorizontalDivider(Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Text(
                 "Ferrix ${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName} for Android",
@@ -390,6 +406,100 @@ fun SettingsScreen(b: Browser) {
         }
     }
     if (clearing) ClearDialog(b) { clearing = false }
+}
+
+/** One third-party component in the APK, from assets/licenses.json (made at build time by
+ *  tools/gen_licenses.py from the Gradle and Rust dependencies). */
+class OssLibrary(val name: String, val version: String, val kind: String, val license: String, val website: String, val texts: List<Pair<String, String>>)
+
+private fun loadLicenses(ctx: android.content.Context): List<OssLibrary> {
+    val root = org.json.JSONObject(ctx.assets.open("licenses.json").bufferedReader().use { it.readText() })
+    val texts = root.getJSONObject("licenses")
+    val libs = root.getJSONArray("libraries")
+    return (0 until libs.length()).map { i ->
+        val l = libs.getJSONObject(i)
+        val ids = l.getJSONArray("ids")
+        OssLibrary(
+            l.getString("name"), l.getString("version"), l.getString("kind"), l.getString("license"), l.optString("website"),
+            (0 until ids.length()).map { j -> texts.getJSONObject(ids.getString(j)).let { it.getString("name") to it.getString("text") } },
+        )
+    }
+}
+
+/** Settings > Open-source licenses: Ferrix's version, then every component, searchable; a tap shows its license. */
+@Composable
+fun LicensesScreen(b: Browser) {
+    val ctx = LocalContext.current
+    var libs by remember { mutableStateOf<List<OssLibrary>?>(null) }
+    var query by remember { mutableStateOf("") }
+    var open by remember { mutableStateOf<OssLibrary?>(null) }
+    LaunchedEffect(Unit) {
+        libs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { loadLicenses(ctx) }
+    }
+    BackHandler(open != null) { open = null }
+    open?.let { lib ->
+        LicenseText(b, lib) { open = null }
+        return
+    }
+    val shown = remember(libs, query) {
+        val q = query.trim().lowercase()
+        libs.orEmpty().filter { q.isEmpty() || q in it.name.lowercase() || q in it.license.lowercase() }
+    }
+    val colors = MaterialTheme.colorScheme
+    Page(b, "Open-source licenses") { mod ->
+        LazyColumn(mod.fillMaxSize().testTag("licenseList")) {
+            item {
+                Text(
+                    "Ferrix ${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName} for Android is built from " +
+                        "${libs?.size ?: "these"} open-source components. Each is used under the license shown; tap one to read it.",
+                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                SearchField(query, { query = it }, "Search licenses", Modifier.testTag("licenseSearch"))
+            }
+            items(shown, key = { "${it.kind}:${it.name}:${it.version}" }) { lib ->
+                ListItem(
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    headlineContent = { Text(lib.name, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                    supportingContent = { Text("${lib.version} · ${lib.license}", maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
+                    trailingContent = { Text(lib.kind, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant) },
+                    modifier = Modifier
+                        .clickable(onClickLabel = "Read the license") { open = lib }
+                        .semantics(mergeDescendants = true) { contentDescription = "${lib.name}, version ${lib.version}, ${lib.license}" }
+                        .testTag("licenseRow"),
+                )
+            }
+            if (libs != null && shown.isEmpty()) {
+                item { Text("Nothing matches", Modifier.padding(16.dp), color = colors.onSurfaceVariant) }
+            }
+            item { Spacer(Modifier.navigationBarsPadding()) }
+        }
+    }
+}
+
+/** A component's license, in full. */
+@Composable
+private fun LicenseText(b: Browser, lib: OssLibrary, back: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Page(b, lib.name, onBack = back) { mod ->
+        LazyColumn(mod.fillMaxSize().testTag("licenseText"), contentPadding = PaddingValues(horizontal = 16.dp)) {
+            item {
+                Text("${lib.version} · ${lib.license}", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                if (lib.website.isNotEmpty()) {
+                    Text(lib.website, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodySmall, color = colors.primary)
+                }
+            }
+            for ((name, text) in lib.texts) {
+                item { Text(name, Modifier.padding(top = 24.dp, bottom = 8.dp).semantics { heading() }, style = MaterialTheme.typography.titleSmall) }
+                // A paragraph per item, so a long license scrolls smoothly.
+                items(text.split("\n\n")) { para ->
+                    Text(para.trim(), Modifier.padding(bottom = 12.dp), style = MaterialTheme.typography.bodySmall, color = colors.onSurface)
+                }
+            }
+            item { Spacer(Modifier.navigationBarsPadding()) }
+        }
+    }
 }
 
 @Composable

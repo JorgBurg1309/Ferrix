@@ -8,6 +8,12 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -130,6 +136,158 @@ class TabsScreenTest {
         assertEquals(Screen.Browser, b.screen)
         assertEquals(4, normal().size)
         assertTrue(b.current!!.isNewTab)
+        assertPageVisible()
+    }
+
+    /** The page is drawn, not an empty (grey) window: after the zoom-in, many colours on screen. */
+    private fun assertPageVisible() {
+        rule.mainClock.advanceTimeBy(1000)
+        rule.waitForIdle()
+        val shot = rule.onRoot().captureToImage().asAndroidBitmap()
+        val colours = (1..9).flatMap { x -> (1..9).map { y -> shot.getPixel(shot.width * x / 10, shot.height * y / 10) } }.toSet()
+        assertTrue("the page is visible (${colours.size} colours on screen)", colours.size > 3)
+        // And Back works from it.
+        rule.runOnUiThread { b.screen = Screen.Tabs }
+        rule.waitForIdle()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        assertEquals(Screen.Browser, b.screen)
+    }
+
+    private fun shell(cmd: String) {
+        androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).close()
+        Thread.sleep(300)
+    }
+
+    /** New tab 20 times in quick succession, each time from the tab screen. */
+    private fun newTabsQuickly() {
+        repeat(20) {
+            rule.runOnUiThread { b.screen = Screen.Tabs }
+            rule.mainClock.advanceTimeByFrame()
+            rule.onNodeWithTag("newTabButton").performClick()
+            rule.mainClock.advanceTimeBy(40)
+        }
+    }
+
+    @Test
+    fun manyQuickNewTabsLeaveThePageVisible() {
+        newTabsQuickly()
+        assertPageVisible()
+    }
+
+    @Test
+    fun newTabWithAnimationsRemovedIsVisible() {
+        shell("settings put global animator_duration_scale 0")
+        try {
+            assertTrue(b.reduceMotion)
+            newTabsQuickly()
+            assertPageVisible()
+        } finally {
+            shell("settings put global animator_duration_scale 1")
+        }
+    }
+
+    @Test
+    fun rotatingDuringTheZoomLeavesThePageVisible() {
+        rule.onNodeWithTag("newTabButton").performClick()
+        rule.mainClock.advanceTimeBy(60)
+        val ui = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().uiAutomation
+        ui.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90)
+        try {
+            rule.mainClock.advanceTimeBy(60)
+            ui.setRotation(android.app.UiAutomation.ROTATION_FREEZE_0)
+            assertPageVisible()
+        } finally {
+            ui.setRotation(android.app.UiAutomation.ROTATION_UNFREEZE)
+        }
+    }
+
+    /** Display size, density and font scale as a folded phone at "Largest" display size. */
+    private fun display(size: String, density: Int, font: Float, block: () -> Unit) {
+        shell("wm size $size")
+        shell("wm density $density")
+        shell("settings put system font_scale $font")
+        try {
+            rule.waitUntil(5000) { rule.activity.resources.configuration.densityDpi == density }
+            // A new font scale recreates the activity: back to the tab screen (tabs and groups are restored).
+            rule.waitForIdle()
+            rule.runOnUiThread { b.screen = Screen.Tabs }
+            rule.waitForIdle()
+            block()
+        } finally {
+            shell("wm size reset")
+            shell("wm density reset")
+            shell("settings put system font_scale 1.0")
+        }
+    }
+
+    @Test
+    fun twoColumnsOnAPhoneAtLargestDisplaySize() = display("1080x2400", 560, 1.3f) {
+        assertTrue(rule.activity.resources.configuration.screenWidthDp < 330)
+        val stack = rule.onNodeWithTag("groupStack").fetchSemanticsNode().boundsInRoot
+        val card = rule.onAllNodesWithTag("tabCard").onFirst().fetchSemanticsNode().boundsInRoot
+        assertEquals("the stack and the card share a row", stack.top, card.top, 2f)
+        assertTrue("two columns", card.left > stack.right)
+    }
+
+    @Test
+    fun twoColumnsAtDefaultDisplaySize() {
+        val stack = rule.onNodeWithTag("groupStack").fetchSemanticsNode().boundsInRoot
+        val card = rule.onAllNodesWithTag("tabCard").onFirst().fetchSemanticsNode().boundsInRoot
+        assertEquals(stack.top, card.top, 2f)
+    }
+
+    @Test
+    fun wideTabStripShowsGroups() = display("1800x2000", 420, 1f) {
+        rule.runOnUiThread { b.select(b.tabs.last { !it.private && it.group.isEmpty() }); b.screen = Screen.Browser }
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("groupPill").assertCountEquals(1)
+        rule.onNodeWithTag("groupPill").assertTextContains("Research")
+        rule.onAllNodesWithTag("tabPill").assertCountEquals(3)
+        // Tapping the label folds the group (its tabs leave the strip), and again opens it.
+        rule.onNodeWithTag("groupPill").performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("tabPill").assertCountEquals(1)
+        rule.onNodeWithTag("groupPill").performClick()
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("tabPill").assertCountEquals(3)
+        // Changes made elsewhere (the tab screen) show at once.
+        rule.runOnUiThread { b.renameGroup("Research", "Reading") }
+        rule.waitForIdle()
+        rule.onNodeWithTag("groupPill").assertTextContains("Reading")
+        rule.runOnUiThread { b.setGroup(b.tabs.filter { it.group == "Reading" }, "") }
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("groupPill").assertCountEquals(0)
+    }
+
+    @Test
+    fun licensesScreen() {
+        rule.runOnUiThread { b.screen = Screen.Settings }
+        rule.onNodeWithTag("licenses").performScrollTo().performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("licenseRow").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Ferrix 1.", substring = true).assertExists()
+        rule.onNodeWithTag("licenseSearch").performTextInput("automerge")
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("licenseRow").assertCountEquals(1)
+        rule.onNodeWithTag("licenseRow").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Permission is hereby granted", substring = true).assertExists()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        rule.onAllNodesWithTag("licenseRow").assertCountEquals(1)
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        assertEquals(Screen.Settings, b.screen)
+    }
+
+    @Test
+    fun licensesListEveryKindOfComponent() {
+        val libs = org.json.JSONObject(rule.activity.assets.open("licenses.json").bufferedReader().readText()).getJSONArray("libraries")
+        val names = (0 until libs.length()).map { libs.getJSONObject(it).getString("name") }
+        for (n in listOf("Activity", "automerge", "snow", "servo", "EasyList and EasyPrivacy", "libc++ (Android NDK)")) {
+            assertTrue("$n is listed", n in names)
+        }
+        assertTrue((0 until libs.length()).all { libs.getJSONObject(it).getJSONArray("ids").length() > 0 })
     }
 
     @Test

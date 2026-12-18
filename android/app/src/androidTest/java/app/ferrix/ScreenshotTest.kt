@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
@@ -142,6 +143,69 @@ class ScreenshotTest {
             rule.onNodeWithTag("segmentPc").performClick()
             tabsShot("$theme-pc")
             rule.onNodeWithTag("segmentTabs").performClick()
+        }
+        ui { b.prefs.theme = "system"; b.screen = Screen.Browser }
+    }
+
+    private fun shell(cmd: String) {
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(cmd).close()
+        Thread.sleep(1500)
+        rule.waitForIdle()
+    }
+
+    /** The Android fixes (2): screenshots/fixes-2/<name>.png. Needs the internet (real pages). */
+    @Test
+    fun fixes2() {
+        fun fixShot(name: String) = shot("fixes-2/$name")
+        val pages = listOf(
+            "https://en.wikipedia.org/wiki/Sunset" to "Research",
+            "https://servo.org/" to "Research",
+            "https://example.com/" to "",
+            "https://docs.rs/serde" to "",
+        )
+        ui {
+            b.prefs.theme = "dark"
+            b.newTab()
+            b.tabs.filter { it !== b.current }.forEach { b.close(it) }
+        }
+        val first = b.current!!
+        for ((i, p) in pages.withIndex()) {
+            ui { if (i == 0) b.load(first, p.first) else b.newTab(p.first) }
+            rule.waitUntil(30_000) { b.current!!.progress == 100 && b.current!!.title.isNotEmpty() }
+            Thread.sleep(1500)
+            ui { b.capture(b.current!!); b.current!!.group = p.second }
+        }
+        try {
+            // Folded (a foldable's outer screen), at the default and the largest display size.
+            shell("wm size 904x2316")
+            shell("wm density 420")
+            ui { b.screen = Screen.Tabs }
+            fixShot("folded-tabs")
+            shell("wm density 540")
+            ui { b.screen = Screen.Tabs }
+            fixShot("folded-tabs-largest")
+            // New tab from the tab screen, after its zoom-in.
+            rule.onNodeWithTag("newTabButton").performClick()
+            Thread.sleep(1000)
+            fixShot("new-tab-after-animation")
+            // Unfolded, on a tab of the group: the strip shows the group's label.
+            shell("wm size 1800x2000")
+            shell("wm density 420")
+            ui { b.select(b.tabs.first { it.group == "Research" }) }
+            fixShot("unfolded-group-in-strip")
+        } finally {
+            shell("wm size reset")
+            shell("wm density reset")
+        }
+        // Settings > Open-source licenses, light and dark.
+        for (theme in listOf("light", "dark")) {
+            ui { b.prefs.theme = theme; b.screen = Screen.Licenses }
+            rule.waitUntil(10_000) { rule.onAllNodesWithTag("licenseRow").fetchSemanticsNodes().isNotEmpty() }
+            fixShot("licenses-$theme")
+            rule.onNodeWithTag("licenseSearch").performTextReplacement("servo")
+            rule.onAllNodesWithTag("licenseRow")[0].performClick()
+            fixShot("license-text-$theme")
+            ui { rule.activity.onBackPressedDispatcher.onBackPressed() }
         }
         ui { b.prefs.theme = "system"; b.screen = Screen.Browser }
     }

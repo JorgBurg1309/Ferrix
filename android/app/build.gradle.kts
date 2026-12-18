@@ -1,6 +1,8 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    // Only to list the Java/Kotlin libraries and their licenses (JSON, for Settings > Licenses).
+    id("com.mikepenz.aboutlibraries.plugin")
 }
 
 // ferrix-core comes from the Rust workspace one folder up: cargo-ndk builds it for the phone
@@ -25,8 +27,8 @@ android {
         applicationId = "app.ferrix"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        versionName = "1.1.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         }
 
@@ -105,7 +107,32 @@ val uniffiBindings by tasks.registering(Exec::class) {
     outputs.dir(rustOut.map { it.dir("kotlin") })
 }
 
-tasks.named("preBuild") { dependsOn(cargoNdk, uniffiBindings) }
+// Settings > Open-source licenses: one JSON of everything third-party in the APK, made at build time
+// from the Gradle dependencies (AboutLibraries) and the Rust crates of the phone library (cargo
+// metadata). tools/gen_licenses.py fails the build if any of them has no license.
+val aboutLibrariesJson = layout.buildDirectory.file("generated/aboutlibraries.json")
+val licensesDir = layout.buildDirectory.dir("generated/licenses")
+aboutLibraries {
+    collect { fetchRemoteLicense = false }
+    export {
+        outputFile = aboutLibrariesJson.get().asFile
+        variant = "release"
+    }
+}
+val licensesJson by tasks.registering(Exec::class) {
+    description = "Writes assets/licenses.json: the Gradle and Rust dependencies of the app and their licenses."
+    dependsOn("exportLibraryDefinitions")
+    workingDir = repo
+    val out = licensesDir.get().file("licenses.json").asFile
+    commandLine("python", "tools/gen_licenses.py", "--android", aboutLibrariesJson.get().asFile.path, out.path)
+    inputs.file(aboutLibrariesJson)
+    inputs.file(repo.resolve("Cargo.lock"))
+    inputs.file(repo.resolve("tools/gen_licenses.py"))
+    outputs.dir(licensesDir)
+}
+android.sourceSets["main"].assets.directories.add(licensesDir.get().asFile.path)
+
+tasks.named("preBuild") { dependsOn(cargoNdk, uniffiBindings, licensesJson) }
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.12.00")

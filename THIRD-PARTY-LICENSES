@@ -56,7 +56,7 @@ lists are offered under (the other is GPL-3.0-or-later). The lists are included
 unmodified; their headers name the version bundled.
 
 ================================================================================
-Rust crates (655)
+Rust crates (654)
 ================================================================================
 accesskit 0.24.1                         Apache-2.0 OR MIT
                                          https://github.com/AccessKit/accesskit
@@ -499,7 +499,6 @@ fdeflate 0.3.7                           Apache-2.0 OR MIT
 fearless_simd 0.4.1                      Apache-2.0 OR MIT
                                          https://github.com/linebender/fearless_simd
                                          license text: [defb5b6915], [1fdeca7ab0]
-ferrix-core 1.1.0                        see license text
 ff 0.14.0                                Apache-2.0 OR MIT
                                          https://github.com/zkcrypto/ff
                                          license text: [88c73da7d0], [731a2e33b7]
@@ -2018,9 +2017,6 @@ zune-inflate 0.2.55                      Apache-2.0 OR MIT OR Zlib
 zune-jpeg 0.5.17                         Apache-2.0 OR MIT OR Zlib
                                          https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
                                          license text: [be86a8dd96], [76023cddb6], [01a9e0b672]
-
-Crates without a bundled license file (standard text of the SPDX license applies):
-  ferrix-core 1.1.0
 
 ================================================================================
 [d7e3ed5ac1] used by: adblock 0.13.7, app_units 0.7.8 (standard text), dwrote 0.11.5 (standard text), mozjs_collator_glue 153.3.0 (standard text), mozjs_locale_glue 153.3.0 (standard text), mozjs_normalizer_glue 153.3.0 (standard text), mozjs_properties_glue 153.3.0 (standard text), mozjs_sys 153.3.0-0 (standard text), mozjs_unicode_bidi_ffi 153.3.0 (standard text), selectors 0.40.0 (standard text), servo 0.6.0 (standard text), servo-allocator 0.6.0 (standard text), servo-background-hang-monitor 0.6.0 (standard text), servo-background-hang-monitor-api 0.6.0 (standard text), servo-base 0.6.0 (standard text), servo-canvas 0.6.0 (standard text), servo-canvas-traits 0.6.0 (standard text), servo-config 0.6.0 (standard text), servo-config-macro 0.6.0 (standard text), servo-constellation 0.6.0 (standard text), servo-constellation-traits 0.6.0 (standard text), servo-default-resources 0.6.0 (standard text), servo-deny-public-fields 0.6.0 (standard text), servo-devtools 0.6.0 (standard text), servo-devtools-traits 0.6.0 (standard text), servo-dom-struct 0.6.0 (standard text), servo-embedder-traits 0.6.0 (standard text), servo-fonts 0.6.0 (standard text), servo-fonts-traits 0.6.0 (standard text), servo-geometry 0.6.0 (standard text), servo-jstraceable-derive 0.6.0 (standard text), servo-layout 0.6.0 (standard text), servo-layout-api 0.6.0 (standard text), servo-media 0.6.0 (standard text), servo-media-audio 0.6.0 (standard text), servo-media-derive 0.6.0 (standard text), servo-media-dummy 0.6.0 (standard text), servo-media-player 0.6.0 (standard text), servo-media-streams 0.6.0 (standard text), servo-media-thread 0.6.0 (standard text), servo-media-traits 0.6.0 (standard text), servo-media-webrtc 0.6.0 (standard text), servo-metrics 0.6.0 (standard text), servo-net 0.6.0 (standard text), servo-net-traits 0.6.0 (standard text), servo-paint 0.6.0 (standard text), servo-paint-api 0.6.0 (standard text), servo-pixels 0.6.0 (standard text), servo-profile 0.6.0 (standard text), servo-profile-traits 0.6.0 (standard text), servo-script 0.6.0 (standard text), servo-script-traits 0.6.0 (standard text), servo-storage 0.6.0 (standard text), servo-storage-traits 0.6.0 (standard text), servo-timers 0.6.0 (standard text), servo-tracing 0.6.0 (standard text), servo-url 0.6.0 (standard text), servo-wakelock 0.6.0 (standard text), servo-webvtt 0.6.0 (standard text), servo-webxr-api 0.6.0 (standard text), servo-xpath 0.6.0 (standard text), stylo 0.21.0 (standard text), stylo_atoms 0.21.0 (standard text), stylo_derive 0.21.0 (standard text), stylo_dom 0.21.0 (standard text), stylo_static_prefs 0.21.0 (standard text), stylo_traits 0.21.0 (standard text), to_shmem 0.5.0 (standard text), to_shmem_derive 0.1.0 (standard text), webdriver 0.54.0 (standard text), webrender 0.70.1 (standard text), webrender_api 0.70.0 (standard text), webrender_build 0.70.0 (standard text), wr_glyph_rasterizer 0.70.1 (standard text)
