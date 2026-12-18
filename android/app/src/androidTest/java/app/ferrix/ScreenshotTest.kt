@@ -193,6 +193,10 @@ class ScreenshotTest {
             shell("wm density 420")
             ui { b.select(b.tabs.first { it.group == "Research" }) }
             fixShot("unfolded-group-in-strip")
+            ui { b.prefs.theme = "light" }
+            fixShot("unfolded-group-in-strip-light")
+            ui { b.prefs.theme = "dark"; b.screen = Screen.Tabs }
+            fixShot("unfolded-tabs")
         } finally {
             shell("wm size reset")
             shell("wm density reset")

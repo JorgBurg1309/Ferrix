@@ -8,6 +8,10 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.filter
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.onRoot
@@ -130,6 +134,12 @@ class TabsScreenTest {
     }
 
     @Test
+    fun tabsSegmentIsAnIconNamedForTalkBack() {
+        rule.onNodeWithText("Tabs").assertDoesNotExist()
+        rule.onNodeWithTag("segmentTabs").assertContentDescriptionEquals("Tabs")
+    }
+
+    @Test
     fun newTabFromTheBottomBar() {
         rule.onNodeWithTag("newTabButton").performClick()
         rule.waitForIdle()
@@ -241,8 +251,11 @@ class TabsScreenTest {
     fun wideTabStripShowsGroups() = display("1800x2000", 420, 1f) {
         rule.runOnUiThread { b.select(b.tabs.last { !it.private && it.group.isEmpty() }); b.screen = Screen.Browser }
         rule.waitForIdle()
+        // One track (tinted, outlined) holds the group's chip and its two tabs, as on Windows.
+        rule.onAllNodesWithTag("groupTrack").assertCountEquals(1)
         rule.onAllNodesWithTag("groupPill").assertCountEquals(1)
         rule.onNodeWithTag("groupPill").assertTextContains("Research")
+        rule.onAllNodesWithTag("tabPill", useUnmergedTree = true).filter(hasAnyAncestor(hasTestTag("groupTrack"))).assertCountEquals(2)
         rule.onAllNodesWithTag("tabPill").assertCountEquals(3)
         // Tapping the label folds the group (its tabs leave the strip), and again opens it.
         rule.onNodeWithTag("groupPill").performClick()

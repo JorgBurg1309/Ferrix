@@ -13,7 +13,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -389,20 +388,17 @@ private fun WideChrome(b: Browser, tab: Tab, onMenu: () -> Unit) {
 }
 
 /** The tab strip of the wide layout: the current tab brightest, a close button on each, then a new tab button.
- *  A group shows as a label in its colour before its tabs (gathered where its first tab is); tapping
- *  the label folds the group, leaving only the current tab of it. */
+ *  A group is one track, as on Windows: a pill tinted and outlined in the group's colour holding a solid
+ *  chip with its name, then its tabs (gathered where its first tab is). Tapping the chip folds the
+ *  group, leaving only the current tab of it. */
 @Composable
 private fun TabShelf(b: Browser, current: Tab) {
-    val colors = MaterialTheme.colorScheme
     val shown = b.tabs.filter { it.private == current.private }
     var folded by remember { mutableStateOf(setOf<String>()) }
-    val rows: List<Any> = groupRuns(shown).flatMap { (group, members) ->
-        if (group.isEmpty()) members else listOf(group) + members.filter { group !in folded || it === current }
-    }
+    val runs = groupRuns(shown)
     val list = rememberLazyListState()
-    // To the current tab, or to its group's label so the label stays in view.
     LaunchedEffect(current) {
-        rows.indexOf(if (current.group.isEmpty()) current else current.group).takeIf { it >= 0 }?.let { list.animateScrollToItem(it) }
+        runs.indexOfFirst { (_, members) -> current in members }.takeIf { it >= 0 }?.let { list.animateScrollToItem(it) }
     }
     LazyRow(
         state = list,
@@ -411,62 +407,42 @@ private fun TabShelf(b: Browser, current: Tab) {
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        items(rows, key = { if (it is Tab) it.id else "group:$it" }) { row ->
-            if (row is String) {
-                val gc = groupColor(b.groupColor(row))
-                val count = shown.count { it.group == row }
-                val isFolded = row in folded
+        items(runs, key = { (group, members) -> if (group.isEmpty()) members[0].id else "group:$group" }) { (group, members) ->
+            if (group.isEmpty()) {
+                TabPill(b, members[0], members[0] === current)
+                return@items
+            }
+            val gc = groupColor(b.groupColor(group))
+            val isFolded = group in folded
+            Row(
+                Modifier
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(Color(gc.dot).copy(alpha = 0.12f))
+                    .border(1.dp, Color(gc.dot).copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                    .testTag("groupTrack")
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Row(
                     Modifier
-                        .height(36.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Color(gc.back))
-                        .clickable { folded = if (isFolded) folded - row else folded + row }
-                        .semantics { contentDescription = "Group $row, $count tabs, ${if (isFolded) "folded" else "open"}" }
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        // The palette's text shade: AA for the page-coloured name on it in both themes.
+                        .background(Color(gc.text))
+                        .clickable(onClickLabel = if (isFolded) "Unfold" else "Fold") { folded = if (isFolded) folded - group else folded + group }
+                        .semantics { contentDescription = "Group $group, ${members.size} tabs, ${if (isFolded) "folded" else "open"}" }
                         .testTag("groupPill")
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(gc.dot)))
-                    Spacer(Modifier.width(8.dp))
-                    Text(row, style = MaterialTheme.typography.labelLarge, color = Color(gc.text), maxLines = 1)
-                    if (isFolded) Text(" · $count", style = MaterialTheme.typography.labelLarge, color = Color(gc.text))
+                    val on = MaterialTheme.colorScheme.surface
+                    Text(group, style = MaterialTheme.typography.labelLarge, color = on, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
+                    if (isFolded) Text(" +${members.size}", style = MaterialTheme.typography.labelLarge, color = on)
                 }
-                return@items
-            }
-            val t = row as Tab
-            val active = t === current
-            val ring = when {
-                t.group.isNotEmpty() -> groupColor(b.groupColor(t.group)).let { Color(if (active) it.dot else it.ring) }
-                active -> colors.outlineVariant
-                else -> null
-            }
-            Row(
-                Modifier
-                    .widthIn(min = 120.dp, max = 220.dp)
-                    .height(36.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(if (active) colors.surface else colors.surfaceContainerHigh)
-                    .then(if (ring != null) Modifier.border(1.dp, ring, RoundedCornerShape(18.dp)) else Modifier)
-                    .clickable { b.select(t) }
-                    .semantics { contentDescription = "${t.title.ifEmpty { "New tab" }}${if (active) ", current tab" else ""}" }
-                    .testTag("tabPill")
-                    .padding(start = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (t.isNewTab) Image(painterResource(R.drawable.orb), null, Modifier.size(16.dp))
-                else LetterIcon(t.title, t.url, 16)
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    t.title.ifEmpty { if (t.isNewTab) "New tab" else displayHost(t.url) },
-                    Modifier.weight(1f, fill = false),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (active) colors.onSurface else colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                IconButton(onClick = { b.close(t) }, Modifier.size(36.dp)) {
-                    Icon(Icons.Outlined.Close, "Close tab", Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                for (t in members) {
+                    if (!isFolded || t === current) TabPill(b, t, t === current)
                 }
             }
         }
@@ -474,6 +450,40 @@ private fun TabShelf(b: Browser, current: Tab) {
             IconButton(onClick = { b.newTab(private = current.private) }, Modifier.testTag("quickNewTab")) {
                 Icon(Icons.Outlined.Add, if (current.private) "New private tab" else "New tab")
             }
+        }
+    }
+}
+
+/** One tab of the strip. */
+@Composable
+private fun TabPill(b: Browser, t: Tab, active: Boolean) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier
+            .widthIn(min = 120.dp, max = 220.dp)
+            .height(36.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (active) colors.surface else colors.surfaceContainerHigh)
+            .then(if (active) Modifier.border(1.dp, colors.outlineVariant, RoundedCornerShape(18.dp)) else Modifier)
+            .clickable { b.select(t) }
+            .semantics { contentDescription = "${t.title.ifEmpty { "New tab" }}${if (active) ", current tab" else ""}" }
+            .testTag("tabPill")
+            .padding(start = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (t.isNewTab) Image(painterResource(R.drawable.orb), null, Modifier.size(16.dp))
+        else LetterIcon(t.title, t.url, 16)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            t.title.ifEmpty { if (t.isNewTab) "New tab" else displayHost(t.url) },
+            Modifier.weight(1f, fill = false),
+            style = MaterialTheme.typography.labelLarge,
+            color = if (active) colors.onSurface else colors.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        IconButton(onClick = { b.close(t) }, Modifier.size(36.dp)) {
+            Icon(Icons.Outlined.Close, "Close tab", Modifier.size(16.dp), tint = colors.onSurfaceVariant)
         }
     }
 }

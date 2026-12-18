@@ -839,7 +839,7 @@ private fun BottomBar(b: Browser, segment: Segment, onSegment: (Segment) -> Unit
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SegmentButton(segment == Segment.Tabs, "Tabs", "segmentTabs", { onSegment(Segment.Tabs) }) {
-                    Text("Tabs", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp))
+                    Icon(Icons.Outlined.Tab, null, Modifier.padding(horizontal = 13.dp).size(18.dp))
                 }
                 SegmentButton(segment == Segment.Private, "Private tabs", "privateTabsToggle", { onSegment(Segment.Private) }) {
                     Icon(Icons.Outlined.VisibilityOff, null, Modifier.padding(horizontal = 13.dp).size(18.dp))
