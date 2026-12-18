@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/JorgBurg1309/Ferrix/releases/latest/download/Ferrix-Setup.exe"><img src="docs/images/download.svg" width="300" height="52" alt="Download Ferrix for Windows"></a>
-  <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/android-v1.0.0/Ferrix-Android.apk"><img src="docs/images/download-android.svg" width="300" height="52" alt="Download Ferrix for Android"></a>
+  <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/android-v1.1.0/Ferrix-Android.apk"><img src="docs/images/download-android.svg" width="300" height="52" alt="Download Ferrix for Android"></a>
 </p>
 
 <p align="center">Windows: version 1.0.0 · about 33 MB · Windows 10 and 11, 64-bit<br>
@@ -110,8 +110,7 @@ history, bookmarks and settings.
 Ferrix on your phone and on your PC can share bookmarks, history, open tabs and your search and
 Bead settings, and send a tab from one to the other. They talk to each other directly on your
 own network: there is no account and no cloud, and everything between them is encrypted end to
-end. Private windows and private tabs are never synced. (This comes with the next version of both
-apps.)
+end. Private windows and private tabs are never synced.
 
 To pair them, with both on the same Wi-Fi:
 
