@@ -92,6 +92,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -157,8 +159,27 @@ fun BrowserScreen(b: Browser, dark: Boolean = when (b.prefs.theme) {
         }
     }
     val wide = isWide()
+    // A new tab from the tab screen zooms in from its New tab button.
+    val zoom = remember { androidx.compose.animation.core.Animatable(1f) }
+    var zoomOrigin by remember { mutableStateOf(androidx.compose.ui.graphics.TransformOrigin.Center) }
+    val windowSize = LocalWindowInfo.current.containerSize
+    LaunchedEffect(b.zoomFrom) {
+        val from = b.zoomFrom ?: return@LaunchedEffect
+        b.zoomFrom = null
+        if (b.reduceMotion || windowSize.width == 0) return@LaunchedEffect
+        zoomOrigin = androidx.compose.ui.graphics.TransformOrigin(from.x / windowSize.width, from.y / windowSize.height)
+        zoom.snapTo(0.2f)
+        zoom.animateTo(1f, androidx.compose.animation.core.tween(280, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+    }
     FerrixTheme(dark, tab.private) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Box(
+            Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).graphicsLayer {
+                scaleX = zoom.value
+                scaleY = zoom.value
+                alpha = (zoom.value - 0.2f) / 0.8f
+                transformOrigin = zoomOrigin
+            },
+        ) {
             if (wide || b.prefs.barTop) {
                 // Address bar above the page, always shown; on wide screens with a tab strip, like the desktop.
                 Column(Modifier.fillMaxSize()) {
@@ -187,7 +208,7 @@ fun BrowserScreen(b: Browser, dark: Boolean = when (b.prefs.theme) {
             if (b.editing) EditOverlay(b, tab, top = wide || b.prefs.barTop)
             when (b.screen) {
                 Screen.Browser -> {}
-                Screen.Tabs -> TabsScreen(b)
+                Screen.Tabs -> TabsScreen(b, dark)
                 Screen.Bookmarks -> BookmarksScreen(b)
                 Screen.History -> HistoryScreen(b)
                 Screen.Settings -> SettingsScreen(b)
@@ -223,22 +244,27 @@ private fun PageView(b: Browser, tab: Tab) {
         }
         return
     }
-    AndroidView(
-        factory = { ctx -> SwipeRefreshLayout(ctx) },
-        update = { srl ->
-            val wv = b.webView(tab)
-            srl.setOnRefreshListener {
-                wv.reload()
-                srl.isRefreshing = false
-            }
-            if (srl.getChildAt(0) !== wv) {
-                srl.removeAllViews()
-                (wv.parent as? ViewGroup)?.removeView(wv)
-                srl.addView(wv)
-            }
-        },
-        modifier = Modifier.fillMaxSize().testTag("page"),
-    )
+    // One container per tab, made with its WebView inside: swapping the WebView of a shown
+    // container happens during layout, and it stayed 0×0 (blank) until the next layout pass.
+    key(tab.id) {
+        AndroidView(
+            factory = { ctx -> SwipeRefreshLayout(ctx) },
+            update = { srl ->
+                val wv = b.webView(tab)
+                srl.setOnRefreshListener {
+                    wv.reload()
+                    srl.isRefreshing = false
+                }
+                if (srl.getChildAt(0) !== wv) {
+                    srl.removeAllViews()
+                    (wv.parent as? ViewGroup)?.removeView(wv)
+                    srl.addView(wv)
+                    srl.post { srl.requestLayout() }
+                }
+            },
+            modifier = Modifier.fillMaxSize().testTag("page"),
+        )
+    }
 }
 
 /** Unfolded foldables and tablets: wide and tall enough for the desktop layout (not a phone on its side). */
@@ -605,6 +631,17 @@ private fun MenuRow(icon: ImageVector, label: String, checked: Boolean? = null, 
  *  picked by a hash of the host so a site always keeps its colour (ui/icons.js fxLetter). */
 @Composable
 fun LetterIcon(title: String, url: String, size: Int = 40) {
+    val (letter, bg, fg) = letterTint(title, url, MaterialTheme.colorScheme.background.luminance() < 0.5f)
+    Box(
+        Modifier.size(size.dp).background(Color(bg), RoundedCornerShape((size / 4).dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text("$letter", color = Color(fg), fontSize = (size * 0.55f).sp, fontWeight = FontWeight.SemiBold, lineHeight = (size * 0.55f).sp)
+    }
+}
+
+/** A site's letter and its tint (background, letter colour) for the theme. */
+fun letterTint(title: String, url: String, dark: Boolean): Triple<Char, Long, Long> {
     val host = android.net.Uri.parse(url).host.orEmpty()
     val labels = host.split('.').filter { it.isNotEmpty() }
     var name = ""
@@ -615,24 +652,19 @@ fun LetterIcon(title: String, url: String, size: Int = 40) {
     val letter = (name.ifEmpty { title.ifEmpty { host } }.firstOrNull { it.isLetterOrDigit() } ?: '?').uppercaseChar()
     var h = 0L
     for (c in host.ifEmpty { title }) h = (h * 31 + c.code) and 0xFFFFFFFFL
-    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val (bg, fg) = (if (dark) LetterTintsDark else LetterTintsLight)[(h % 8).toInt()]
-    Box(
-        Modifier.size(size.dp).background(Color(bg), RoundedCornerShape((size / 4).dp)),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text("$letter", color = Color(fg), fontSize = (size * 0.55f).sp, fontWeight = FontWeight.SemiBold, lineHeight = (size * 0.55f).sp)
-    }
+    return Triple(letter, bg, fg)
 }
 
-// DESIGN.md letter favicon tints (--lf-0…7), background to letter.
+// DESIGN.md letter favicon tints (--lf-0…7), background to letter; on Android the lilac tint is
+// sand (the Ferrix palette has no purple).
 private val LetterTintsLight = listOf(
     0xFFF7E4D8 to 0xFF9C421B, 0xFFDCEFEF to 0xFF0D4F57, 0xFFEDE6DA to 0xFF6B4A2E, 0xFFE4E1DC to 0xFF3B3530,
-    0xFFE2E6EE to 0xFF2B4468, 0xFFE6E2F0 to 0xFF40357A, 0xFFEAE5CF to 0xFF5A4E1E, 0xFFF9E2CF to 0xFF8A3F0E,
+    0xFFE2E6EE to 0xFF2B4468, 0xFFEFE6D8 to 0xFF6B5536, 0xFFEAE5CF to 0xFF5A4E1E, 0xFFF9E2CF to 0xFF8A3F0E,
 )
 private val LetterTintsDark = listOf(
     0xFF3A2A21 to 0xFFE8915F, 0xFF1D3436 to 0xFF5CC1C1, 0xFF3A3024 to 0xFFE3C08F, 0xFF30363B to 0xFFECE7E1,
-    0xFF24304A to 0xFF8AB0F2, 0xFF2E2A44 to 0xFFBCA4F2, 0xFF3A3520 to 0xFFEBC85A, 0xFF3D2A1C to 0xFFF0AE7A,
+    0xFF24304A to 0xFF8AB0F2, 0xFF3A3328 to 0xFFD9C3A0, 0xFF3A3520 to 0xFFEBC85A, 0xFF3D2A1C to 0xFFF0AE7A,
 )
 
 /** A site's short name for tiles: "en.wikipedia.org" → "Wikipedia". */

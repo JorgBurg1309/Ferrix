@@ -210,129 +210,6 @@ private fun Page(
     ) { pad -> content(Modifier.padding(pad)) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun TabsScreen(b: Browser) {
-    val current = b.current ?: return
-    var private by remember { mutableStateOf(current.private) }
-    var grouping by remember { mutableStateOf<Tab?>(null) }
-    val shown = b.tabs.filter { it.private == private }
-    // Tabs in no group first, then each group as a section.
-    val sections = shown.groupBy { it.group }.toSortedMap(compareBy { it })
-    Page(
-        b,
-        "Tabs",
-        fab = {
-            FloatingActionButton(
-                onClick = { b.newTab(private = private) },
-                Modifier.testTag("newTabButton"),
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ) {
-                Icon(Icons.Outlined.Add, if (private) "New private tab" else "New tab")
-            }
-        },
-    ) { mod ->
-        Column(mod) {
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                SegmentedButton(!private, { private = false }, SegmentedButtonDefaults.itemShape(0, 2), icon = {}) { Counted("Tabs", b.tabs.count { !it.private }) }
-                SegmentedButton(private, { private = true }, SegmentedButtonDefaults.itemShape(1, 2), Modifier.testTag("privateTabsToggle"), icon = {}) {
-                    Counted("Private", b.tabs.count { it.private })
-                }
-            }
-            if (shown.isEmpty()) {
-                Text(
-                    if (private) "Private tabs keep no history, and their cookies go when the last one closes." else "No tabs",
-                    Modifier.padding(24.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize().navigationBarsPadding(), contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp)) {
-                for ((group, list) in sections) {
-                    if (group.isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "group:$group") {
-                            Text(group, Modifier.padding(8.dp, 16.dp, 8.dp, 4.dp).semantics { heading() }, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    items(list, key = { it.id }) { tab -> TabCard(b, tab, tab === current, onGroup = { grouping = tab }) }
-                }
-            }
-        }
-    }
-    grouping?.let { tab -> GroupDialog(tab, b.tabs.map { it.group }.filter { it.isNotEmpty() }.distinct()) { grouping = null; b.save() } }
-}
-
-/** A label with its count in the muted text colour: "Tabs 4". */
-@Composable
-private fun Counted(label: String, n: Int) {
-    Text(buildAnnotatedString {
-        append(label)
-        withStyle(SpanStyle(color = MaterialTheme.colorScheme.onSurfaceVariant)) { append("  $n") }
-    })
-}
-
-@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
-@Composable
-private fun TabCard(b: Browser, tab: Tab, selected: Boolean, onGroup: () -> Unit) {
-    val dismiss = rememberSwipeToDismissBoxState()
-    var menu by remember { mutableStateOf(false) }
-    SwipeToDismissBox(
-        dismiss,
-        backgroundContent = {},
-        onDismiss = { b.close(tab) },
-        modifier = Modifier.padding(6.dp),
-    ) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier
-                .then(if (selected) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(12.dp)) else Modifier)
-                .combinedClickable(onClick = { b.select(tab) }, onLongClick = { menu = true }, onLongClickLabel = "Tab group")
-                .semantics { contentDescription = "${tab.title.ifEmpty { "New tab" }}${if (selected) ", current tab" else ""}" }
-                .testTag("tabCard"),
-        ) {
-            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    tab.title.ifEmpty { if (tab.isNewTab) "New tab" else displayHost(tab.url) },
-                    Modifier.weight(1f),
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                IconButton(onClick = { b.close(tab) }) { Icon(Icons.Outlined.Close, "Close tab", Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-            }
-            Box(Modifier.fillMaxWidth().aspectRatio(0.8f).background(MaterialTheme.colorScheme.surfaceContainerHigh)) {
-                val thumb = tab.thumbnail
-                when {
-                    tab.isNewTab -> Image(painterResource(R.drawable.sunset), null, contentScale = ContentScale.Crop, alignment = Alignment.BottomCenter, modifier = Modifier.fillMaxSize())
-                    thumb != null -> Image(thumb, null, contentScale = ContentScale.Crop, alignment = Alignment.TopCenter, modifier = Modifier.fillMaxSize())
-                    else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LetterIcon(tab.title, tab.url, 48) }
-                }
-            }
-        }
-        DropdownMenu(menu, { menu = false }) {
-            DropdownMenuItem({ Text("Add to group…") }, onClick = { menu = false; onGroup() })
-            if (tab.group.isNotEmpty()) DropdownMenuItem({ Text("Remove from group") }, onClick = { menu = false; tab.group = ""; b.save() })
-        }
-    }
-}
-
-@Composable
-private fun GroupDialog(tab: Tab, groups: List<String>, done: () -> Unit) {
-    var name by remember { mutableStateOf(tab.group) }
-    AlertDialog(
-        onDismissRequest = done,
-        title = { Text("Tab group") },
-        text = {
-            Column {
-                OutlinedTextField(name, { name = it }, label = { Text("Group name") }, singleLine = true)
-                for (g in groups) TextButton(onClick = { name = g }) { Text(g) }
-            }
-        },
-        confirmButton = { TextButton(onClick = { tab.group = name.trim(); done() }) { Text("Save") } },
-        dismissButton = { TextButton(onClick = done) { Text("Cancel") } },
-    )
-}
-
 @Composable
 private fun PageRow(p: Page, supporting: String, open: () -> Unit, delete: () -> Unit, deleteLabel: String) {
     ListItem(
@@ -492,6 +369,14 @@ fun SettingsScreen(b: Browser) {
             ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text("Clear browsing data") }, modifier = Modifier.clickable { clearing = true })
             ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text("Import bookmarks") }, supportingContent = { Text("From an HTML file other browsers export") }, modifier = Modifier.clickable { import.launch(arrayOf("text/html")) })
             ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text("Export bookmarks") }, modifier = Modifier.clickable { export.launch("bookmarks.html") })
+
+            Section("Devices")
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                headlineContent = { Text("Sync with your PC") },
+                supportingContent = { Text("Pairing with Ferrix for Windows comes in a later version") },
+                modifier = Modifier.testTag("devices"),
+            )
 
             Section("Default browser")
             ListItem(

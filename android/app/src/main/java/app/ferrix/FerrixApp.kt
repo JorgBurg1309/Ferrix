@@ -35,6 +35,11 @@ class Prefs(context: Context) {
     private val allowedState = mutableStateOf(p.getStringSet("beadAllowed", emptySet())!!.toSet())
     private val themeState = mutableStateOf(p.getString("theme", "system")!!)
     private val barTopState = mutableStateOf(p.getBoolean("barTop", false))
+    private val groupColorsState = mutableStateOf(
+        p.getStringSet("groupColors", emptySet())!!.mapNotNull { e ->
+            e.substringAfterLast('=').toIntOrNull()?.let { e.substringBeforeLast('=') to it }
+        }.toMap(),
+    )
 
     var engine: String
         get() = engineState.value
@@ -54,4 +59,8 @@ class Prefs(context: Context) {
     var barTop: Boolean
         get() = barTopState.value
         set(v) { barTopState.value = v; p.edit { putBoolean("barTop", v) } }
+    /** Tab group colours (group name to an index into the group palette). */
+    var groupColors: Map<String, Int>
+        get() = groupColorsState.value
+        set(v) { groupColorsState.value = v; p.edit { putStringSet("groupColors", v.map { (k, c) -> "$k=$c" }.toSet()) } }
 }

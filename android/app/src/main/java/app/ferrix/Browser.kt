@@ -31,7 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.getSystemService
-import androidx.core.graphics.scale
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -62,6 +61,8 @@ class Tab(val id: Long, val guid: String, val private: Boolean, url: String, tit
     var canGoBack by mutableStateOf(false)
     var canGoForward by mutableStateOf(false)
     var thumbnail by mutableStateOf<ImageBitmap?>(null)
+    /** The page's own icon (from WebView), shown in place of the letter favicon. */
+    var favicon by mutableStateOf<ImageBitmap?>(null)
     var desktopSite by mutableStateOf(false)
     var blocked by mutableIntStateOf(0)
     var lastUsed = System.currentTimeMillis()
@@ -91,6 +92,8 @@ class Browser(private val activity: ComponentActivity) {
     var current by mutableStateOf<Tab?>(null)
         private set
     var screen by mutableStateOf(Screen.Browser)
+    /** Where a new tab zooms in from (the tab screen's New tab button), in window pixels. */
+    var zoomFrom by mutableStateOf<androidx.compose.ui.geometry.Offset?>(null)
     var editing by mutableStateOf(false)
     var barVisible by mutableStateOf(true)
     var finding by mutableStateOf(false)
@@ -149,6 +152,7 @@ class Browser(private val activity: ComponentActivity) {
         tab.webView?.destroy()
         tab.webView = null
         if (tab.servo) servoClose(tab.id.toULong())
+        tab.servoOpen = false
         if (tab.private && tabs.none { it.private }) dropPrivateProfile()
         if (current === tab) {
             val same = tabs.filter { it.private == tab.private }
@@ -249,10 +253,68 @@ class Browser(private val activity: ComponentActivity) {
     fun capture(tab: Tab) {
         val wv = tab.webView ?: return
         if (wv.width == 0 || wv.height == 0) return
-        val bmp = Bitmap.createBitmap(wv.width, wv.height, Bitmap.Config.ARGB_8888)
-        wv.draw(Canvas(bmp))
-        tab.thumbnail = bmp.scale(wv.width / 3, wv.height / 3).asImageBitmap()
-        bmp.recycle()
+        // The whole page width, scaled down while drawing (no full-size bitmap): about twice
+        // the card's width in pixels, enough for a sharp card on any screen.
+        // Only the top part a card shows, without alpha: ~290 KB a tab, so 50+ tabs stay light.
+        val scale = THUMB_WIDTH.toFloat() / wv.width
+        val h = (wv.height * scale).toInt().coerceIn(1, THUMB_WIDTH * 6 / 5)
+        val bmp = Bitmap.createBitmap(THUMB_WIDTH, h, Bitmap.Config.RGB_565)
+        val canvas = Canvas(bmp)
+        canvas.scale(scale, scale)
+        canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
+        wv.draw(canvas)
+        tab.thumbnail = bmp.asImageBitmap()
+    }
+
+    /** Closes `closing` together; returns them with their places, for `restore` (undo). */
+    fun closeMany(closing: List<Tab>): List<Pair<Int, Tab>> {
+        val places = closing.map { tabs.indexOf(it) to it }.filter { it.first >= 0 }
+        for ((_, t) in places) close(t)
+        return places
+    }
+
+    /** Brings back tabs closed with `closeMany`, at their places (pages load again). */
+    fun restore(places: List<Pair<Int, Tab>>) {
+        // The new tab `close` may have opened when everything went: drop it if still blank.
+        if (tabs.size == 1 && tabs[0].isNewTab && places.none { it.second === tabs[0] }) tabs.clear()
+        for ((i, t) in places.sortedBy { it.first }) {
+            t.webView = null
+            t.servoOpen = false
+            tabs.add(i.coerceAtMost(tabs.size), t)
+        }
+        if (current !in tabs) current = places.first().second
+        save()
+    }
+
+    /** Moves `tab` to `index` in the list (the grid's order). */
+    fun move(tab: Tab, index: Int) {
+        val from = tabs.indexOf(tab)
+        if (from < 0) return
+        tabs.removeAt(from)
+        tabs.add(index.coerceIn(0, tabs.size), tab)
+        save()
+    }
+
+    /** Puts `members` in group `name` ("" takes them out). */
+    fun setGroup(members: Collection<Tab>, name: String) {
+        members.forEach { it.group = name }
+        save()
+    }
+
+    fun renameGroup(old: String, new: String) {
+        val name = new.trim()
+        if (name.isEmpty() || name == old) return
+        tabs.filter { it.group == old }.forEach { it.group = name }
+        prefs.groupColors = prefs.groupColors - old + (name to groupColor(old))
+        save()
+    }
+
+    /** The group's colour (an index into the group palette); new groups get the next one. */
+    fun groupColor(name: String): Int =
+        prefs.groupColors[name] ?: (prefs.groupColors.size % GROUP_COLORS).also { prefs.groupColors = prefs.groupColors + (name to it) }
+
+    fun setGroupColor(name: String, color: Int) {
+        prefs.groupColors = prefs.groupColors + (name to color)
     }
 
     /** The tab's WebView, created (and restored) when needed. Only a few stay alive: the least recently
@@ -474,6 +536,10 @@ class Browser(private val activity: ComponentActivity) {
             tab.progress = progress
         }
 
+        override fun onReceivedIcon(view: WebView, icon: Bitmap) {
+            tab.favicon = icon.asImageBitmap()
+        }
+
         override fun onReceivedTitle(view: WebView, title: String) {
             tab.title = title
             val url = view.url ?: return
@@ -512,6 +578,10 @@ class Browser(private val activity: ComponentActivity) {
     }
 
     companion object {
+        /** Thumbnail width in pixels. */
+        const val THUMB_WIDTH = 360
+        /** Colours in the group palette (GroupPalette in TabsScreen.kt). */
+        const val GROUP_COLORS = 6
         /** The browser Servo reports to (the activity's; Servo itself lives as long as the process). */
         private var servoBrowser: Browser? = null
         private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
