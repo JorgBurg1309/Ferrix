@@ -3,7 +3,7 @@
 //! code and the user confirms on both. Then each remembers the other's key; unpaired devices get
 //! nothing.
 
-use super::wire::{Auth, Channel, Error, Identity, VERSION, hex, unhex};
+use super::wire::{Auth, Channel, Error, Identity, Incoming, VERSION, hex, unhex};
 use crate::storage::{Storage, now_ms};
 use serde::{Deserialize, Serialize};
 use std::net::TcpStream;
@@ -218,16 +218,20 @@ pub fn start(stream: TcpStream, identity: &Identity, invite: &Invite, me: &Hello
 
 /// The PC's side: answer a pairing connection with the offer's secret (once, rate limited).
 pub fn answer(stream: TcpStream, identity: &Identity, offer: &mut Offer, limit: &mut RateLimit, me: &Hello) -> Result<Pending, Error> {
+    answer_incoming(Incoming::read(stream)?, identity, offer, limit, me)
+}
+
+/// `answer` for a connection whose header was read already.
+pub fn answer_incoming(incoming: Incoming, identity: &Identity, offer: &mut Offer, limit: &mut RateLimit, me: &Hello) -> Result<Pending, Error> {
     if !limit.allow() {
-        let _ = stream.shutdown(std::net::Shutdown::Both);
         return Err(Error::Pairing("too many attempts; wait a minute".into()));
     }
     let Some(secret) = offer.take() else {
-        let _ = stream.shutdown(std::net::Shutdown::Both);
         return Err(Error::Pairing("the code expired; show a new one".into()));
     };
-    let address = stream.peer_addr().map_or_else(|_| String::new(), |a| a.to_string());
-    let mut channel = Channel::accept(stream, identity, &Auth::Pairing(&secret))?;
+    // The phone's address without its outgoing port (it listens on the usual one).
+    let address = incoming.peer().rsplit_once(':').map_or_else(String::new, |(ip, _)| ip.trim_matches(['[', ']']).to_string());
+    let mut channel = incoming.accept(identity, &Auth::Pairing(&secret))?;
     let peer = hello_exchange(&mut channel, me)?;
     let code = channel.confirmation_code();
     Ok(Pending { channel, peer, code, address })

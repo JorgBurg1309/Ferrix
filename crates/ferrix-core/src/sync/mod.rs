@@ -2,6 +2,7 @@
 //! pairing by QR code (`pairing`). No server: devices talk to each other directly.
 
 pub mod engine;
+pub mod hub;
 pub mod pairing;
 pub mod wire;
 

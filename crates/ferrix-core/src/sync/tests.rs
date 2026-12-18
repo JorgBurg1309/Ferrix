@@ -372,3 +372,111 @@ fn a_cut_session_then_a_full_one_converge() {
     assert_eq!(titles(&a.bookmarks), titles(&b.bookmarks));
     assert_eq!(a.bookmarks.items().len(), 600);
 }
+
+// ---- The hub: two devices end to end on localhost ----
+
+use super::hub::{Events, Hub, RemoteTab, SyncedSettings};
+use std::sync::mpsc;
+use std::time::Duration as D;
+
+#[derive(Debug)]
+enum Ev {
+    Changed(String, Vec<u8>),
+    Settings,
+    Tab(String, String),
+    Pairing(String),
+    Status,
+}
+
+struct Rec(Mutex<mpsc::Sender<Ev>>);
+use std::sync::Mutex;
+
+impl Events for Rec {
+    fn changed(&self, doc: &str, bytes: &[u8]) {
+        let _ = self.0.lock().unwrap().send(Ev::Changed(doc.into(), bytes.to_vec()));
+    }
+    fn settings(&self, s: &SyncedSettings) {
+        let _ = s;
+        let _ = self.0.lock().unwrap().send(Ev::Settings);
+    }
+    fn tab_received(&self, from: &str, tab: &SentTab) {
+        let _ = self.0.lock().unwrap().send(Ev::Tab(from.into(), tab.url.clone()));
+    }
+    fn status(&self) {
+        let _ = self.0.lock().unwrap().send(Ev::Status);
+    }
+    fn pairing(&self, code: &str, _peer: &str) {
+        let _ = self.0.lock().unwrap().send(Ev::Pairing(code.into()));
+    }
+}
+
+fn hub(name: &str, kind: &str) -> (Hub, mpsc::Receiver<Ev>) {
+    let (tx, rx) = mpsc::channel();
+    let h = Hub::new(crate::storage::Storage::memory(), Identity::generate(), name, kind, std::sync::Arc::new(Rec(Mutex::new(tx))));
+    (h, rx)
+}
+
+/// The first event `pick` accepts, within 10 s.
+fn wait<T>(rx: &mpsc::Receiver<Ev>, pick: impl Fn(Ev) -> Option<T>) -> T {
+    let end = std::time::Instant::now() + D::from_secs(10);
+    loop {
+        let left = end.saturating_duration_since(std::time::Instant::now());
+        let ev = rx.recv_timeout(left).expect("event in time");
+        if let Some(t) = pick(ev) {
+            return t;
+        }
+    }
+}
+
+#[test]
+fn two_hubs_pair_and_sync() {
+    let (pc, pc_rx) = hub("PC", "windows");
+    let (phone, phone_rx) = hub("Phone", "android");
+    let port = pc.listen(0).unwrap();
+    let uri = pc.pair_offer(vec![format!("127.0.0.1:{port}")]);
+    phone.pair_join(&uri).unwrap();
+    let a = wait(&phone_rx, |e| if let Ev::Pairing(c) = e { Some(c) } else { None });
+    let b = wait(&pc_rx, |e| if let Ev::Pairing(c) = e { Some(c) } else { None });
+    assert_eq!(a, b);
+    pc.confirm_pairing(true);
+    phone.confirm_pairing(true);
+    let end = std::time::Instant::now() + D::from_secs(10);
+    while (pc.devices().is_empty() || phone.devices().is_empty()) && std::time::Instant::now() < end {
+        std::thread::sleep(D::from_millis(50));
+    }
+    assert_eq!(pc.devices()[0].name, "Phone");
+    assert_eq!(phone.devices()[0].kind, "windows");
+    // The PC knows the phone's IP; in this test it listens elsewhere, so point it there.
+    let phone_port = phone.listen(0).unwrap();
+    pc.set_address(&phone.id(), &format!("127.0.0.1:{phone_port}"));
+
+    // A bookmark from the phone reaches the PC's app; settings and tabs come along.
+    let mut bm = crate::bookmarks::Bookmarks::default();
+    bm.add("From phone", "https://phone.test/", None, 1);
+    phone.local_change(engine::BOOKMARKS, bm.doc_mut().am.save());
+    phone.set_settings(&SyncedSettings { engine: "google".into(), bead: true, bead_allowed: vec!["news.test".into()] });
+    phone.set_tabs(&[RemoteTab { url: "https://open.test/".into(), title: "Open".into(), favicon: String::new(), last_used: 5 }]);
+    phone.send_tab(&pc.id(), "https://sent.test/", "Sent");
+    let bytes = wait(&pc_rx, |e| if let Ev::Changed(d, b) = e { (d == engine::BOOKMARKS).then_some(b) } else { None });
+    let mut pc_bm = crate::bookmarks::Bookmarks::default();
+    pc_bm.doc_mut().merge_bytes(&bytes);
+    pc_bm.rebuild();
+    assert_eq!(pc_bm.items()[0].title, "From phone");
+    let (from, url) = wait(&pc_rx, |e| if let Ev::Tab(f, u) = e { Some((f, u)) } else { None });
+    assert_eq!((from.as_str(), url.as_str()), ("Phone", "https://sent.test/"));
+    let end = std::time::Instant::now() + D::from_secs(10);
+    while pc.remote_tabs().is_empty() && std::time::Instant::now() < end {
+        phone.sync_now();
+        std::thread::sleep(D::from_millis(300));
+    }
+    assert_eq!(pc.remote_tabs()[0].tabs[0].url, "https://open.test/");
+    assert_eq!(pc.remote_tabs()[0].name, "Phone");
+    assert_eq!(pc.settings().unwrap().engine, "google");
+
+    // Removed on the PC: the phone gets nothing any more.
+    pc.remove_device(&phone.id());
+    phone.sync_with(&pc.id());
+    assert!(!phone.devices()[0].error.is_empty(), "the phone sees the refusal");
+    pc.stop();
+    phone.stop();
+}
