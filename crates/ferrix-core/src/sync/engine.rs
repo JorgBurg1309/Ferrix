@@ -13,7 +13,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
 pub const BOOKMARKS: &str = "bookmarks";
-pub const HISTORY: &str = "history";
+/// History, one document per period: `history:<period>` (see `crate::history`).
+pub const HISTORY: &str = "history:";
 pub const SETTINGS: &str = "settings";
 /// Each device's open tabs: `tabs:<device id>`, written only by that device.
 pub const TABS: &str = "tabs:";
@@ -40,8 +41,8 @@ impl Types {
     pub fn allow(&self, other: &Types, name: &str) -> bool {
         let pick = |t: &Types| match name {
             BOOKMARKS => t.bookmarks,
-            HISTORY => t.history,
             SETTINGS => t.settings,
+            n if n.starts_with(HISTORY) => t.history,
             n => n.starts_with(TABS) && t.tabs,
         };
         pick(self) && pick(other)
@@ -159,7 +160,9 @@ pub fn session(ch: &mut Channel, initiator: bool, me: &SyncHello, replicas: &mut
     let mut names: Vec<String> = me.docs.iter().chain(&peer.docs).cloned().collect();
     names.sort();
     names.dedup();
-    names.retain(|n| me.types.allow(&peer.types, n));
+    // Not history periods too old to keep (the peer's clock may say otherwise for a moment).
+    let now = crate::storage::now_ms();
+    names.retain(|n| me.types.allow(&peer.types, n) && !crate::history::expired(n, now));
     for n in &names {
         replicas.docs.entry(n.clone()).or_default();
     }

@@ -15,14 +15,14 @@ const SKELETON_ACTOR: &[u8] = b"ferrix-skeleton";
 
 pub struct Doc {
     pub am: AutoCommit,
-    file: &'static str,
+    file: String,
 }
 
 impl Clone for Doc {
     /// A copy that writes as a new actor (a fork), so the two never produce clashing changes.
     fn clone(&self) -> Self {
         let mut am = self.am.clone();
-        Doc { am: am.fork(), file: self.file }
+        Doc { am: am.fork(), file: self.file.clone() }
     }
 }
 
@@ -35,7 +35,7 @@ impl std::fmt::Debug for Doc {
 impl Doc {
     /// A new document whose root holds `objects` (name and type), created by the shared
     /// skeleton change; later changes are this device's own (a random actor).
-    pub fn new(file: &'static str, objects: &[(&str, ObjType)]) -> Doc {
+    pub fn new(file: impl Into<String>, objects: &[(&str, ObjType)]) -> Doc {
         let mut am = AutoCommit::new().with_actor(ActorId::from(SKELETON_ACTOR));
         for (name, kind) in objects {
             // A fresh document has no such key; failure here is impossible.
@@ -44,12 +44,12 @@ impl Doc {
         am.commit_with(CommitOptions::default().with_time(0));
         am.set_actor(ActorId::random());
         // The skeleton counts as saved: the first save writes it (save_incremental includes it).
-        Doc { am, file }
+        Doc { am, file: file.into() }
     }
 
     /// The document saved as `file`, if there is one. A file cut short (a crash mid-append)
     /// loads up to the last complete change. Compacts a file that has grown from appends.
-    pub fn open(storage: &Storage, file: &'static str) -> Option<Doc> {
+    pub fn open(storage: &Storage, file: &str) -> Option<Doc> {
         let bytes = storage.load_bytes(file)?;
         let mut am = match AutoCommit::load_with_options(
             &bytes,
@@ -68,7 +68,7 @@ impl Doc {
         {
             eprintln!("[crdt] could not compact {file}: {e}");
         }
-        Some(Doc { am, file })
+        Some(Doc { am, file: file.into() })
     }
 
     /// Append what changed since the last save to the file (cheap: only the new changes); returns
@@ -76,17 +76,24 @@ impl Doc {
     pub fn save(&mut self, storage: &Storage) -> Vec<u8> {
         let bytes = self.am.save_incremental();
         if !bytes.is_empty()
-            && let Err(e) = storage.append_bytes(self.file, bytes.clone())
+            && let Err(e) = storage.append_bytes(&self.file, bytes.clone())
         {
             eprintln!("[crdt] could not save {}: {e}", self.file);
         }
         bytes
     }
 
+    /// The whole document (for the sync service), its open changes committed first: a copy that
+    /// committed them itself would make a change the original then makes differently.
+    pub fn full(&mut self) -> Vec<u8> {
+        self.am.commit();
+        self.am.clone().save()
+    }
+
     /// Write the whole document now (migration: on disk before the old file is moved away).
     pub fn write_now(&mut self, storage: &Storage) -> std::io::Result<()> {
         let bytes = self.am.save();
-        storage.write_now(self.file, &bytes)
+        storage.write_now(&self.file, &bytes)
     }
 
     /// The root object `name` (made by the skeleton).

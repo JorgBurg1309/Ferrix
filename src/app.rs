@@ -2060,8 +2060,9 @@ impl App {
 
     /// Save changed stores to disk.
     pub fn flush(&mut self) {
-        let history = self.profile.flush();
-        self.sync_local(ferrix_core::sync::engine::HISTORY, history);
+        for (doc, changes) in self.profile.flush() {
+            self.sync_local(&doc, changes);
+        }
         if let Some(days) = self.blocker.take_stats()
             && let Err(e) = self.profile.storage.save(crate::blocker::STATS_FILE, &days)
         {
@@ -6729,8 +6730,10 @@ impl App {
     fn sync_start(&mut self, data_dir: &std::path::Path) {
         let s = crate::sync_service::SyncService::start(data_dir, self.proxy.clone());
         // The hub starts from the documents as they are (a copy: the app's own save cursor stays).
-        s.hub.local_change(ferrix_core::sync::engine::BOOKMARKS, self.profile.bookmarks.doc_mut().am.clone().save());
-        s.hub.local_change(ferrix_core::sync::engine::HISTORY, self.profile.history.doc_mut().am.clone().save());
+        s.hub.local_change(ferrix_core::sync::engine::BOOKMARKS, self.profile.bookmarks.doc_mut().full());
+        for (doc, bytes) in self.profile.history.sync_docs() {
+            s.hub.local_change(&doc, bytes);
+        }
         s.hub.set_settings(&self.synced_settings());
         self.sync = Some(s);
     }
@@ -6860,8 +6863,7 @@ impl App {
                         let _ = p.save_bookmarks();
                         self.refresh_bookmarks(false);
                     }
-                } else if doc == ferrix_core::sync::engine::HISTORY && p.history.doc_mut().merge_bytes(&bytes) {
-                    p.history.rebuild();
+                } else if doc.starts_with(ferrix_core::sync::engine::HISTORY) && p.history.merge(&doc, &bytes) {
                     let _ = p.history.save(&p.storage);
                 }
             }

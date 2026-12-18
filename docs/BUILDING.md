@@ -75,7 +75,7 @@ The profile is plain JSON in `%LOCALAPPDATA%\Ferrix`:
 | File | Contents |
 | --- | --- |
 | `settings.json` | Settings |
-| `history.automerge` | History (an automerge document; `history.json.pre-sync` is the old file) |
+| `history-<n>.automerge` | History, one automerge document per 90-day period; periods older than about a year are deleted (`history.json.pre-sync` is the old file) |
 | `bookmarks.automerge` | Bookmarks (an automerge document; `bookmarks.json.pre-sync` is the old file) |
 | `devices.json`, `sync-prefs.json` | Paired devices (public keys, names, addresses) and what syncs |
 | `sync-key.bin` | This PC's device key, encrypted with DPAPI |

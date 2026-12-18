@@ -215,14 +215,14 @@ impl Core {
     pub fn record_visit(&self, url: String, title: String) {
         let mut h = lock(&self.history);
         if h.record_visit(&url, &title, now_ms()) {
-            self.feed(HISTORY, h.save(&self.storage));
+            self.feed_history(h.save(&self.storage));
         }
     }
 
     pub fn set_title(&self, url: String, title: String) {
         let mut h = lock(&self.history);
         if h.set_title(&url, &title) {
-            self.feed(HISTORY, h.save(&self.storage));
+            self.feed_history(h.save(&self.storage));
         }
     }
 
@@ -243,14 +243,14 @@ impl Core {
     pub fn remove_history(&self, url: String) {
         let mut h = lock(&self.history);
         if h.remove(&[url]) > 0 {
-            self.feed(HISTORY, h.save(&self.storage));
+            self.feed_history(h.save(&self.storage));
         }
     }
 
     pub fn clear_history(&self) {
         let mut h = lock(&self.history);
         h.clear();
-        self.feed(HISTORY, h.save(&self.storage));
+        self.feed_history(h.save(&self.storage));
     }
 
     /// Most visited sites, for the new tab page's tiles.
@@ -644,6 +644,12 @@ impl Core {
         }
     }
 
+    fn feed_history(&self, changes: Vec<(String, Vec<u8>)>) {
+        for (doc, bytes) in changes {
+            self.feed(&doc, bytes);
+        }
+    }
+
     /// Changes from another device into this device's document.
     fn merge(&self, doc: &str, bytes: &[u8]) {
         if doc == BOOKMARKS {
@@ -652,10 +658,9 @@ impl Core {
                 b.rebuild();
                 let _ = b.save(&self.storage);
             }
-        } else if doc == HISTORY {
+        } else if doc.starts_with(HISTORY) {
             let mut h = lock(&self.history);
-            if h.doc_mut().merge_bytes(bytes) {
-                h.rebuild();
+            if h.merge(doc, bytes) {
                 let _ = h.save(&self.storage);
             }
         }
@@ -677,8 +682,10 @@ impl Core {
         let identity = Identity::from_parts(key[..32].to_vec(), key[32..].to_vec());
         let ev = Arc::new(CoreEvents { core: Arc::downgrade(&self), app: events });
         let hub = Hub::new(self.storage.clone(), identity, &name, "android", ev);
-        hub.local_change(BOOKMARKS, lock(&self.bookmarks).doc_mut().am.clone().save());
-        hub.local_change(HISTORY, lock(&self.history).doc_mut().am.clone().save());
+        hub.local_change(BOOKMARKS, lock(&self.bookmarks).doc_mut().full());
+        for (doc, bytes) in lock(&self.history).sync_docs() {
+            hub.local_change(&doc, bytes);
+        }
         if !hub.devices().is_empty() {
             let _ = hub.listen(PORT);
         }

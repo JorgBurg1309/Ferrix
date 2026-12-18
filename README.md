@@ -143,7 +143,7 @@ What Ferrix stores, and where:
 
 - Your history, bookmarks, settings, open tabs, download list and site permissions are stored in
   `%LOCALAPPDATA%\Ferrix` on your PC. Cookies, the cache and saved passwords are in its `webview2`
-  folder.
+  folder. History older than about a year (12 to 15 months) is deleted, on every paired device.
 - There is no account. Nothing is copied to a server. If you pair your phone, the two copy your
   bookmarks, history, open tabs and search and Bead settings to each other, directly and
   encrypted (see "Sync your phone and PC").

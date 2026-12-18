@@ -204,11 +204,11 @@ impl Hub {
 
     // ---- What the app feeds in ----
 
-    /// A change to the app's document (`engine::BOOKMARKS`, `engine::HISTORY`): its saved bytes or
+    /// A change to the app's document (`engine::BOOKMARKS`, a history period): its saved bytes or
     /// the changes since the last save. Syncs a few seconds later.
     pub fn local_change(&self, doc: &str, bytes: Vec<u8>) {
         // The sync names, not the file names (a mix-up would quietly sync nothing).
-        debug_assert!(doc == engine::BOOKMARKS || doc == engine::HISTORY, "unknown document {doc}");
+        debug_assert!(doc == engine::BOOKMARKS || doc.starts_with(engine::HISTORY), "unknown document {doc}");
         if !bytes.is_empty() {
             lock(&self.s.queue).push((doc.to_string(), bytes));
             self.sync_soon();
@@ -518,7 +518,10 @@ impl Hub {
         self.flush_queue();
         let outbox: Vec<SentTab> = lock(&self.s.outbox).items.iter().filter(|(to, _)| to == id).map(|(_, t)| t.clone()).collect();
         let me = {
-            let r = lock(&self.s.replicas);
+            let mut r = lock(&self.s.replicas);
+            // History periods too old to keep are dropped here as in the app.
+            let now = now_ms();
+            r.docs.retain(|n, _| !crate::history::expired(n, now));
             SyncHello { id: self.id(), name: self.s.name.clone(), kind: self.s.kind.clone(), docs: r.names(), types: self.types() }
         };
         let settings_before = self.settings();
@@ -530,7 +533,7 @@ impl Hub {
         let pending = lock(&self.s.replicas).pending();
         for (doc, bytes) in &pending {
             match doc.as_str() {
-                engine::BOOKMARKS | engine::HISTORY => self.s.events.changed(doc, bytes),
+                d if d == engine::BOOKMARKS || d.starts_with(engine::HISTORY) => self.s.events.changed(doc, bytes),
                 _ => self.save_doc(doc),
             }
         }

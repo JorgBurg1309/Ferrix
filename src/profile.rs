@@ -64,8 +64,8 @@ impl Profile {
     }
 
     /// Write changed stores to disk (no-op for memory-only storage). Returns the history's new
-    /// changes (for device sync).
-    pub fn flush(&mut self) -> Vec<u8> {
+    /// changes by document (for device sync).
+    pub fn flush(&mut self) -> Vec<(String, Vec<u8>)> {
         let mut history = Vec::new();
         if self.history_dirty {
             history = self.history.save(&self.storage);

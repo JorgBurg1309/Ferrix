@@ -1,19 +1,52 @@
 //! Browsing history: one entry per URL with title, favicon, visit count and
-//! last-visit time, most recent first, capped at `MAX_ENTRIES`. Stored as an automerge
-//! document (`history.automerge`, a map of entries by URL) so other devices can merge it;
-//! `entries` is the view the app reads, rebuilt after a merge.
+//! last-visit time, most recent first, capped at `MAX_ENTRIES`. Stored as automerge documents so
+//! other devices can merge them: one per 90-day period (`history-<period>.automerge`, synced as
+//! `history:<period>`) holding that period's visits. A document only grows while its period is
+//! current, and periods older than `KEEP_PERIODS` are dropped whole, on every device, so the
+//! history on disk stays bounded (a single document would keep every visit and deletion forever).
+//! `entries` is the view the app reads: visits add up over the periods, the newest title wins.
 
 use crate::crdt::Doc;
 use crate::storage::{Storage, now_ms};
+use crate::sync::engine::HISTORY;
 use crate::url_util;
 use automerge::transaction::Transactable;
 use automerge::{ObjType, ScalarValue};
 use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
 
-/// Before sync: the JSON file, migrated once into the document (and kept as `.pre-sync`).
+/// Before sync: the JSON file, migrated once into the documents (and kept as `.pre-sync`).
 pub const HISTORY_FILE: &str = "history.json";
-pub const HISTORY_DOC: &str = "history.automerge";
+/// Development builds kept the history in one document; migrated like the JSON file.
+const SINGLE_DOC: &str = "history.automerge";
 pub const MAX_ENTRIES: usize = 5000;
+const PERIOD_MS: i64 = 90 * 24 * 60 * 60 * 1000;
+/// Periods kept before the current one: history reaches back 12 to 15 months.
+const KEEP_PERIODS: i64 = 4;
+
+/// The period a time (ms since the Unix epoch) falls in.
+fn period(ms: i64) -> i64 {
+    ms.div_euclid(PERIOD_MS)
+}
+
+fn file_of(p: i64) -> String {
+    format!("history-{p}.automerge")
+}
+
+fn sync_name(p: i64) -> String {
+    format!("{HISTORY}{p}")
+}
+
+/// The period of a synced history document's name (`history:<period>`).
+fn period_of(name: &str) -> Option<i64> {
+    name.strip_prefix(HISTORY)?.parse().ok()
+}
+
+/// Whether `name` is a history document too old to keep (at time `now`): it is neither kept nor
+/// synced any more.
+pub fn expired(name: &str, now: i64) -> bool {
+    period_of(name).is_some_and(|p| p < period(now) - KEEP_PERIODS)
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HistoryEntry {
@@ -51,119 +84,219 @@ struct Legacy {
     cleared: i64,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct History {
     /// Most recently visited first. The URL is an entry's sync identity.
     entries: Vec<HistoryEntry>,
-    doc: Doc,
+    /// The documents by period, oldest first.
+    docs: BTreeMap<i64, Doc>,
 }
 
-impl Default for History {
-    fn default() -> Self {
-        History {
-            entries: Vec::new(),
-            doc: Doc::new(HISTORY_DOC, &[("entries", ObjType::Map)]),
-        }
+/// The entries of one document, as they are in it (visits in its period only).
+fn read(doc: &Doc) -> Vec<HistoryEntry> {
+    let map = doc.root("entries");
+    doc.keys(&map)
+        .into_iter()
+        .filter_map(|url| {
+            let m = doc.map(&map, &url)?;
+            Some(HistoryEntry {
+                title: doc.str(&m, "title").unwrap_or_default(),
+                favicon: doc.str(&m, "favicon"),
+                visit_count: u32::try_from(doc.max_int(&m, "visits").unwrap_or(1))
+                    .unwrap_or(u32::MAX)
+                    .max(1),
+                last_visit: doc.max_int(&m, "last")?,
+                url,
+            })
+        })
+        .collect()
+}
+
+/// `e` into `doc` as a new entry.
+fn write_entry(doc: &mut Doc, e: &HistoryEntry) {
+    let map = doc.root("entries");
+    let Ok(m) = doc.am.put_object(&map, e.url.as_str(), ObjType::Map) else {
+        return;
+    };
+    let am = &mut doc.am;
+    let _ = am.put(&m, "title", e.title.as_str());
+    let _ = am.put(&m, "last", e.last_visit);
+    let _ = am.put(&m, "visits", ScalarValue::counter(i64::from(e.visit_count)));
+    if let Some(f) = &e.favicon {
+        let _ = am.put(&m, "favicon", f.as_str());
     }
 }
 
 impl History {
     pub fn load(storage: &Storage) -> History {
-        if let Some(doc) = Doc::open(storage, HISTORY_DOC) {
-            let mut h = History {
-                doc,
-                entries: Vec::new(),
-            };
-            h.rebuild();
-            return h;
-        }
-        // Once: the JSON history into a new document, the old file kept as `.pre-sync`.
-        let had_file = storage.exists(HISTORY_FILE);
-        let legacy: Legacy = storage.load(HISTORY_FILE);
+        let now = period(now_ms());
         let mut h = History::default();
-        let _ = h.doc.am.put(automerge::ROOT, "cleared", legacy.cleared);
-        let mut entries = legacy.entries;
+        // shortcut: only looks three years back for files of dropped periods; older ones stay.
+        for p in now - KEEP_PERIODS - 12..now - KEEP_PERIODS {
+            if storage.exists(&file_of(p)) {
+                let _ = storage.remove(&file_of(p));
+            }
+        }
+        for p in now - KEEP_PERIODS..=now + 1 {
+            if let Some(doc) = Doc::open(storage, &file_of(p)) {
+                h.docs.insert(p, doc);
+            }
+        }
+        if h.docs.is_empty() {
+            h.migrate(storage);
+        }
+        h.rebuild();
+        h
+    }
+
+    /// Once: the single document of development builds, or else the JSON history, into the
+    /// period documents; the old file is kept with a `.pre-sync` suffix.
+    fn migrate(&mut self, storage: &Storage) {
+        let (old, entries, cleared) = if let Some(doc) = Doc::open(storage, SINGLE_DOC) {
+            (
+                SINGLE_DOC,
+                read(&doc),
+                doc.max_int(&automerge::ROOT, "cleared").unwrap_or(0),
+            )
+        } else if storage.exists(HISTORY_FILE) {
+            let legacy: Legacy = storage.load(HISTORY_FILE);
+            (HISTORY_FILE, legacy.entries, legacy.cleared)
+        } else {
+            return;
+        };
+        let now = period(now_ms());
+        let mut entries: Vec<HistoryEntry> = entries
+            .into_iter()
+            .filter(|e| e.last_visit > cleared)
+            .collect();
         entries.sort_by_key(|e| std::cmp::Reverse(e.last_visit));
         entries.dedup_by(|a, b| a.url == b.url);
         entries.truncate(MAX_ENTRIES);
         for e in &entries {
-            h.write_entry(e);
+            // Visits older than the kept periods count in the oldest one.
+            write_entry(self.doc(period(e.last_visit).max(now - KEEP_PERIODS)), e);
         }
-        h.entries = entries;
-        if had_file {
-            match h.doc.write_now(storage) {
-                Ok(()) => {
-                    let _ = storage.rename(HISTORY_FILE, "history.json.pre-sync");
+        let saved = self
+            .docs
+            .values_mut()
+            .try_for_each(|d| d.write_now(storage));
+        match saved {
+            Ok(()) => {
+                let _ = storage.rename(old, &format!("{old}.pre-sync"));
+            }
+            Err(e) => eprintln!("[history] migration not saved ({e}); {old} stays"),
+        }
+    }
+
+    /// The document of period `p`, new if there is none yet.
+    fn doc(&mut self, p: i64) -> &mut Doc {
+        self.docs
+            .entry(p)
+            .or_insert_with(|| Doc::new(file_of(p), &[("entries", ObjType::Map)]))
+    }
+
+    /// Saves the changes since the last save; returns them by sync name (for the sync service).
+    pub fn save(&mut self, storage: &Storage) -> Vec<(String, Vec<u8>)> {
+        self.docs
+            .iter_mut()
+            .map(|(p, d)| (sync_name(*p), d.save(storage)))
+            .filter(|(_, b)| !b.is_empty())
+            .collect()
+    }
+
+    /// Every document in full, by sync name (the sync service starts from these).
+    pub fn sync_docs(&mut self) -> Vec<(String, Vec<u8>)> {
+        self.docs
+            .iter_mut()
+            .map(|(p, d)| (sync_name(*p), d.full()))
+            .collect()
+    }
+
+    /// Another device's changes to document `name` (`history:<period>`). Returns whether
+    /// anything changed; the view is rebuilt then.
+    pub fn merge(&mut self, name: &str, bytes: &[u8]) -> bool {
+        let Some(p) = period_of(name).filter(|_| !expired(name, now_ms())) else {
+            return false;
+        };
+        let changed = self.doc(p).merge_bytes(bytes);
+        if changed {
+            self.rebuild();
+        }
+        changed
+    }
+
+    /// The view from the documents: entries visited after the last "clear all", newest first,
+    /// capped (the oldest beyond the cap leave the documents too, the same on every device).
+    pub fn rebuild(&mut self) {
+        let cleared = self
+            .docs
+            .values()
+            .filter_map(|d| d.max_int(&automerge::ROOT, "cleared"))
+            .max()
+            .unwrap_or(0);
+        let mut by_url: HashMap<String, HistoryEntry> = HashMap::new();
+        // Oldest period first, so newer titles and favicons win.
+        for doc in self.docs.values() {
+            for e in read(doc) {
+                match by_url.get_mut(&e.url) {
+                    Some(m) => {
+                        m.visit_count = m.visit_count.saturating_add(e.visit_count);
+                        m.last_visit = m.last_visit.max(e.last_visit);
+                        if !e.title.is_empty() {
+                            m.title = e.title;
+                        }
+                        if e.favicon.is_some() {
+                            m.favicon = e.favicon;
+                        }
+                    }
+                    None => {
+                        by_url.insert(e.url.clone(), e);
+                    }
                 }
-                Err(e) => eprintln!("[history] migration not saved ({e}); the JSON file stays"),
             }
         }
-        h
-    }
-
-    /// Saves the changes since the last save; returns them (for the sync service).
-    pub fn save(&mut self, storage: &Storage) -> Vec<u8> {
-        self.doc.save(storage)
-    }
-
-    /// The document, for syncing with other devices. Call `rebuild` after changing it.
-    pub fn doc_mut(&mut self) -> &mut Doc {
-        &mut self.doc
-    }
-
-    /// The view from the document: entries visited after the last "clear all", newest first,
-    /// capped (the oldest beyond the cap leave the document too, the same on every device).
-    pub fn rebuild(&mut self) {
-        let map = self.doc.root("entries");
-        let cleared = self.doc.max_int(&automerge::ROOT, "cleared").unwrap_or(0);
-        let mut entries: Vec<HistoryEntry> = self
-            .doc
-            .keys(&map)
-            .into_iter()
-            .filter_map(|url| {
-                let m = self.doc.map(&map, &url)?;
-                let last_visit = self.doc.max_int(&m, "last")?;
-                Some(HistoryEntry {
-                    title: self.doc.str(&m, "title").unwrap_or_default(),
-                    favicon: self.doc.str(&m, "favicon"),
-                    visit_count: u32::try_from(self.doc.max_int(&m, "visits").unwrap_or(1)).unwrap_or(u32::MAX).max(1),
-                    last_visit,
-                    url,
-                })
-            })
-            .collect();
+        let mut entries: Vec<HistoryEntry> = by_url.into_values().collect();
         // Newest first; the URL breaks ties so every device keeps the same ones.
-        entries.sort_by(|a, b| b.last_visit.cmp(&a.last_visit).then_with(|| a.url.cmp(&b.url)));
+        entries.sort_by(|a, b| {
+            b.last_visit
+                .cmp(&a.last_visit)
+                .then_with(|| a.url.cmp(&b.url))
+        });
         let (keep, drop): (Vec<_>, Vec<_>) = entries
             .into_iter()
             .enumerate()
             .partition(|(i, e)| *i < MAX_ENTRIES && e.last_visit > cleared);
         for (_, e) in drop {
-            let _ = self.doc.am.delete(&map, e.url.as_str());
+            self.delete(&e.url);
         }
         self.entries = keep.into_iter().map(|(_, e)| e).collect();
     }
 
-    /// `e` into the document as a new entry (migration).
-    fn write_entry(&mut self, e: &HistoryEntry) {
-        let map = self.doc.root("entries");
-        let Ok(m) = self.doc.am.put_object(&map, e.url.as_str(), ObjType::Map) else { return };
-        let am = &mut self.doc.am;
-        let _ = am.put(&m, "title", e.title.as_str());
-        let _ = am.put(&m, "last", e.last_visit);
-        let _ = am.put(&m, "visits", ScalarValue::counter(i64::from(e.visit_count)));
-        if let Some(f) = &e.favicon {
-            let _ = am.put(&m, "favicon", f.as_str());
+    /// `url` out of every document.
+    fn delete(&mut self, url: &str) {
+        for doc in self.docs.values_mut() {
+            let map = doc.root("entries");
+            if doc.map(&map, url).is_some() {
+                let _ = doc.am.delete(&map, url);
+            }
         }
     }
 
+    /// Sets `key` of `url`'s entry in the newest document that has it; `None` removes it from all.
     fn put_str(&mut self, url: &str, key: &str, value: Option<&str>) {
-        let map = self.doc.root("entries");
-        if let Some(m) = self.doc.map(&map, url) {
-            let _ = match value {
-                Some(v) => self.doc.am.put(&m, key, v),
-                None => self.doc.am.delete(&m, key),
-            };
+        for doc in self.docs.values_mut().rev() {
+            let map = doc.root("entries");
+            if let Some(m) = doc.map(&map, url) {
+                match value {
+                    Some(v) => {
+                        let _ = doc.am.put(&m, key, v);
+                        return;
+                    }
+                    None => {
+                        let _ = doc.am.delete(&m, key);
+                    }
+                }
+            }
         }
     }
 
@@ -213,23 +346,30 @@ impl History {
             entry.title = title.to_string();
         }
         entry.last_visit = now;
-        // In the document: a visit counts up (devices' visits add up), the time is the
-        // newest; a URL new here gets its entry.
-        let map = self.doc.root("entries");
-        match self.doc.map(&map, url) {
+        // In this period's document: a visit counts up (devices' visits add up), the time is the
+        // newest; a URL new to the period gets its entry there.
+        let doc = self.doc(period(now));
+        let map = doc.root("entries");
+        match doc.map(&map, url) {
             Some(m) => {
-                let am = &mut self.doc.am;
+                let am = &mut doc.am;
                 let _ = am.increment(&m, "visits", 1);
                 let _ = am.put(&m, "last", now);
                 if !title.trim().is_empty() {
                     let _ = am.put(&m, "title", title);
                 }
             }
-            None => self.write_entry(&entry),
+            None => write_entry(
+                doc,
+                &HistoryEntry {
+                    visit_count: 1,
+                    ..entry.clone()
+                },
+            ),
         }
         self.entries.insert(0, entry);
         for gone in self.entries.split_off(MAX_ENTRIES.min(self.entries.len())) {
-            let _ = self.doc.am.delete(&map, gone.url.as_str());
+            self.delete(&gone.url);
         }
         true
     }
@@ -321,9 +461,8 @@ impl History {
 
     /// Remove entries by URL. Returns how many were removed.
     pub fn remove(&mut self, urls: &[String]) -> usize {
-        let map = self.doc.root("entries");
         for url in urls {
-            let _ = self.doc.am.delete(&map, url.as_str());
+            self.delete(url);
         }
         let before = self.entries.len();
         self.entries.retain(|e| !urls.contains(&e.url));
@@ -332,12 +471,14 @@ impl History {
 
     /// Removes everything; on other devices too, visits from before now (the time is kept).
     pub fn clear(&mut self) {
-        let map = self.doc.root("entries");
-        for e in &self.entries {
-            let _ = self.doc.am.delete(&map, e.url.as_str());
+        for e in std::mem::take(&mut self.entries) {
+            self.delete(&e.url);
         }
-        let _ = self.doc.am.put(automerge::ROOT, "cleared", now_ms());
-        self.entries.clear();
+        let now = now_ms();
+        let _ = self
+            .doc(period(now))
+            .am
+            .put(automerge::ROOT, "cleared", now);
     }
 }
 
@@ -365,7 +506,10 @@ mod tests {
         let again = History::load(&st);
         assert_eq!(again.entries(), old.entries());
         assert_eq!(again.get("https://a.test/").unwrap().visit_count, 3);
-        assert_eq!(again.get("https://b.test/").unwrap().favicon.as_deref(), Some("data:f"));
+        assert_eq!(
+            again.get("https://b.test/").unwrap().favicon.as_deref(),
+            Some("data:f")
+        );
     }
 
     #[test]
@@ -491,8 +635,9 @@ mod tests {
         let t = TempDir::new("history");
         let st = Storage::on_disk(&t.0);
         let mut h = History::load(&st);
-        h.record_visit("https://a.com/", "A", 10);
-        h.record_visit("https://b.com/", "B", 20);
+        let now = now_ms();
+        h.record_visit("https://a.com/", "A", now - 10);
+        h.record_visit("https://b.com/", "B", now);
         h.save(&st);
         let mut l = History::load(&st);
         l.rebuild();
@@ -508,5 +653,99 @@ mod tests {
         h.record_visit("https://a.com/", "A", 10);
         h.save(&st);
         assert!(History::load(&st).is_empty());
+    }
+
+    #[test]
+    fn visits_in_different_periods_add_up() {
+        let now = now_ms();
+        let mut h = History::default();
+        h.record_visit("https://a.com/", "Old title", now - PERIOD_MS);
+        h.record_visit("https://a.com/", "New title", now);
+        h.record_visit("https://a.com/", "", now + 1);
+        assert_eq!(h.docs.len(), 2);
+        h.rebuild();
+        let a = h.get("https://a.com/").unwrap();
+        assert_eq!(
+            (a.visit_count, a.last_visit, a.title.as_str()),
+            (3, now + 1, "New title")
+        );
+        // Another device gets the same view from the documents.
+        let mut other = History::default();
+        for (name, bytes) in h.sync_docs() {
+            assert!(name.starts_with(HISTORY));
+            assert!(other.merge(&name, &bytes));
+        }
+        assert_eq!(other.entries(), h.entries());
+        // Removing and favicons reach every period.
+        assert!(h.set_favicon("https://a.com/", Some("f")));
+        assert_eq!(h.remove(&["https://a.com/".into()]), 1);
+        h.rebuild();
+        assert!(h.is_empty());
+    }
+
+    #[test]
+    fn old_periods_are_dropped_and_not_merged() {
+        let dir = TempDir::new("hist-expire");
+        let st = Storage::on_disk(&dir.0);
+        let now = now_ms();
+        let mut h = History::load(&st);
+        // Three years of browsing, a visit a week.
+        let week = 7 * 24 * 60 * 60 * 1000;
+        for i in 0..156 {
+            h.record_visit(&format!("https://site{i}.com/"), "", now - (155 - i) * week);
+        }
+        let old = h.sync_docs().into_iter().next().unwrap();
+        h.save(&st);
+        crate::storage::flush_writes();
+        let files = std::fs::read_dir(&dir.0).unwrap().count();
+        assert!(files > 10, "a document per period: {files}");
+        let mut l = History::load(&st);
+        let files = std::fs::read_dir(&dir.0).unwrap().count();
+        assert!(
+            files <= (KEEP_PERIODS + 1) as usize,
+            "old periods gone from disk: {files}"
+        );
+        assert!(l.get("https://site155.com/").is_some());
+        assert!(
+            l.get("https://site0.com/").is_none(),
+            "three years back is too old"
+        );
+        assert!(
+            l.entries()
+                .iter()
+                .all(|e| e.last_visit > now - (KEEP_PERIODS + 1) * PERIOD_MS)
+        );
+        // A device that still has an old period cannot bring it back.
+        assert!(expired(&old.0, now));
+        assert!(!l.merge(&old.0, &old.1));
+        assert!(!expired(&sync_name(period(now)), now));
+        assert!(!expired("bookmarks", now));
+    }
+
+    #[test]
+    fn migration_from_a_single_document() {
+        let dir = TempDir::new("hist-single");
+        let st = Storage::on_disk(&dir.0);
+        let now = now_ms();
+        let mut single = Doc::new(SINGLE_DOC, &[("entries", ObjType::Map)]);
+        let e = |url: &str, last| HistoryEntry {
+            url: url.into(),
+            title: "T".into(),
+            favicon: None,
+            visit_count: 4,
+            last_visit: last,
+        };
+        write_entry(&mut single, &e("https://new.test/", now));
+        write_entry(&mut single, &e("https://old.test/", now - 10 * PERIOD_MS));
+        single.write_now(&st).unwrap();
+        let h = History::load(&st);
+        assert_eq!(
+            h.len(),
+            2,
+            "visits from long ago count in the oldest period kept"
+        );
+        assert_eq!(h.get("https://new.test/").unwrap().visit_count, 4);
+        assert!(dir.0.join("history.automerge.pre-sync").is_file());
+        assert_eq!(History::load(&st).entries(), h.entries());
     }
 }

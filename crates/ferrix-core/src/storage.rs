@@ -207,7 +207,6 @@ impl Storage {
         }
     }
 
-    #[cfg(any(test, feature = "test-util"))]
     /// Remove a stored file (no-op if missing or memory-only).
     pub fn remove(&self, name: &str) -> io::Result<()> {
         let Some(dir) = &self.dir else {

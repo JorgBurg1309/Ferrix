@@ -247,8 +247,9 @@ impl Device {
     fn feed(&mut self) {
         let b = self.bookmarks.doc_mut().am.save();
         self.replicas.apply(engine::BOOKMARKS, &b);
-        let h = self.history.doc_mut().am.save();
-        self.replicas.apply(engine::HISTORY, &h);
+        for (name, h) in self.history.sync_docs() {
+            self.replicas.apply(&name, &h);
+        }
     }
     fn hello(&self) -> SyncHello {
         SyncHello { id: self.id.id(), name: "d".into(), kind: "test".into(), docs: self.replicas.names(), types: self.types }
@@ -258,7 +259,7 @@ impl Device {
         for (name, bytes) in &self.replicas.pending() {
             match name.as_str() {
                 engine::BOOKMARKS => { self.bookmarks.doc_mut().merge_bytes(bytes); self.bookmarks.rebuild(); }
-                engine::HISTORY => { self.history.doc_mut().merge_bytes(bytes); self.history.rebuild(); }
+                n if n.starts_with(engine::HISTORY) => { self.history.merge(n, bytes); }
                 _ => {}
             }
         }
@@ -535,14 +536,16 @@ fn nothing_readable_goes_over_the_network() {
     let mut h = crate::history::History::default();
     h.record_visit("https://secret-history.example/", "Secret history title", crate::storage::now_ms());
     phone.local_change(engine::BOOKMARKS, bm.doc_mut().am.save());
-    phone.local_change(engine::HISTORY, h.doc_mut().am.save());
+    for (name, bytes) in h.sync_docs() {
+        phone.local_change(&name, bytes);
+    }
     phone.set_settings(&SyncedSettings { engine: "google".into(), bead: true, bead_allowed: vec!["secret-site.example".into()] });
     phone.set_tabs(&[RemoteTab { url: "https://secret-tab.example/".into(), title: "Secret tab title".into(), favicon: String::new(), last_used: 1 }]);
     phone.send_tab(&pc.id(), "https://secret-sent.example/", "Secret sent title");
     // The sent tab comes last in the session that also carried everything else.
     let mut history_seen = false;
     wait(&pc_rx, |e| match e {
-        Ev::Changed(d, _) if d == engine::HISTORY => {
+        Ev::Changed(d, _) if d.starts_with(engine::HISTORY) => {
             history_seen = true;
             None
         }

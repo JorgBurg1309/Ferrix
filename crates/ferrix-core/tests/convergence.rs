@@ -117,8 +117,9 @@ fn pull_h(devs: &mut [History], to: usize, from: usize) {
     if to == from {
         return;
     }
-    let bytes = devs[from].doc_mut().am.save();
-    devs[to].doc_mut().merge_bytes(&bytes);
+    for (name, bytes) in devs[from].sync_docs() {
+        devs[to].merge(&name, &bytes);
+    }
     devs[to].rebuild();
 }
 
