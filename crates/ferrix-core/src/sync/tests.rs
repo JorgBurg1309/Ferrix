@@ -210,7 +210,7 @@ fn a_dropped_connection_ends_with_an_error() {
     });
     // Says hello, then hangs up in the middle of the handshake.
     let mut s = TcpStream::connect(addr).unwrap();
-    std::io::Write::write_all(&mut s, b"FERRIX-SYNC\x00\x01").unwrap();
+    std::io::Write::write_all(&mut s, b"FERRIX-SYNC\x00\x01\x00").unwrap();
     drop(s);
     assert!(server.join().unwrap().is_some());
 }
@@ -222,4 +222,153 @@ fn the_qr_text_round_trips() {
     let invite = offer.invite(&pc, vec!["192.168.1.5:47600".into(), "[fe80::1]:47600".into()], "Jörg's PC & co");
     assert_eq!(Invite::parse(&invite.to_uri()), Some(invite));
     assert_eq!(Invite::parse("ferrix-pair:99?k=00"), None);
+}
+
+// ---- Sync sessions ----
+
+use super::engine::{self, Replicas, SentTab, SyncHello, Types};
+use crate::bookmarks::Bookmarks;
+use crate::history::History;
+
+struct Device {
+    id: Identity,
+    trusted: Vec<Vec<u8>>,
+    bookmarks: Bookmarks,
+    history: History,
+    replicas: Replicas,
+    types: Types,
+}
+
+impl Device {
+    fn new() -> Device {
+        Device { id: Identity::generate(), trusted: vec![], bookmarks: Bookmarks::default(), history: History::default(), replicas: Replicas::default(), types: Types::default() }
+    }
+    /// What the app does after a local change: hand the documents to the engine.
+    fn feed(&mut self) {
+        let b = self.bookmarks.doc_mut().am.save();
+        self.replicas.apply(engine::BOOKMARKS, &b);
+        let h = self.history.doc_mut().am.save();
+        self.replicas.apply(engine::HISTORY, &h);
+    }
+    fn hello(&self) -> SyncHello {
+        SyncHello { id: self.id.id(), name: "d".into(), kind: "test".into(), docs: self.replicas.names(), types: self.types }
+    }
+    /// What the app does after a session: merge what it has not seen into its documents.
+    fn take(&mut self) {
+        for (name, bytes) in &self.replicas.pending() {
+            match name.as_str() {
+                engine::BOOKMARKS => { self.bookmarks.doc_mut().merge_bytes(bytes); self.bookmarks.rebuild(); }
+                engine::HISTORY => { self.history.doc_mut().merge_bytes(bytes); self.history.rebuild(); }
+                _ => {}
+            }
+        }
+    }
+}
+
+/// One session between `a` (initiator) and `b`; returns both outcomes.
+fn run(a: &mut Device, b: &mut Device, outbox: &[SentTab], cut: bool) -> (Result<engine::Outcome, Error>, Result<engine::Outcome, Error>) {
+    a.trusted = vec![b.id.public.clone()];
+    b.trusted = vec![a.id.public.clone()];
+    let (l, addr) = listener();
+    let b_id = b.id.clone();
+    let b_trusted = b.trusted.clone();
+    let b_hello = b.hello();
+    let mut b_replicas = std::mem::take(&mut b.replicas);
+    let server = thread::spawn(move || {
+        let (s, _) = l.accept().unwrap();
+        let trusted = |k: &[u8]| b_trusted.iter().any(|t| t == k);
+        let mut ch = Channel::accept(s, &b_id, &Auth::Paired(&trusted)).unwrap();
+        if cut {
+            // Gives up almost at once: the session breaks off in the middle.
+            ch.set_timeout(std::time::Duration::from_millis(1));
+        }
+        let out = engine::session(&mut ch, false, &b_hello, &mut b_replicas, &[]);
+        (out, b_replicas)
+    });
+    let trusted = |k: &[u8]| a.trusted.iter().any(|t| t == k);
+    let a_hello = a.hello();
+    let out_a = Channel::connect(TcpStream::connect(addr).unwrap(), &a.id, &Auth::Paired(&trusted), VERSION)
+        .and_then(|mut ch| engine::session(&mut ch, true, &a_hello, &mut a.replicas, outbox));
+    let (out_b, replicas) = server.join().unwrap();
+    b.replicas = replicas;
+    (out_a, out_b)
+}
+
+fn titles(b: &Bookmarks) -> Vec<String> {
+    b.items().iter().map(|x| x.title.clone()).collect()
+}
+
+#[test]
+fn a_session_merges_both_sides() {
+    let mut a = Device::new();
+    let mut b = Device::new();
+    a.bookmarks.add("A", "https://a.test/", None, 1);
+    b.bookmarks.add("B", "https://b.test/", None, 2);
+    a.history.record_visit("https://a.test/", "A", crate::storage::now_ms());
+    a.feed();
+    b.feed();
+    let (oa, ob) = run(&mut a, &mut b, &[SentTab { url: "https://sent.test/".into(), title: "Sent".into() }], false);
+    let (_, ob) = (oa.unwrap(), ob.unwrap());
+    a.take();
+    b.take();
+    assert_eq!(titles(&a.bookmarks), titles(&b.bookmarks));
+    assert_eq!(titles(&a.bookmarks).len(), 2);
+    assert!(b.history.get("https://a.test/").is_some());
+    assert_eq!(ob.tabs, vec![SentTab { url: "https://sent.test/".into(), title: "Sent".into() }]);
+    // Nothing new: the next session changes nothing.
+    let (oa, ob) = run(&mut a, &mut b, &[], false);
+    oa.unwrap();
+    ob.unwrap();
+    assert!(a.replicas.pending().is_empty() && b.replicas.pending().is_empty());
+}
+
+#[test]
+fn a_type_switched_off_is_not_exchanged() {
+    let mut a = Device::new();
+    let mut b = Device::new();
+    b.types.history = false;
+    a.history.record_visit("https://a.test/", "A", crate::storage::now_ms());
+    a.bookmarks.add("A", "https://a.test/", None, 1);
+    a.feed();
+    b.feed();
+    let (_, ob) = run(&mut a, &mut b, &[], false);
+    ob.unwrap();
+    b.take();
+    assert!(b.history.entries().is_empty());
+    assert_eq!(titles(&b.bookmarks), ["A"]);
+}
+
+#[test]
+fn another_devices_tabs_are_passed_on() {
+    let mut a = Device::new();
+    let mut b = Device::new();
+    let mut tabs = automerge::AutoCommit::new();
+    automerge::transaction::Transactable::put(&mut tabs, automerge::ROOT, "name", "Laptop").unwrap();
+    a.replicas.apply("tabs:laptop", &tabs.save());
+    a.feed();
+    b.feed();
+    let (_, ob) = run(&mut a, &mut b, &[], false);
+    ob.unwrap();
+    assert!(b.replicas.docs.contains_key("tabs:laptop"));
+}
+
+#[test]
+fn a_cut_session_then_a_full_one_converge() {
+    let mut a = Device::new();
+    let mut b = Device::new();
+    for i in 0..300 {
+        a.bookmarks.add(&format!("A{i}"), &format!("https://a{i}.test/"), None, i);
+        b.bookmarks.add(&format!("B{i}"), &format!("https://b{i}.test/"), None, i);
+    }
+    a.feed();
+    b.feed();
+    let (oa, ob) = run(&mut a, &mut b, &[], true);
+    assert!(oa.is_err() || ob.is_err(), "the cut session fails");
+    let (oa, ob) = run(&mut a, &mut b, &[], false);
+    oa.unwrap();
+    ob.unwrap();
+    a.take();
+    b.take();
+    assert_eq!(titles(&a.bookmarks), titles(&b.bookmarks));
+    assert_eq!(a.bookmarks.items().len(), 600);
 }

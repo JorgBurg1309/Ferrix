@@ -1,8 +1,8 @@
 //! An encrypted connection between two Ferrix devices: a cleartext version header, a Noise
 //! handshake, then length-prefixed encrypted messages.
 //!
-//! On the wire: the initiator sends `MAGIC` and its protocol version (u16, big endian); the
-//! responder answers with one status byte (0 = go on, 1 = unsupported version, followed by the
+//! On the wire: the initiator sends `MAGIC`, its protocol version (u16, big endian) and the mode
+//! (0 sync, 1 pairing; one port serves both); the responder answers with one status byte (0 = go on, 1 = unsupported version, followed by the
 //! version it speaks). Then Noise frames: u16 length + ciphertext. A message (up to `MAX_MESSAGE`)
 //! is its u32 length then its bytes, cut into Noise frames.
 
@@ -157,10 +157,73 @@ fn builder<'a>(identity: &'a Identity, auth: &Auth<'a>, prologue: &'a [u8]) -> R
     Ok(b)
 }
 
-fn prologue(version: u16) -> Vec<u8> {
+fn mode(auth: &Auth<'_>) -> u8 {
+    match auth {
+        Auth::Paired(_) => 0,
+        Auth::Pairing(_) => 1,
+    }
+}
+
+/// The header both sides hash into the handshake, so the version and mode cannot be altered.
+fn prologue(version: u16, mode: u8) -> Vec<u8> {
     let mut p = MAGIC.to_vec();
     p.extend_from_slice(&version.to_be_bytes());
+    p.push(mode);
     p
+}
+
+/// A connection that sent its header: the version is ours; `pairing` says which handshake follows.
+pub struct Incoming {
+    stream: TcpStream,
+    pub pairing: bool,
+}
+
+impl Incoming {
+    /// Reads the header of a new connection; refuses other protocol versions with a reason.
+    pub fn read(mut stream: TcpStream) -> Result<Incoming, Error> {
+        stream.set_read_timeout(Some(TIMEOUT))?;
+        stream.set_write_timeout(Some(TIMEOUT))?;
+        stream.set_nodelay(true)?;
+        let mut head = [0u8; 14];
+        stream.read_exact(&mut head)?;
+        if &head[..11] != MAGIC {
+            return Err(Error::Handshake("not a Ferrix device".into()));
+        }
+        let theirs = u16::from_be_bytes([head[11], head[12]]);
+        if theirs != VERSION {
+            let mut answer = vec![1u8];
+            answer.extend_from_slice(&VERSION.to_be_bytes());
+            let _ = stream.write_all(&answer);
+            return Err(Error::Version { theirs });
+        }
+        if head[13] > 1 {
+            return Err(Error::Protocol("unknown mode".into()));
+        }
+        Ok(Incoming { stream, pairing: head[13] == 1 })
+    }
+
+    /// The handshake as the responder (`auth` must match `pairing`).
+    pub fn accept(mut self, identity: &Identity, auth: &Auth<'_>) -> Result<Channel, Error> {
+        if (mode(auth) == 1) != self.pairing {
+            return Err(Error::Protocol("unexpected mode".into()));
+        }
+        self.stream.write_all(&[0])?;
+        let pro = prologue(VERSION, mode(auth));
+        let mut hs = builder(identity, auth, &pro)?.build_responder()?;
+        let mut buf = vec![0u8; NOISE_FRAME];
+        let msg = frame_read(&mut self.stream)?;
+        hs.read_message(&msg, &mut buf)?;
+        let n = hs.write_message(&[], &mut buf)?;
+        frame_write(&mut self.stream, &buf[..n])?;
+        let msg = frame_read(&mut self.stream)?;
+        hs.read_message(&msg, &mut buf)?;
+        Channel::finish(self.stream, hs, auth)
+    }
+
+    /// Who is calling (for logs and status).
+    pub fn peer(&self) -> String {
+        self.stream.peer_addr().map_or_else(|_| String::new(), |a| a.to_string())
+    }
 }
 
 impl Channel {
@@ -169,7 +232,7 @@ impl Channel {
         stream.set_read_timeout(Some(TIMEOUT))?;
         stream.set_write_timeout(Some(TIMEOUT))?;
         stream.set_nodelay(true)?;
-        let pro = prologue(version);
+        let pro = prologue(version, mode(auth));
         stream.write_all(&pro)?;
         let mut status = [0u8; 1];
         stream.read_exact(&mut status)?;
@@ -191,33 +254,8 @@ impl Channel {
     }
 
     /// Answers a connection as the responder. Refuses other protocol versions with a reason.
-    pub fn accept(mut stream: TcpStream, identity: &Identity, auth: &Auth<'_>) -> Result<Channel, Error> {
-        stream.set_read_timeout(Some(TIMEOUT))?;
-        stream.set_write_timeout(Some(TIMEOUT))?;
-        stream.set_nodelay(true)?;
-        let mut head = [0u8; 13];
-        stream.read_exact(&mut head)?;
-        if &head[..11] != MAGIC {
-            return Err(Error::Handshake("not a Ferrix device".into()));
-        }
-        let theirs = u16::from_be_bytes([head[11], head[12]]);
-        if theirs != VERSION {
-            let mut answer = vec![1u8];
-            answer.extend_from_slice(&VERSION.to_be_bytes());
-            let _ = stream.write_all(&answer);
-            return Err(Error::Version { theirs });
-        }
-        stream.write_all(&[0])?;
-        let pro = prologue(VERSION);
-        let mut hs = builder(identity, auth, &pro)?.build_responder()?;
-        let mut buf = vec![0u8; NOISE_FRAME];
-        let msg = frame_read(&mut stream)?;
-        hs.read_message(&msg, &mut buf)?;
-        let n = hs.write_message(&[], &mut buf)?;
-        frame_write(&mut stream, &buf[..n])?;
-        let msg = frame_read(&mut stream)?;
-        hs.read_message(&msg, &mut buf)?;
-        Self::finish(stream, hs, auth)
+    pub fn accept(stream: TcpStream, identity: &Identity, auth: &Auth<'_>) -> Result<Channel, Error> {
+        Incoming::read(stream)?.accept(identity, auth)
     }
 
     fn finish(stream: TcpStream, hs: snow::HandshakeState, auth: &Auth<'_>) -> Result<Channel, Error> {
