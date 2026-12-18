@@ -9,6 +9,9 @@ plugins {
 // (arm64-v8a) and the emulator (x86_64), UniFFI generates its Kotlin API.
 val repo: File = rootDir.parentFile
 val rustOut = layout.buildDirectory.dir("rust")
+// Servo builds keep their library apart: with one shared folder Gradle once took a debug library
+// (without Servo) as an up-to-date release one.
+val jniLibsDir = if (providers.gradleProperty("ferrix.servo").map { it.toBoolean() }.getOrElse(false)) "jniLibs-servo" else "jniLibs"
 val ndkVersionUsed = "30.0.16248370"
 // Release signing lives outside the repo (never commit it): ~/.ferrix/keystore.properties with
 // storeFile, storePassword, keyAlias, keyPassword. Without it, release builds are unsigned.
@@ -52,7 +55,7 @@ android {
     buildFeatures { compose = true }
     // Native libraries compressed in the APK: with Servo they are ~100 MB uncompressed.
     packaging { jniLibs { useLegacyPackaging = true } }
-    sourceSets["main"].jniLibs.directories.add(rustOut.get().dir("jniLibs").asFile.path)
+    sourceSets["main"].jniLibs.directories.add(rustOut.get().dir(jniLibsDir).asFile.path)
     sourceSets["main"].kotlin.directories.add(rustOut.get().dir("kotlin").asFile.path)
 }
 
@@ -76,7 +79,7 @@ val cargoNdk by tasks.registering(Exec::class) {
     commandLine(
         listOf("cargo", "ndk") + abis.flatMap { listOf("-t", it) } + listOf(
             "-P", "26",
-            "-o", rustOut.get().dir("jniLibs").asFile.path,
+            "-o", rustOut.get().dir(jniLibsDir).asFile.path,
             "build", "-p", "ferrix-android", "--profile", "android",
         ) + (if (withServo) listOf("--features", "servo", "--link-libcxx-shared") else emptyList()),
     )
@@ -84,7 +87,7 @@ val cargoNdk by tasks.registering(Exec::class) {
     inputs.property("abis", abis)
     inputs.dir(repo.resolve("crates"))
     inputs.dir(repo.resolve("assets/filters"))
-    outputs.dir(rustOut.map { it.dir("jniLibs") })
+    outputs.dir(rustOut.map { it.dir(jniLibsDir) })
 }
 
 val hostLib by tasks.registering(Exec::class) {
