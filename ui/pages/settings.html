@@ -52,7 +52,7 @@
   .saved { position: fixed; top: var(--sp-4); right: var(--sp-5); z-index: 10; }
   /* The code draws its own white background and quiet zone (scanners need the light margin). */
   .qr { flex: none; width: 160px; height: 160px; border-radius: var(--r-card); overflow: hidden; }
-  .qr svg { width: 100%; height: 100%; display: block; }
+  .qr img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
   .code { font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
   .dev .ic { color: var(--text-muted); display: flex; }
   .dev .addr { width: 180px; }
@@ -449,7 +449,8 @@
     $("pair-box").hidden = !m.qr || !!m.pairing;
     window.syncQrText = m.qrText || "";
     if (m.qr && !m.pairing) {
-      $("qr").innerHTML = m.qr;
+      // As an image: Servo draws SVG only as images, not inline.
+      $("qr").innerHTML = '<img alt="" src="data:image/svg+xml,' + encodeURIComponent(m.qr) + '">';
       if (!pairTimer) {
         const end = Date.now() + 120000;
         pairTimer = setInterval(() => {
