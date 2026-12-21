@@ -5,6 +5,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -57,6 +58,10 @@ class Sync(private val app: FerrixApp) : SyncEvents {
     /** Counts changes that came from other devices (screens that list bookmarks or history follow it). */
     var changes by mutableIntStateOf(0)
         private set
+    /** Android 17 keeps apps off the home network without this permission, and searching for the
+     *  PC without it makes the system ask at random moments (even with Ferrix closed). */
+    var localNetwork by mutableStateOf(false)
+        private set
 
     /** The first paired PC (for "Send to PC"), if any. */
     val pc get() = devices.firstOrNull { it.kind == "windows" }
@@ -68,6 +73,7 @@ class Sync(private val app: FerrixApp) : SyncEvents {
     }
 
     fun refresh() {
+        localNetwork = Build.VERSION.SDK_INT < 37 || app.checkSelfPermission(LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
         devices = app.core.syncDevices()
         if (devices.isNotEmpty()) discovery.start() else discovery.stop()
         remoteTabs = app.core.syncRemoteTabs()
@@ -182,6 +188,9 @@ class Sync(private val app: FerrixApp) : SyncEvents {
         }
     }
 }
+
+/** The permission for the home network (`Manifest.permission.ACCESS_LOCAL_NETWORK`, Android 17). */
+const val LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 
 /** WorkManager's periodic sync: runs the sessions and returns when they are done. */
 class SyncWorker(context: Context, params: WorkerParameters) : Worker(context, params) {

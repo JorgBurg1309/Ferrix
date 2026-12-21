@@ -17,7 +17,7 @@ class Discovery(private val app: FerrixApp) {
 
     fun start() {
         val nsd = nsd ?: return
-        if (browsing != null || app.sync.devices.isEmpty()) return
+        if (browsing != null || app.sync.devices.isEmpty() || !app.sync.localNetwork) return
         val listener = object : NsdManager.DiscoveryListener {
             override fun onServiceFound(info: NsdServiceInfo) = resolve(info)
             override fun onServiceLost(info: NsdServiceInfo) {}

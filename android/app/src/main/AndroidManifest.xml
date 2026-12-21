@@ -5,6 +5,8 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Device sync: a notification when the PC sends a tab (asked for when pairing). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Device sync: reaching the PC on the home network (Android 17; asked for when pairing). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
     <application
         android:name=".FerrixApp"

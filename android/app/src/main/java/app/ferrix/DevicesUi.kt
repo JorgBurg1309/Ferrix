@@ -53,6 +53,16 @@ fun DevicesSection(b: Browser) {
     var removing by remember { mutableStateOf<String?>(null) }
     var addressing by remember { mutableStateOf<Pair<String, String>?>(null) }
     val scan = rememberLauncherForActivityResult(ScanContract()) { r -> r.contents?.let { sync.pair(it) } }
+    // Pairing and sync need the home network: ask first, then go on with what was tapped.
+    var thenDo by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        sync.refresh()
+        if (granted) thenDo?.invoke()
+        thenDo = null
+    }
+    fun withNetwork(then: () -> Unit) {
+        if (sync.localNetwork) then() else { thenDo = then; allow.launch(LOCAL_NETWORK) }
+    }
     val clear = ListItemDefaults.colors(containerColor = Color.Transparent)
 
     for (d in sync.devices) {
@@ -70,6 +80,14 @@ fun DevicesSection(b: Browser) {
             modifier = Modifier.testTag("syncDevice"),
         )
     }
+    if (!sync.localNetwork && sync.devices.isNotEmpty()) {
+        ListItem(
+            colors = clear,
+            headlineContent = { Text("Allow access to your network") },
+            supportingContent = { Text("Ferrix needs it to reach your PC. Until then, nothing syncs.") },
+            trailingContent = { TextButton(onClick = { withNetwork {} }, Modifier.testTag("syncAllowNetwork")) { Text("Allow") } },
+        )
+    }
     ListItem(
         colors = clear,
         headlineContent = { Text(if (sync.devices.isEmpty()) "Sync with your PC" else "Pair another PC") },
@@ -83,14 +101,16 @@ fun DevicesSection(b: Browser) {
     Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
             onClick = {
-                scan.launch(
-                    ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the code in Ferrix on your PC: Settings, Devices, Pair a phone")
-                        .setBeepEnabled(false).setOrientationLocked(false),
-                )
+                withNetwork {
+                    scan.launch(
+                        ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the code in Ferrix on your PC: Settings, Devices, Pair a phone")
+                            .setBeepEnabled(false).setOrientationLocked(false),
+                    )
+                }
             },
             modifier = Modifier.testTag("syncScan"),
         ) { Text("Scan the code") }
-        TextButton(onClick = { pasting = true }, Modifier.testTag("syncPaste")) { Text("Paste the code") }
+        TextButton(onClick = { withNetwork { pasting = true } }, Modifier.testTag("syncPaste")) { Text("Paste the code") }
     }
     if (sync.pairingError.isNotEmpty()) {
         Text("Pairing didn't work: ${sync.pairingError}", Modifier.padding(16.dp), color = colors.error, style = MaterialTheme.typography.bodySmall)
