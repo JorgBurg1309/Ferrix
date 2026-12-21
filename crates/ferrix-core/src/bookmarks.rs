@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Bookmarks: a flat, ordered list (the bookmarks bar shows them in order), stored as an
 //! automerge document (`bookmarks.automerge`) so other devices can merge it: a map of
 //! bookmarks by guid plus a list of guids for the order. The `items` list is the view the

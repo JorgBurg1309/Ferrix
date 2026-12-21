@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Windows keyboard input for engines that do not read the keyboard themselves (Servo tabs get raw
 //! window messages): virtual-key codes to DOM `key` / `code` names, and the browser shortcut table
 //! shared with WebView2 tabs (parsed from ui/shortcuts.js, so there is one list of shortcuts).

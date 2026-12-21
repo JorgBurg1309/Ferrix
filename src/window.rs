@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A browser window: the native tao window, the browser-UI ("chrome") webview
 //! and one content webview per tab.
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Page screenshots (visible part or the full page) saved as PNG files in the download folder.
 //! The capture itself is a DevTools protocol call (`Page.captureScreenshot`); this module has
 //! the parts around it: the request parameters, decoding the answer and the file name.

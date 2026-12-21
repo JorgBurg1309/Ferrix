@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A browsing profile: storage plus the user data stores. The normal profile
 //! is disk-backed; the private profile is memory-only.
 

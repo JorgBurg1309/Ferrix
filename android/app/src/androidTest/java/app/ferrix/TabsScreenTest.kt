@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 package app.ferrix
 
 import androidx.compose.ui.test.assertCountEquals
@@ -278,7 +279,7 @@ class TabsScreenTest {
         rule.runOnUiThread { b.screen = Screen.Settings }
         rule.onNodeWithTag("licenses").performScrollTo().performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("licenseRow").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("Ferrix 1.", substring = true).assertExists()
+        rule.onNodeWithText("ABSOLUTELY NO WARRANTY", substring = true).assertExists()
         rule.onNodeWithTag("licenseSearch").performTextInput("automerge")
         rule.waitForIdle()
         rule.onAllNodesWithTag("licenseRow").assertCountEquals(1)
@@ -328,6 +329,30 @@ class TabsScreenTest {
             java.io.FileOutputStream(java.io.File(dir, "pairing-scanner.png")).use { shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
         }
         inst.runOnMainSync { s.finish() }
+    }
+
+    @Test
+    fun ferrixLicenseComesFirstInFull() {
+        rule.runOnUiThread { b.screen = Screen.Settings }
+        rule.onNodeWithTag("aboutText").performScrollTo().assertTextContains("ABSOLUTELY NO WARRANTY", substring = true)
+        rule.onNodeWithTag("reportProblem").assertExists()
+        rule.onNodeWithTag("licenses").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithTag("ferrixLicense").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("ferrixLicense").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("Version 3, 29 June 2007", substring = true).assertExists()
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        rule.onNodeWithTag("ferrixLicense").assertExists()
+    }
+
+    @Test
+    fun reportAProblemOpensTheIssueForms() {
+        rule.runOnUiThread { b.screen = Screen.Settings }
+        rule.onNodeWithTag("reportProblem").performScrollTo().performClick()
+        rule.waitForIdle()
+        assertEquals(Screen.Browser, b.screen)
+        assertEquals(REPORT_URL, b.current!!.url)
     }
 
     @Test

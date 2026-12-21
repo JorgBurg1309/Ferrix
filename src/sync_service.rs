@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Device sync on Windows: the shared sync hub (ferrix-core) with this app's parts around it:
 //! the device key kept with DPAPI, events into the app's event loop, the listener (started only
 //! once sync is used, so Windows Firewall asks nobody who does not sync), discovery over mDNS

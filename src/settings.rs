@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! User settings (homepage, search engine, appearance, ...).
 
 use crate::storage::Storage;

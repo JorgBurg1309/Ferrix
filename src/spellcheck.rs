@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Spell check setting. The engine checks spelling in text fields with the Windows spell checker
 //! and has no switch for it, so when the setting is off a page script turns the HTML
 //! `spellcheck` attribute off: on `<html>` (inherited by every field without its own value) and on

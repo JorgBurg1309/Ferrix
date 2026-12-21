@@ -1,7 +1,8 @@
 [package]
 name = "ferrix-core"
-version = "1.1.0"
+version = "0.9.0"
 edition = "2024"
+license = "GPL-3.0-or-later"
 
 [dependencies]
 # Ad/tracker blocking with EasyList-style rules; without "single-thread" so the engine is Send + Sync.

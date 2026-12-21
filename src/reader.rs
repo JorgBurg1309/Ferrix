@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Reader view: the article of a page in a clean, adjustable layout (ui/reader.js does
 //! the finding and showing; this keeps the user's preferences and builds the script).
 

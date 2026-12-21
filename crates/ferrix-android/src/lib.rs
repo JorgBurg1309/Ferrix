@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! ferrix-core for Ferrix for Android, through UniFFI (Kotlin bindings).
 //! The app keeps one `Core`; it is thread-safe, as WebView asks about requests off the UI thread.
 #![allow(

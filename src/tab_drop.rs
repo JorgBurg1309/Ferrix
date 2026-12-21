@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Where a dragged tab lands in a tab strip: its new index and group. One function decides it,
 //! from the strip's layout as measured at that moment: while dragging, the shell sends fresh rects
 //! on every pointer move and opens a gap where this says the tab goes (the gap is the drop

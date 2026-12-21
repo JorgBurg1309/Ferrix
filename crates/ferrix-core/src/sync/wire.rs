@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! An encrypted connection between two Ferrix devices: a cleartext version header, a Noise
 //! handshake, then length-prefixed encrypted messages.
 //!

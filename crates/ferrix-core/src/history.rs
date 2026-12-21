@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Browsing history: one entry per URL with title, favicon, visit count and
 //! last-visit time, most recent first, capped at `MAX_ENTRIES`. Stored as automerge documents so
 //! other devices can merge them: one per 90-day period (`history-<period>.automerge`, synced as

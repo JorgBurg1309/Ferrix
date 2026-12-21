@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // Hide the console window in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 // Pedantic lints (`cargo clippy --all-targets -- -D warnings -W clippy::pedantic`) allowed on

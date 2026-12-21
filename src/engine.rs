@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The rendering engine of a tab (phase 3, S1). The browser UI drives every tab through [`Engine`];
 //! WebView2 (`wry::WebView`, the default) and Servo (feature `servo-engine`) implement it.
 //!

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Generate THIRD-PARTY-LICENSES from `cargo license --json` and the license files
 shipped inside each crate in the local cargo registry.
 
@@ -37,6 +38,38 @@ affiliated with or endorsed by Microsoft.
 
 The `webview2-com` / `webview2-com-sys` crates listed below provide the Rust
 bindings to the WebView2 API (MIT licensed).
+
+The WebView2 loader from Microsoft's WebView2 SDK (WebView2LoaderStatic.lib,
+shipped in the webview2-com-sys crate) is linked into the Ferrix binary. It is
+licensed as follows:
+
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * The name of Microsoft Corporation, or the names of its contributors 
+may not be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 """
 
 FILTER_LISTS_NOTICE = """\
@@ -45,10 +78,10 @@ Ad and tracker filter lists (EasyList, EasyPrivacy)
 ================================================================================
 Ferrix bundles the EasyList and EasyPrivacy filter lists (assets/filters/) for its
 built-in ad and tracker blocker. They are written by The EasyList authors
-(https://easylist.to/) and are used under the Creative Commons
-Attribution-ShareAlike 3.0 Unported license
-(https://creativecommons.org/licenses/by-sa/3.0/), one of the two licenses the
-lists are offered under (the other is GPL-3.0-or-later). The lists are included
+(https://easylist.to/) and are used under the GNU General Public License,
+version 3 or (at your option) any later version, the license of Ferrix itself
+and one of the two licenses the lists are offered under (the other is Creative
+Commons Attribution-ShareAlike 3.0 Unported). The lists are included
 unmodified; their headers name the version bundled.
 """
 
@@ -153,7 +186,7 @@ def android_crates():
 # Components in the APK that neither Gradle nor Cargo lists.
 ANDROID_EXTRAS = [
     {"name": "EasyList and EasyPrivacy", "version": "bundled", "website": "https://easylist.to/",
-     "license": "CC-BY-SA-3.0", "text": FILTER_LISTS_NOTICE},
+     "license": "GPL-3.0-or-later", "text": FILTER_LISTS_NOTICE},
     {"name": "libc++ (Android NDK)", "version": "NDK", "website": "https://libcxx.llvm.org/",
      "license": "Apache-2.0 WITH LLVM-exception", "spdx": "Apache-2.0",
      "text": "libc++, the C++ standard library of the Android NDK, is part of the LLVM Project and is "
@@ -213,7 +246,9 @@ def android_json(aboutlibraries, out):
     libs.sort(key=lambda l: l["name"].lower())
     os.makedirs(os.path.dirname(out), exist_ok=True)
     with open(out, "w", encoding="utf-8", newline="\n") as fh:
-        json.dump({"libraries": libs, "licenses": {k: v for k, v in licenses.items() if k in used}}, fh,
+        # Ferrix's own license comes first on the licenses screen.
+        own = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "LICENSE"), encoding="utf-8").read()
+        json.dump({"ferrix": {"license": "GPL-3.0-or-later", "text": own}, "libraries": libs, "licenses": {k: v for k, v in licenses.items() if k in used}}, fh,
                   ensure_ascii=False, separators=(",", ":"))
     print(f"{len(libs)} components, {len(used)} license texts")
     return 0
@@ -278,6 +313,10 @@ def main():
 
     lines = [
         "THIRD-PARTY SOFTWARE NOTICES AND LICENSES",
+        "",
+        "Ferrix itself is free software under the GNU General Public License, version 3",
+        "or (at your option) any later version (GPL-3.0-or-later); see the file LICENSE.",
+        "The components below keep their own licenses.",
         "",
         "Ferrix is built from the open-source Rust crates listed below. Each crate is",
         "used under the license shown (where a choice is offered, Ferrix uses it under",

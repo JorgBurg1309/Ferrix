@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 package app.ferrix
 
 import android.content.Intent
@@ -396,10 +397,17 @@ fun SettingsScreen(b: Browser) {
                 supportingContent = { Text("The software Ferrix is built from") },
                 modifier = Modifier.clickable { b.screen = Screen.Licenses }.testTag("licenses"),
             )
+            ListItem(
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                headlineContent = { Text("Report a problem") },
+                supportingContent = { Text("Opens a new issue on GitHub") },
+                modifier = Modifier.clickable { b.newTab(REPORT_URL) }.testTag("reportProblem"),
+            )
             HorizontalDivider(Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
             Text(
-                "Ferrix ${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName} for Android",
-                Modifier.padding(16.dp),
+                "Ferrix ${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName} for Android. Free software under the " +
+                    "GNU General Public License, version 3 or later. This program comes with ABSOLUTELY NO WARRANTY.",
+                Modifier.padding(16.dp).testTag("aboutText"),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -412,11 +420,20 @@ fun SettingsScreen(b: Browser) {
  *  tools/gen_licenses.py from the Gradle and Rust dependencies). */
 class OssLibrary(val name: String, val version: String, val kind: String, val license: String, val website: String, val texts: List<Pair<String, String>>)
 
-private fun loadLicenses(ctx: android.content.Context): List<OssLibrary> {
+/** Where "Report a problem" goes: GitHub's new-issue page with Ferrix's forms. */
+const val REPORT_URL = "https://github.com/JorgBurg1309/Ferrix/issues/new/choose"
+
+/** Ferrix itself (its license, GPL-3.0-or-later, in full), then the components it is built from. */
+private fun loadLicenses(ctx: android.content.Context): Pair<OssLibrary, List<OssLibrary>> {
     val root = org.json.JSONObject(ctx.assets.open("licenses.json").bufferedReader().use { it.readText() })
     val texts = root.getJSONObject("licenses")
     val libs = root.getJSONArray("libraries")
-    return (0 until libs.length()).map { i ->
+    val own = root.getJSONObject("ferrix")
+    val ferrix = OssLibrary(
+        "Ferrix", ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "", "Ferrix", own.getString("license"),
+        "https://github.com/JorgBurg1309/Ferrix", listOf("GNU General Public License v3.0" to own.getString("text")),
+    )
+    return ferrix to (0 until libs.length()).map { i ->
         val l = libs.getJSONObject(i)
         val ids = l.getJSONArray("ids")
         OssLibrary(
@@ -430,11 +447,14 @@ private fun loadLicenses(ctx: android.content.Context): List<OssLibrary> {
 @Composable
 fun LicensesScreen(b: Browser) {
     val ctx = LocalContext.current
+    var ferrix by remember { mutableStateOf<OssLibrary?>(null) }
     var libs by remember { mutableStateOf<List<OssLibrary>?>(null) }
     var query by remember { mutableStateOf("") }
     var open by remember { mutableStateOf<OssLibrary?>(null) }
     LaunchedEffect(Unit) {
-        libs = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { loadLicenses(ctx) }
+        val (own, all) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { loadLicenses(ctx) }
+        ferrix = own
+        libs = all
     }
     BackHandler(open != null) { open = null }
     open?.let { lib ->
@@ -450,9 +470,26 @@ fun LicensesScreen(b: Browser) {
         LazyColumn(mod.fillMaxSize().testTag("licenseList")) {
             item {
                 Text(
-                    "Ferrix ${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName} for Android is built from " +
-                        "${libs?.size ?: "these"} open-source components. Each is used under the license shown; tap one to read it.",
+                    "Ferrix ${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName} for Android is free software: you can " +
+                        "redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free " +
+                        "Software Foundation, either version 3 of the License, or (at your option) any later version. This program " +
+                        "comes with ABSOLUTELY NO WARRANTY.",
                     Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant,
+                )
+                ferrix?.let { own ->
+                    ListItem(
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        headlineContent = { Text("GNU General Public License v3.0") },
+                        supportingContent = { Text("The license of Ferrix: read it in full") },
+                        modifier = Modifier.clickable(onClickLabel = "Read the license") { open = own }.testTag("ferrixLicense"),
+                    )
+                }
+                Text(
+                    "Ferrix is built from ${libs?.size ?: "these"} open-source components. Each keeps its own license, shown with it; " +
+                        "tap one to read it.",
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
                 )

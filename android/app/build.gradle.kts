@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
@@ -30,8 +31,8 @@ android {
         applicationId = "app.ferrix"
         minSdk = 26
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.1.3"
+        versionCode = 6
+        versionName = "0.9.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         }
 
@@ -131,11 +132,24 @@ val licensesJson by tasks.registering(Exec::class) {
     inputs.file(aboutLibrariesJson)
     inputs.file(repo.resolve("Cargo.lock"))
     inputs.file(repo.resolve("tools/gen_licenses.py"))
+    inputs.file(repo.resolve("LICENSE"))
     outputs.dir(licensesDir)
 }
 android.sourceSets["main"].assets.directories.add(licensesDir.get().asFile.path)
 
-tasks.named("preBuild") { dependsOn(cargoNdk, uniffiBindings, licensesJson) }
+// Every Rust dependency must have a license compatible with GPL-3.0 (deny.toml; needs cargo-deny).
+val licenseCheck by tasks.registering(Exec::class) {
+    description = "Fails when a Rust dependency has a license that is not compatible with GPL-3.0."
+    workingDir = repo
+    commandLine("cargo", "deny", "check", "licenses")
+    inputs.file(repo.resolve("Cargo.lock"))
+    inputs.file(repo.resolve("deny.toml"))
+    val stamp = layout.buildDirectory.file("license-check.ok")
+    outputs.file(stamp)
+    doLast { stamp.get().asFile.writeText("ok") }
+}
+
+tasks.named("preBuild") { dependsOn(cargoNdk, uniffiBindings, licensesJson, licenseCheck) }
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2026.12.00")

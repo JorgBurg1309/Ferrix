@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
     // ---- find.js: find-in-page, spliced into content.js ----
     // Highlights use the CSS Custom Highlight API, so the page DOM is not modified
     // (apart from one <style> element for the highlight colours).

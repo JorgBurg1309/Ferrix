@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 // Injected into every webview (browser UI and pages). Forwards browser
 // keyboard shortcuts to Rust over IPC. The token lives only in this closure,
 // so page scripts cannot forge messages that Rust will accept.

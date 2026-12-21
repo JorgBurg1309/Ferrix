@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Popups that float over the page (menus, panels, the address bar dropdown, the hover card) in
 //! their own window: an owned, borderless top-level window that hosts the popup's webview, opaque,
 //! with the corners and the shadow drawn by Windows (DWM).

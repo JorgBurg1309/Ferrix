@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Serves the built-in `ferrix://` pages (embedded in the binary) through a wry
 //! custom protocol. Pages fetch their data over IPC, so this handler is a
 //! pure static-asset server and needs no access to browser state.
@@ -96,6 +97,19 @@ const SETTINGS: &str = include_str!("../ui/pages/settings.html");
 const SHORTCUTS: &str = include_str!("../ui/pages/shortcuts.html");
 const EXTENSIONS: &str = include_str!("../ui/pages/extensions.html");
 const ENGINES: &str = include_str!("../ui/pages/engines.html");
+const LICENSES: &str = include_str!("../ui/pages/licenses.html");
+
+/// ferrix://licenses: Ferrix's license (GPL-3.0-or-later) in full, then the third-party notices.
+fn licenses_html() -> &'static str {
+    static DOC: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    DOC.get_or_init(|| {
+        let esc = |t: &str| t.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+        LICENSES
+            .replacen("<!--@VERSION@-->", env!("CARGO_PKG_VERSION"), 1)
+            .replacen("<!--@GPL@-->", &esc(include_str!("../LICENSE")), 1)
+            .replacen("<!--@NOTICES@-->", &esc(include_str!("../THIRD-PARTY-LICENSES")), 1)
+    })
+}
 
 /// Look up an asset by (page host, path). Returns (mime, body).
 pub fn asset(page: &str, path: &str) -> Option<(&'static str, &'static str)> {
@@ -121,6 +135,7 @@ pub fn asset(page: &str, path: &str) -> Option<(&'static str, &'static str)> {
         "shortcuts" => SHORTCUTS,
         "extensions" => EXTENSIONS,
         "engines" => ENGINES,
+        "licenses" => licenses_html(),
         _ => return None,
     };
     Some(("text/html", html))
@@ -346,6 +361,7 @@ mod tests {
             "shortcuts",
             "extensions",
             "engines",
+            "licenses",
         ] {
             let html = asset(page, "/").unwrap().1;
             assert!(
@@ -377,6 +393,17 @@ mod tests {
             }
         }
         assert!(servo_document("nope", "[]").is_none());
+    }
+
+    #[test]
+    fn licenses_page_has_the_gpl_and_the_notices() {
+        let html = asset("licenses", "/").unwrap().1;
+        assert!(html.contains("GNU GENERAL PUBLIC LICENSE") && html.contains("Version 3, 29 June 2007"));
+        assert!(html.contains("THIRD-PARTY SOFTWARE NOTICES AND LICENSES"));
+        assert!(html.contains("ABSOLUTELY NO WARRANTY") && html.contains(env!("CARGO_PKG_VERSION")));
+        // The texts are escaped: no stray markup from license texts like "<one line to give ...>".
+        assert!(!html.contains("<one line to give"));
+        assert!(SETTINGS.contains("ABSOLUTELY NO WARRANTY") && SETTINGS.contains("ferrix://licenses"));
     }
 
     #[test]

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Tab groups: named, colored, collapsible runs of adjacent tabs.
 //!
 //! The window keeps a list of [`TabGroup`]s; each tab stores the id of its group. The

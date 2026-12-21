@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# cargo-deny: Ferrix is GPL-3.0-or-later, so every crate that ships in the Windows app or the
+# Android app must be under a license that may be combined with it. `cargo deny check licenses`
+# runs in tools/build_installer.sh and in the Android build (licenseCheck), and fails on any
+# other license. Before adding a license here, make sure it is compatible with GPL-3.0.
+
+[graph]
+targets = ["x86_64-pc-windows-msvc", "aarch64-linux-android"]
+all-features = true
+
+[licenses]
+confidence-threshold = 0.9
+allow = [
+    "GPL-3.0-or-later",          # Ferrix itself
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "0BSD",
+    "ISC",
+    "Zlib",
+    "BSL-1.0",
+    "Unlicense",
+    "CC0-1.0",
+    "Unicode-3.0",
+    "MPL-2.0",                   # Servo, SpiderMonkey, Stylo, WebRender (no "Incompatible With Secondary Licenses" notices)
+    "CDLA-Permissive-2.0",       # webpki-roots: the root certificate list (data; asks only to keep the license text)
+]

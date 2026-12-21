@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Ferrix design system (DESIGN.md): the ONE place for design tokens and shared components.
    Used by the window UI (shell.html), every popup (menus, panels, prompts) and every ferrix://
    page. No other file may hard-code colors, font sizes, radii, shadows or durations

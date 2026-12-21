@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Servo as a second, experimental tab engine (phase 3, feature `servo-engine`).
 //!
 //! - One [`servo::Servo`] for the whole browser (created with the first Servo tab). Servo asks to be

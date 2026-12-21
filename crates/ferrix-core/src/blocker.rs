@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Built-in ad and tracker blocker: EasyList + EasyPrivacy (bundled, Adblock Plus syntax)
 //! matched with the `adblock` crate. Every request of a page goes through `should_block`
 //! (WebView2 WebResourceRequested); a blocked request gets an empty 403 answer. The user

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! "Do Not Track" and Global Privacy Control: when the setting is on, every request
 //! carries `DNT: 1` and `Sec-GPC: 1`, and pages see `navigator.doNotTrack == "1"` and
 //! `navigator.globalPrivacyControl == true`.

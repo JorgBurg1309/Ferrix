@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Application state and event handling: windows, tabs, profiles and the
 //! routing of IPC messages / webview events.
 
@@ -3218,6 +3219,7 @@ impl App {
             .collect();
         json!({
             "type": "settings",
+            "version": env!("CARGO_PKG_VERSION"),
             "homepage": s.homepage,
             "searchEngine": s.search_engine.id(),
             "engines": engines,

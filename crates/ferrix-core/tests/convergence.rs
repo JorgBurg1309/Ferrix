@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Bookmarks and history edited on several devices at once, synced in any pattern, always end
 //! up the same everywhere; deleted bookmarks stay deleted.
 

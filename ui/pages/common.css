@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Layout and components of the ferrix:// pages, on top of theme.css (DESIGN.md §13). */
 :root { --muted: var(--text-muted); }
 body { margin: 0; background: var(--page-bg); color: var(--text); font: var(--fs-md)/1.45 var(--font); }

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! WCAG contrast checks for the theme tokens in ui/theme.css (item 39). Test-only logic: the
 //! tokens are parsed from the stylesheet so a color change that breaks contrast fails `cargo test`.
 

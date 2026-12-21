@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Pop-up blocker: a page may open a new window/tab only in answer to a click or key
 //! press (WebView2 tells whether a request was user initiated), unless the user allowed
 //! pop-ups for its site.

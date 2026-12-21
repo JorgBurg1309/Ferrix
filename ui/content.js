@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
   // ---- content.js: spliced into shortcuts.js for web page webviews ----
   // The certificate warning page's "continue" link (the app checks the tab shows it).
   window.__rbProceed = (url) => send({ cmd: "certProceed", url });

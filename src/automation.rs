@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Test automation driver, active only when `RB_SCRIPT=<file>` is set.
 //!
 //! The script is a list of commands, one per line (`#` comments allowed):

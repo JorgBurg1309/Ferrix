@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! WebView2 download integration. wry only reports download start/finish, so
 //! we subscribe to `DownloadStarting` on the underlying `ICoreWebView2` to get
 //! the download operation: progress, pause/resume and cancel, and to suppress

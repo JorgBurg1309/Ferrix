@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Messages sent from JavaScript (browser UI, web pages, internal pages) to Rust.
 
 use serde::Deserialize;

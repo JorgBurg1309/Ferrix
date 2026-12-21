@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Site permissions (camera, microphone, location, notifications, clipboard, ...): the
 //! user's decisions per origin, persisted in `permissions.json` (memory only in private
 //! windows). Requests without a decision are asked with a prompt.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Small HTTP GET client on WinHTTP (system proxy settings and certificate store), for
 //! the browser's own requests such as search suggestions. Page loads never use this.
 

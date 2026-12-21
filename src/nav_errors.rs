@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Ferrix's own error pages for failed navigations (instead of the engine's built-in
 //! ones): connection problems and certificate errors.
 //!

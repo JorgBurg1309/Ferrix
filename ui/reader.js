@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 // Reader view: run in a web page on demand (F9 or the address bar button). Finds the
 // article, shows it in a clean overlay (shadow DOM, so page styles do not leak in) and
 // keeps the page underneath untouched; closing removes the overlay.

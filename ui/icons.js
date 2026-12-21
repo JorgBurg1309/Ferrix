@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 // Ferrix icon set (DESIGN.md §7): line icons on a 24×24 grid, 1.8px stroke, round caps
 // and joins, drawn in currentColor. Shared by the window UI, the menu and internal pages.
 const FX_ICONS = {

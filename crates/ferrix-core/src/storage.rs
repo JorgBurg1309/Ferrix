@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Tiny JSON-file persistence layer. A `Storage` is either backed by a
 //! directory or memory-only (private windows): memory-only storage never
 //! touches the disk.

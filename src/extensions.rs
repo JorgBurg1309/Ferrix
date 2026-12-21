@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Unpacked browser extensions (ferrix://extensions). The engine stores the installed
 //! extensions in the profile; Ferrix remembers which folder each came from so the page can show the
 //! manifest's version and description and open the extension's options page.

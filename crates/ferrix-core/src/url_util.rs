@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Address-bar input handling: deciding whether input is a URL or a search,
 //! search engines, and mapping between the user-facing `ferrix://` internal URLs
 //! and the real URLs WebView2 uses for custom protocols.
@@ -20,6 +21,7 @@ pub const INTERNAL_PAGES: &[&str] = &[
     "extensions",
     "engines",
     "devices",
+    "licenses",
 ];
 
 /// Default homepage / new tab page.

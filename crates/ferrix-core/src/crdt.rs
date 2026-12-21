@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Automerge documents as the on-disk form of synced data (bookmarks, history, …): every
 //! device can merge another device's copy without a server. A `Doc` is saved by appending
 //! the changes since the last save to its file, and compacted when it is loaded.

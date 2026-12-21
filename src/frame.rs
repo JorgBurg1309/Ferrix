@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Custom window frame.
 //!
 //! The standard title bar is removed (the browser UI draws the command bar in its place)

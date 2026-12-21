@@ -1,0 +1,50 @@
+name: Report a problem
+description: Something in Ferrix doesn't work as it should.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for helping make Ferrix better. Please fill in what you can.
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Windows or Android?
+      options:
+        - Windows
+        - Android
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: For example "Dell laptop, Windows 11" or "Pixel 8, Android 17".
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Ferrix version
+      description: In Settings, About (for example 0.9.0).
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to make it happen again
+      placeholder: |
+        1. Open ...
+        2. Tap ...
+        3. See ...
+  - type: textarea
+    id: screenshot
+    attributes:
+      label: Screenshot
+      description: If you have one, drag it in here.

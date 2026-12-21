@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Two endpoints in one process over localhost.
 
 use super::pairing::{self, Devices, Hello, Invite, Offer, RateLimit};

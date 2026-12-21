@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Download list model (newest first) and file-name helpers.
 
 use crate::storage::Storage;

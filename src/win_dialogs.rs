@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Native Windows dialogs that the web engine does not offer.
 
 use std::path::PathBuf;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Servo as a second engine on Android (feature `servo`): one Servo instance on the app's main
 //! thread, one WebView per tab drawing into that tab's SurfaceView (an `ANativeWindow`).
 //! Kotlin calls the `servo_*` functions in lib.rs on the main thread; Servo's threads wake it

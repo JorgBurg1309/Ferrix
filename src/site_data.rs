@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Cookies and site data per site (Settings > Cookies and site data): grouping the
 //! cookie store by site, and which cookies and origins belong to a site.
 

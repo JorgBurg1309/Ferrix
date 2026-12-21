@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Embeds the Ferrix icon and version information into the Windows executable.
 
 fn main() {

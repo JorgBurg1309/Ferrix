@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Source this before building with the Servo engine:  . tools/servo_env.sh
 # Points bindgen/cc at the portable LLVM (see docs/SERVO_SETUP.md). Override FERRIX_LLVM if it lives elsewhere.
 llvm="${FERRIX_LLVM:-$USERPROFILE/tools/llvm}"

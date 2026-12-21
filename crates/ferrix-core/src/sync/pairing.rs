@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Pairing two devices: the PC shows a QR code (its key, addresses and a one-time secret that
 //! expires after two minutes), the phone connects with that secret, both show the same six-digit
 //! code and the user confirms on both. Then each remembers the other's key; unpaired devices get

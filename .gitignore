@@ -17,6 +17,8 @@
 !/README.md
 !/THIRD-PARTY-LICENSES
 !/LICENSE
+!/deny.toml
+!/.github/
 !/docs/
 /docs/*
 !/docs/SERVO_SETUP.md

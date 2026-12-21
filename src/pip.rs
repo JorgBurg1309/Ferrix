@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Picture-in-picture: the script that moves a page's video into (or out of) the floating
 //! picture-in-picture window. Used by the app menu (works on sites with their own video player and
 //! context menu) and by the page menu when the engine has no native command for it.

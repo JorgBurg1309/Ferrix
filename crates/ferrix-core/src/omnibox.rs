@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Address bar suggestions: matches from history and bookmarks while typing, and the
 //! inline completion of a typed site name (`exa` → `example.com/`).
 //!

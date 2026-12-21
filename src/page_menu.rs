@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! The right-click menu of web pages: what WebView2 reports about the click (`Request`)
 //! and the Ferrix menu built from it (`build`). Items that WebView2 can do itself (save as,
 //! copy image, inspect, spelling suggestions...) are passed back to it by command id.

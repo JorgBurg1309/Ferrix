@@ -54,6 +54,10 @@ and run `tools/build_installer.sh` in Git Bash. It builds the release exe with b
 writes `dist/Ferrix-Setup-<version>.exe`. It needs the Servo setup;
 `FERRIX_NO_SERVO=1 tools/build_installer.sh` builds a WebView2-only installer without it.
 
+Ferrix is GPL-3.0-or-later. Both the installer script and the Android build first run
+`cargo deny check licenses` (`cargo install cargo-deny`), which fails when a Rust dependency has a
+license that is not compatible with GPL-3.0; the allowed licenses are in `deny.toml`.
+
 The installer (`installer/ferrix.iss`) installs for the current user by default, adds Start menu
 entries for Ferrix and a private window, registers Ferrix as a browser Windows can make the
 default, and checks for the WebView2 Runtime.

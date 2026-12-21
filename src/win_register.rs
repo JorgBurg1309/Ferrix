@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Registering Ferrix with Windows as a web browser (per user, no admin rights needed), so it can
 //! be picked as the default browser for http/https links and .html files, and the "make default"
 //! button that opens the Windows Default apps page for Ferrix.

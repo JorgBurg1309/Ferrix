@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! A device's sync service, shared by the Windows and Android apps: it listens for paired
 //! devices, pairs new ones, runs sessions on worker threads, keeps the synced settings and the
 //! open-tabs documents, and tells the app what changed through `Events`. The app hands it every

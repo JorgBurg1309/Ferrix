@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Memory saver (item 41): background tabs that have not been looked at for a while are
 //! suspended (WebView2 TrySuspend: scripts stop, memory is released) until they are shown again.
 //! Tabs playing sound, with typed but unsent form input, still loading or with developer tools

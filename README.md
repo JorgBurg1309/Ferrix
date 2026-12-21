@@ -5,12 +5,31 @@
 <p align="center">A calm, private web browser for Windows and Android. Filters the noise.</p>
 
 <p align="center">
-  <a href="https://github.com/JorgBurg1309/Ferrix/releases/latest/download/Ferrix-Setup.exe"><img src="docs/images/download.svg" width="300" height="52" alt="Download Ferrix for Windows"></a>
-  <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/android-v1.1.3/Ferrix-Android.apk"><img src="docs/images/download-android.svg" width="300" height="52" alt="Download Ferrix for Android"></a>
+  <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/v0.9.0/Ferrix-Setup-0.9.0.exe"><img src="docs/images/download.svg" width="300" height="52" alt="Download Ferrix for Windows"></a>
+  <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/v0.9.0/Ferrix-0.9.0.apk"><img src="docs/images/download-android.svg" width="300" height="52" alt="Download Ferrix for Android"></a>
 </p>
 
-<p align="center">Windows: version 1.1.2 · about 34 MB · Windows 10 and 11, 64-bit<br>
-Android: version 1.1.3 · about 44 MB · Android 8 or newer, 64-bit ARM</p>
+<p align="center">Version 0.9 · Windows: about 34 MB, Windows 10 and 11, 64-bit<br>
+Android: about 44 MB, Android 8 or newer, 64-bit ARM</p>
+
+## Download & install
+
+Both downloads are on the [latest release](https://github.com/JorgBurg1309/Ferrix/releases/latest).
+
+**Windows**
+
+1. Click **Download Ferrix for Windows** above and open `Ferrix-Setup-0.9.0.exe`.
+2. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**. Windows
+   shows this because the installer is not code-signed yet.
+3. If asked, choose **Install for me only**. Then click **Install** and **Finish**, and open Ferrix
+   from the Start menu.
+
+**Android**
+
+1. On your phone, tap **Download Ferrix for Android** above and open `Ferrix-0.9.0.apk`.
+2. Android asks to allow **Install unknown apps** for the app you downloaded it with (your browser
+   or Files app). Allow it, go back, and tap **Install**.
+3. If Google Play Protect asks to scan the app, you can let it. Then tap **Open**.
 
 ![The Ferrix new tab page: a copper sun over teal waves behind the search box](docs/images/newtab.png)
 
@@ -28,15 +47,6 @@ Android: version 1.1.3 · about 44 MB · Android 8 or newer, 64-bit ARM</p>
 - **Your bookmarks from your old browser,** brought over from a bookmarks file.
 - **Servo, an optional second engine.** It is experimental: you can try it on any tab, and switch
   back with one click.
-
-## Install in 1 minute
-
-1. Click **Download Ferrix for Windows** above.
-2. Open the downloaded file, `Ferrix-Setup.exe`.
-3. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**. Windows
-   shows this because the installer is not signed yet.
-4. If asked, choose **Install for me only**. Then click **Install** and **Finish**.
-5. Open Ferrix from the Start menu. There is also a "Ferrix private window" entry.
 
 ## Make Ferrix your default browser
 
@@ -92,11 +102,7 @@ The same Bead blocker, bookmarks and sunset new tab page, made for your phone:
   instead of Android's own engine. It is experimental: find in page, downloads and uploads don't
   work there yet, and some sites look off.
 
-To install it:
-
-1. On your phone, tap **Download Ferrix for Android** above.
-2. Open the downloaded `Ferrix-Android.apk`. If Android asks, allow your browser to install apps.
-3. Tap **Install**, then **Open**.
+To install it, see [Download & install](#download--install) at the top.
 
 To make Ferrix your default browser, open its menu, choose **Settings** and tap
 **Make Ferrix the default browser**. To bring your bookmarks over, copy the bookmarks file from
@@ -172,10 +178,21 @@ by default, and sites decide whether to honor it.
 
 ## Need help?
 
-Open an issue on [GitHub Issues](https://github.com/JorgBurg1309/Ferrix/issues). Say which
-Windows or Android version you use and what happened, step by step.
+In Ferrix, open **Settings** > **About** > **Report a problem**, or go straight to
+[report a problem on GitHub](https://github.com/JorgBurg1309/Ferrix/issues/new/choose). Say which
+device you use and what happened, step by step. Ideas are welcome there too.
 
 ---
 
 Want to build Ferrix yourself? See [docs/BUILDING.md](docs/BUILDING.md).
-Ferrix uses open-source software; see [THIRD-PARTY-LICENSES](THIRD-PARTY-LICENSES).
+
+## License
+
+Ferrix is free software: you can redistribute it and/or modify it under the terms of the
+[GNU General Public License](LICENSE), version 3 or (at your option) any later version. It comes
+with ABSOLUTELY NO WARRANTY.
+
+Ferrix is built from third-party components (such as the Servo engine, under the Mozilla Public
+License 2.0, and many Rust crates and Android libraries). They keep their own licenses; see
+[THIRD-PARTY-LICENSES](THIRD-PARTY-LICENSES), or **Settings** > **About** > **Open-source
+licenses** in either app.

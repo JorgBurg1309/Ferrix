@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! One sync session over an encrypted channel: both sides say what they have, then exchange
 //! automerge sync messages for every shared document in alternating rounds (the initiator first;
 //! one side writes while the other reads, so large first syncs cannot deadlock on full buffers),

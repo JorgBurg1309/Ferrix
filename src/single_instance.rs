@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! One Ferrix per profile. The first process owns a named pipe; starting Ferrix again (for
 //! example by clicking a link in another app) sends the links to that process, which opens them
 //! as new tabs, and the new process exits.

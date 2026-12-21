@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Design tokens (phase 4, DESIGN.md §0): ui/theme.css is the one place where colors, type
 //! sizes, radii, shadows and durations are defined. Scripts that run inside web pages (reader
 //! view, find highlights) cannot load that file, so their `{{--name}}` placeholders are filled

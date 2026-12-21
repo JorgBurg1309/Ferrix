@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Bookmarks as an HTML file in the "Netscape bookmark file" format that every browser can
 //! export and import. Ferrix keeps one flat list, so folders in an imported file are flattened
 //! (in file order), and an export puts every bookmark in a bookmarks bar folder.

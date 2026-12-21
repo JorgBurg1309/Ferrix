@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Tab search (Ctrl+Shift+A): rank open tabs and recently closed tabs against a query.
 //!
 //! Every word of the query must appear (case-insensitive) in the title or the URL.

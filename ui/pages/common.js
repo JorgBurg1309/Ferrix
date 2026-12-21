@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 // Shared helpers for internal ferrix:// pages.
 
 // Engine fixes are keyed on this class (theme.css, ENGINE_COMPAT.md).

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Startup timing: milestones since the process started, printed once each to stderr in debug
 //! builds, and in release builds with FERRIX_PERF=1 ("[perf] window 85 ms"). tools/bench.py measures startup from outside (time until a page has loaded).
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Session snapshot (open windows and their tabs) for "continue where you left off".
 
 use crate::storage::Storage;

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Direct WebView2 API access for things wry does not expose
 //! (through the `webview2-com` bindings).
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Pure tab-strip ordering logic, independent of webviews so it can be unit tested.
 
 /// An ordered list of tabs with one active tab.

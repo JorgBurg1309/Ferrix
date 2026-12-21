@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! "Save page as" helpers: file names derived from the page title, and the bookkeeping that lets
 //! the download hook keep the path the user picked in the Save As dialog.
 

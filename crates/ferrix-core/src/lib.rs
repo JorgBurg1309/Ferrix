@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Ferrix core: the logic shared by Ferrix for Windows and Ferrix for Android.
 // Same pedantic-lint exceptions as the desktop app (src/main.rs), for the code that moved here.
 #![allow(

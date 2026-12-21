@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Recently closed tabs (for Ctrl+Shift+T and the "Recently closed" lists).
 //! Kept in memory only; private-window tabs are kept apart and dropped with the
 //! private session.

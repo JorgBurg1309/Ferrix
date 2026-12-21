@@ -1,0 +1,21 @@
+name: Idea for Ferrix
+description: Something you'd like Ferrix to do.
+labels: ["idea"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: For Windows, Android or both?
+      options:
+        - Both
+        - Windows
+        - Android
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What would you like, and what would it help you with?
+    validations:
+      required: true

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 //! Real mouse and keyboard input through Windows `SendInput`, for end-to-end tests (the
 //! automation script's `mouse` command). The input goes through the system like a user's:
 //! whatever window is under the cursor, mouse capture and focus all behave as in real use.
