@@ -6,11 +6,11 @@
 
 <p align="center">
   <a href="https://github.com/JorgBurg1309/Ferrix/releases/latest/download/Ferrix-Setup.exe"><img src="docs/images/download.svg" width="300" height="52" alt="Download Ferrix for Windows"></a>
-  <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/android-v1.1.2/Ferrix-Android.apk"><img src="docs/images/download-android.svg" width="300" height="52" alt="Download Ferrix for Android"></a>
+  <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/android-v1.1.3/Ferrix-Android.apk"><img src="docs/images/download-android.svg" width="300" height="52" alt="Download Ferrix for Android"></a>
 </p>
 
-<p align="center">Windows: version 1.1.1 · about 34 MB · Windows 10 and 11, 64-bit<br>
-Android: version 1.1.2 · about 44 MB · Android 8 or newer, 64-bit ARM</p>
+<p align="center">Windows: version 1.1.2 · about 34 MB · Windows 10 and 11, 64-bit<br>
+Android: version 1.1.3 · about 44 MB · Android 8 or newer, 64-bit ARM</p>
 
 ![The Ferrix new tab page: a copper sun over teal waves behind the search box](docs/images/newtab.png)
 
