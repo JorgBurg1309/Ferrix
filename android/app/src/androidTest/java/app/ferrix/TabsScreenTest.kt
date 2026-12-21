@@ -294,6 +294,43 @@ class TabsScreenTest {
     }
 
     @Test
+    fun pairingScannerIsUprightWithASquareFrame() {
+        val inst = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        inst.uiAutomation.grantRuntimePermission(rule.activity.packageName, android.Manifest.permission.CAMERA)
+        rule.runOnUiThread { b.screen = Screen.Settings }
+        rule.onNodeWithTag("syncScan").performScrollTo().performClick()
+        var scanner: QrScanActivity? = null
+        val deadline = System.currentTimeMillis() + 10_000
+        while (scanner == null && System.currentTimeMillis() < deadline) {
+            inst.runOnMainSync {
+                scanner = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                    .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED).filterIsInstance<QrScanActivity>().firstOrNull()
+            }
+            Thread.sleep(200)
+        }
+        val s = scanner ?: throw AssertionError("the scanner did not open")
+        Thread.sleep(1500)
+        inst.runOnMainSync {
+            val root = s.window.decorView
+            assertTrue("upright: ${root.width}x${root.height}", root.height > root.width)
+            val view = s.findViewById<com.journeyapps.barcodescanner.DecoratedBarcodeView>(R.id.zxing_barcode_scanner)
+            val frame = view.barcodeView.framingRectSize
+            assertTrue("square frame: $frame", frame != null && frame.width == frame.height)
+            val status = view.statusView
+            val pos = IntArray(2).also { status.getLocationOnScreen(it) }
+            val nav = androidx.core.view.ViewCompat.getRootWindowInsets(root)!!.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars()).bottom
+            assertTrue("instructions shown: ${status.text}", status.text.startsWith("Scan the code in Ferrix on your PC"))
+            assertTrue("instructions above the navigation bar", pos[1] + status.height <= root.height - nav)
+            assertTrue("QR markings, no laser line", view.viewFinder is QrViewfinderView && !com.journeyapps.barcodescanner.ViewfinderView::class.java.getDeclaredField("laserVisibility").apply { isAccessible = true }.getBoolean(view.viewFinder))
+        }
+        inst.uiAutomation.takeScreenshot()?.let { shot ->
+            val dir = java.io.File(rule.activity.getExternalFilesDir(null), "screenshots/scanner").apply { mkdirs() }
+            java.io.FileOutputStream(java.io.File(dir, "pairing-scanner.png")).use { shot.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        inst.runOnMainSync { s.finish() }
+    }
+
+    @Test
     fun licensesListEveryKindOfComponent() {
         val libs = org.json.JSONObject(rule.activity.assets.open("licenses.json").bufferedReader().readText()).getJSONArray("libraries")
         val names = (0 until libs.length()).map { libs.getJSONObject(it).getString("name") }

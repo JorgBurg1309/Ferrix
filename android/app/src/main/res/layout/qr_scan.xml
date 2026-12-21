@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The pairing scanner: a square frame for the PC's QR code, (the laser line is turned off in QrScanActivity). -->
+<com.journeyapps.barcodescanner.DecoratedBarcodeView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/zxing_barcode_scanner"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    app:zxing_framing_rect_height="260dp"
+    app:zxing_framing_rect_width="260dp"
+    app:zxing_preview_scaling_strategy="centerCrop"
+    app:zxing_scanner_layout="@layout/qr_scanner_inner"
+    app:zxing_use_texture_view="false" />

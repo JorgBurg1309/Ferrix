@@ -104,7 +104,7 @@ fun DevicesSection(b: Browser) {
                 withNetwork {
                     scan.launch(
                         ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the code in Ferrix on your PC: Settings, Devices, Pair a phone")
-                            .setBeepEnabled(false).setOrientationLocked(false),
+                            .setBeepEnabled(false).setOrientationLocked(false).setCaptureActivity(QrScanActivity::class.java),
                     )
                 }
             },
