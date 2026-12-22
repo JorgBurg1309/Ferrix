@@ -30,6 +30,11 @@ rustls = { version = "0.23", optional = true, default-features = false, features
 qrcode = { version = "0.14", default-features = false, features = ["svg"] }
 mdns-sd = "0.23"
 if-addrs = "0.16.0"
+# Password import (password_import.rs): the engine's password store and its encryption.
+rusqlite = { version = "0.38", features = ["bundled"] }
+aes-gcm = "0.11"
+base64 = "0.22"
+getrandom = "0.4"
 
 [dev-dependencies]
 ferrix-core = { path = "crates/ferrix-core", features = ["test-util"] }

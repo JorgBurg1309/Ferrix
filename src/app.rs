@@ -366,6 +366,9 @@ pub struct App {
     decisions: crate::nav_errors::SharedDecisions,
     /// Marker file: cookies and site data must be cleared (the last exit did not finish it).
     clear_marker: PathBuf,
+    data_dir: PathBuf,
+    /// What became of the passwords imported before this start (shown in Settings).
+    password_import: Option<String>,
     /// Clear cookies and site data as soon as a webview exists (see `clear_marker`).
     clear_at_start: bool,
     /// The ad and tracker blocker (shared with the webviews' request hooks).
@@ -494,6 +497,8 @@ impl App {
             .download_dir
             .as_ref()
             .map_or_else(downloads::default_download_dir, PathBuf::from);
+        // Before the first webview: the engine must not have its password store open.
+        let password_import = crate::password_import::apply(&data_dir);
         let web_context = WebContext::new(Some(data_dir.join("webview2")));
         let decisions: crate::nav_errors::SharedDecisions = Default::default();
         if let Ok(mut d) = decisions.lock() {
@@ -516,6 +521,8 @@ impl App {
             page_started: HashMap::new(),
             pending_restore: None,
             clear_marker,
+            data_dir: data_dir.clone(),
+            password_import,
             blocker,
             proxy,
             new_window: None,
@@ -3273,6 +3280,7 @@ impl App {
         json!({
             "type": "settings",
             "version": env!("CARGO_PKG_VERSION"),
+            "passwordImport": self.password_import.as_ref().filter(|_| !private),
             "homepage": s.homepage,
             "searchEngine": s.search_engine.id(),
             "engines": engines,
@@ -6250,6 +6258,24 @@ impl App {
                 }
                 self.bookmarks_changed(private);
             }
+            Msg::PasswordsImport { csv } => {
+                // Private windows keep no passwords.
+                if let Some(tab) = from_tab.filter(|_| !self.is_private(wid)) {
+                    let found = crate::password_import::parse(&csv);
+                    let (ok, count, skipped) = match found {
+                        Some((l, skipped)) => {
+                            let n = l.len();
+                            let ok = n > 0 && crate::password_import::stage(&self.data_dir, l);
+                            (ok, n, skipped)
+                        }
+                        None => (false, 0, 0),
+                    };
+                    self.send_to_tab(
+                        tab,
+                        json!({"type": "passwordsStaged", "ok": ok, "count": count, "skipped": skipped}),
+                    );
+                }
+            }
             Msg::BookmarksImport { html } => {
                 let private = self.is_private(wid);
                 let found = crate::bookmark_html::parse(&html);
@@ -6523,7 +6549,12 @@ impl App {
                 cookies,
                 passwords,
                 autofill,
-            } => self.clear_browsing_data(wid, history, downloads, [cookies, passwords, autofill]),
+            } => {
+                if passwords && !self.is_private(wid) {
+                    crate::password_import::forget(&self.data_dir);
+                }
+                self.clear_browsing_data(wid, history, downloads, [cookies, passwords, autofill]);
+            }
             Msg::HistoryClear => {
                 let p = self.profile_mut(self.is_private(wid));
                 p.history.clear();

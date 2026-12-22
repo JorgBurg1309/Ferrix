@@ -177,7 +177,7 @@ fn load_identity(data_dir: &Path) -> Identity {
 }
 
 /// DPAPI for the current user: protect (`seal`) or unprotect `data`.
-fn dpapi(data: &[u8], seal: bool) -> Option<Vec<u8>> {
+pub fn dpapi(data: &[u8], seal: bool) -> Option<Vec<u8>> {
     use windows::Win32::Foundation::{HLOCAL, LocalFree};
     use windows::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CRYPTPROTECT_UI_FORBIDDEN, CryptProtectData, CryptUnprotectData};
     let input = CRYPT_INTEGER_BLOB { cbData: u32::try_from(data.len()).ok()?, pbData: data.as_ptr().cast_mut() };

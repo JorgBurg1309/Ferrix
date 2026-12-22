@@ -233,6 +233,11 @@
         <input type="checkbox" class="toggle" id="savepw">
       </div>
       <div class="set">
+        <div class="label">Import passwords<div class="muted" id="pw-import-status">From the CSV file you export in Chrome, Edge or Firefox. Passwords Ferrix already has stay as they are.</div></div>
+        <button class="btn" id="pw-import">Import…</button>
+        <input type="file" id="pw-file" accept=".csv,text/csv" hidden>
+      </div>
+      <div class="set">
         <div class="label">Fill in forms<div class="muted">Suggests addresses and other details you typed in forms before</div></div>
         <input type="checkbox" class="toggle" id="autofill">
       </div>
@@ -327,6 +332,7 @@
   $("report").onclick = () => rb.send({ cmd: "openUrl", url: "https://github.com/JorgBurg1309/Ferrix/issues/new/choose", newTab: true });
   rb.on("settings", (m) => {
     $("about-version").textContent = m.version || "";
+    if (m.passwordImport) $("pw-import-status").textContent = m.passwordImport;
     $("engine").innerHTML = m.engines.map((e) => '<option value="' + e.id + '">' + rb.esc(e.name) + "</option>").join("");
     $("engine").value = m.searchEngine;
     setTheme(m.themeSetting);
@@ -455,6 +461,19 @@
     rb.send({ cmd: "settings.clearData", history: $("c-history").checked, downloads: $("c-downloads").checked, cookies: $("c-cookies").checked,
       passwords: $("c-passwords").checked, autofill: $("c-autofill").checked });
   };
+  $("pw-import").onclick = () => $("pw-file").click();
+  window.importPasswords = (csv) => rb.send({ cmd: "passwords.import", csv });
+  $("pw-file").onchange = () => {
+    const f = $("pw-file").files[0];
+    if (f) f.text().then(window.importPasswords, () => { $("pw-import-status").textContent = "Could not read " + f.name + "."; });
+    $("pw-file").value = "";
+  };
+  rb.on("passwordsStaged", (m) => {
+    $("pw-import-status").textContent = m.ok
+      ? "Ready: " + m.count + " password" + (m.count === 1 ? "" : "s") + (m.skipped ? " (" + m.skipped + " left out: no website or no password)" : "") +
+        ". Close Ferrix and open it again to finish. Then delete the CSV file: anyone who opens it can read your passwords."
+      : "No passwords found. Choose the CSV file you exported from your other browser.";
+  });
   $("pw-clear").onclick = () => {
     for (const [id, on] of [["c-history", false], ["c-downloads", false], ["c-cookies", false], ["c-passwords", true], ["c-autofill", true]]) $(id).checked = on;
     $("privacy").scrollIntoView({ behavior: "smooth" });

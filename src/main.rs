@@ -67,6 +67,7 @@ mod memory_saver;
 mod nav_errors;
 mod net;
 mod page_menu;
+mod password_import;
 mod perf;
 mod permissions;
 mod pip;

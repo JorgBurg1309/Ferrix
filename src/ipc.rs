@@ -462,6 +462,11 @@ pub enum Msg {
     SiteDataDelete {
         site: String,
     },
+    /// The text of a password file exported by another browser.
+    #[serde(rename = "passwords.import")]
+    PasswordsImport {
+        csv: String,
+    },
     #[serde(rename = "settings.clearData")]
     SettingsClearData {
         history: bool,
@@ -552,6 +557,7 @@ impl Msg {
                 | Msg::SyncSendTab { .. }
                 | Msg::EnginesGet
                 | Msg::SettingsSet { .. }
+                | Msg::PasswordsImport { .. }
                 | Msg::SettingsClearData { .. }
         )
     }
