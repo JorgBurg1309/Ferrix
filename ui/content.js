@@ -6,6 +6,16 @@
   window.__rbHttp = (url) => send({ cmd: "httpProceed", url });
   // The engine error page's "Try again in Servo" button.
   window.__rbServo = (url) => send({ cmd: "retryInServo", url });
+  if (window.top === window && location.origin === "https://chromewebstore.google.com") {
+    // The store's "Add to Chrome" button: Ferrix adds the extension itself (extension_store.rs). By
+    // the button's internal name: its text is in the store's language.
+    window.addEventListener("click", (e) => {
+      if (!e.isTrusted || !e.target.closest || !e.target.closest('button[jsname="wQO0od"]')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      send({ cmd: "storeAdd" });
+    }, true);
+  }
   if (window.top === window) {
     // Element hiding of the ad blocker (the app answers with a <style> for this site).
     send({ cmd: "hidingCss" });

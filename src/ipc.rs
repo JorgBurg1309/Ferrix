@@ -462,6 +462,14 @@ pub enum Msg {
     SiteDataDelete {
         site: String,
     },
+    /// Settings > About: look for a newer release; download and start its installer.
+    #[serde(rename = "update.check")]
+    UpdateCheck,
+    #[serde(rename = "update.install")]
+    UpdateInstall,
+    /// The store's "Add" button was clicked: add the extension the tab's own address names.
+    #[serde(rename = "storeAdd")]
+    StoreAdd,
     /// The text of a password file exported by another browser.
     #[serde(rename = "passwords.import")]
     PasswordsImport {
@@ -499,6 +507,8 @@ impl Msg {
                 | Msg::HttpProceed { .. }
                 | Msg::RetryInServo { .. }
                 | Msg::HidingCss
+                // Only on an extension's page in the Chrome Web Store, and the user is asked.
+                | Msg::StoreAdd
                 | Msg::Readerable { .. }
                 | Msg::FormDirty { .. }
                 | Msg::ReaderState { .. }
@@ -557,6 +567,8 @@ impl Msg {
                 | Msg::SyncSendTab { .. }
                 | Msg::EnginesGet
                 | Msg::SettingsSet { .. }
+                | Msg::UpdateCheck
+                | Msg::UpdateInstall
                 | Msg::PasswordsImport { .. }
                 | Msg::SettingsClearData { .. }
         )

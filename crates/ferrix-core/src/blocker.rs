@@ -14,6 +14,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 pub const EASYLIST: &str = include_str!("../../../assets/filters/easylist.txt");
 pub const EASYPRIVACY: &str = include_str!("../../../assets/filters/easyprivacy.txt");
+/// Ferrix's own exceptions: requests the lists block although a page fails without them.
+/// Google's cookie question only takes an answer when its log request goes through.
+const EXCEPTIONS: &str =
+    "@@||play.google.com/log?$xmlhttprequest,domain=consent.google.com|consent.youtube.com";
 
 /// Build a matching engine from filter lists (takes a moment for the full lists).
 pub fn build_engine(lists: &[&str]) -> adblock::Engine {
@@ -134,7 +138,7 @@ impl Blocker {
                 .ok()
                 .and_then(|p| std::fs::read_to_string(p).ok())
                 .unwrap_or_default();
-            let lists = [EASYLIST, EASYPRIVACY, extra.as_str()];
+            let lists = [EASYLIST, EASYPRIVACY, EXCEPTIONS, extra.as_str()];
             let key = cache_key(&lists);
             let (engine, from) = if let Some(engine) = read_cache(&cache, key) {
                 (engine, "cache")
@@ -486,6 +490,22 @@ example.com##.ad-box
             "script"
         ));
         assert!(!b.should_block(false, 1, "https://news.test/style.css", "stylesheet"));
+    }
+
+    #[test]
+    fn google_cookie_choice_goes_through() {
+        let b = Blocker::new(true, &[]);
+        let _ = b.engine.set(build_engine(&[EASYLIST, EASYPRIVACY, EXCEPTIONS]));
+        let log = "https://play.google.com/log?format=json&hasfast=true&authuser=0";
+        for (page, blocked) in [
+            ("https://consent.google.com/c/o?continue=x", false),
+            ("https://consent.youtube.com/m?continue=x", false),
+            ("https://www.google.com/search?q=x", true),
+            ("https://news.test/", true),
+        ] {
+            b.set_page(1, page);
+            assert_eq!(b.should_block(false, 1, log, "xmlhttprequest"), blocked, "{page}");
+        }
     }
 
     #[test]

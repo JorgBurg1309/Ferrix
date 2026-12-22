@@ -238,6 +238,21 @@ pub enum UserEvent {
     CloseRequest {
         tab: TabId,
     },
+    /// An extension from the store is unpacked in its folder, or why not.
+    StoreFetched {
+        tab: TabId,
+        id: String,
+        result: Result<PathBuf, String>,
+    },
+    /// The answer to "Check for updates" for the settings page in `tab`.
+    UpdateChecked {
+        tab: TabId,
+        result: Result<Option<crate::update::Update>, String>,
+    },
+    UpdateDownloaded {
+        tab: TabId,
+        result: Result<PathBuf, String>,
+    },
     /// A page went into or out of fullscreen (a video's button).
     PageFullscreen {
         tab: TabId,
@@ -367,6 +382,8 @@ pub struct App {
     /// Marker file: cookies and site data must be cleared (the last exit did not finish it).
     clear_marker: PathBuf,
     data_dir: PathBuf,
+    /// The newer release "Check for updates" found.
+    update: Option<crate::update::Update>,
     /// What became of the passwords imported before this start (shown in Settings).
     password_import: Option<String>,
     /// Clear cookies and site data as soon as a webview exists (see `clear_marker`).
@@ -499,6 +516,7 @@ impl App {
             .map_or_else(downloads::default_download_dir, PathBuf::from);
         // Before the first webview: the engine must not have its password store open.
         let password_import = crate::password_import::apply(&data_dir);
+        crate::update::clean(&data_dir);
         let web_context = WebContext::new(Some(data_dir.join("webview2")));
         let decisions: crate::nav_errors::SharedDecisions = Default::default();
         if let Ok(mut d) = decisions.lock() {
@@ -522,6 +540,7 @@ impl App {
             pending_restore: None,
             clear_marker,
             data_dir: data_dir.clone(),
+            update: None,
             password_import,
             blocker,
             proxy,
@@ -2959,12 +2978,91 @@ impl App {
     }
 
     /// Install an unpacked extension (after checking its manifest).
+    /// Tell the page in `tab` how adding an extension went. A web page (the store) learns
+    /// nothing: the window says it.
+    fn extension_answer(&mut self, tab: TabId, msg: serde_json::Value) {
+        let Some(wid) = self.window_of_tab(tab) else {
+            return;
+        };
+        let internal = self.windows[&wid]
+            .tab(tab)
+            .is_some_and(|t| url_util::is_internal(&t.url));
+        if internal {
+            self.send_to_tab(tab, msg);
+            self.list_extensions(tab);
+        } else {
+            let text = match (msg["ok"] == true, msg["name"].as_str(), msg["error"].as_str()) {
+                (true, Some(name), _) => format!("Added {name}"),
+                (_, _, Some(e)) => format!("Could not add the extension: {e}"),
+                _ => return,
+            };
+            self.notice(wid, &text);
+        }
+    }
+
+    /// Get an extension from the store (in the background), then `store_fetched`.
+    fn store_add(&mut self, wid: WindowId, tab: TabId, id: String) {
+        self.notice(wid, "Getting the extension\u{2026}");
+        let (proxy, dir) = (self.proxy.clone(), self.data_dir.clone());
+        let engine = crate::wv2::runtime_version().unwrap_or_default();
+        std::thread::spawn(move || {
+            let result = crate::extension_store::fetch(&dir, &id, &engine);
+            let _ = proxy.send_event(UserEvent::StoreFetched { tab, id, result });
+        });
+    }
+
+    /// Ask with what the extension can do, then add it.
+    fn store_fetched(&mut self, tab: TabId, id: &str, result: Result<PathBuf, String>) {
+        let dir = match result {
+            Ok(dir) => dir,
+            Err(e) => {
+                self.extension_answer(tab, json!({"type": "extensionAdded", "ok": false, "error": e}));
+                return;
+            }
+        };
+        let owner = self
+            .window_of_tab(tab)
+            .and_then(|wid| self.windows.get(&wid))
+            .map(|w| HWND(w.window.hwnd() as _));
+        let yes = match (owner, crate::extension_store::describe(&dir)) {
+            (Some(owner), Some((name, asks))) => {
+                let what = if asks.is_empty() {
+                    "It asks for no special access.".to_string()
+                } else {
+                    format!("It can:\n\u{2022} {}", asks.join("\n\u{2022} "))
+                };
+                let text = format!("Add \u{201c}{name}\u{201d} to Ferrix?\n\n{what}");
+                crate::win_dialogs::message(owner, "Add extension", &text, true)
+            }
+            _ => false,
+        };
+        if yes {
+            self.add_extension(tab, dir);
+        } else {
+            // What was unpacked goes; a version in use stays.
+            let used = self.profile(false).settings.extension_folders.get(id).cloned();
+            crate::extension_store::clean(&self.data_dir, id, used.map(PathBuf::from).as_deref());
+        }
+    }
+
+    /// A short note over the page, under the toolbar.
+    fn notice(&mut self, wid: WindowId, text: &str) {
+        if let Some(w) = self.windows.get_mut(&wid) {
+            w.chrome_js(js_call("rb.notice", &json!(text)));
+        }
+    }
+
+    fn send_update(&self, tab: TabId, text: &str, busy: bool) {
+        let version = self.update.as_ref().map(|u| &u.version);
+        self.send_to_tab(
+            tab,
+            json!({"type": "update", "text": text, "version": version, "busy": busy}),
+        );
+    }
+
     fn add_extension(&mut self, tab: TabId, path: PathBuf) {
         if let Err(e) = crate::extensions::check_folder(&path) {
-            self.send_to_tab(
-                tab,
-                json!({"type": "extensionAdded", "ok": false, "error": e}),
-            );
+            self.extension_answer(tab, json!({"type": "extensionAdded", "ok": false, "error": e}));
             return;
         }
         let proxy = self.proxy.clone();
@@ -3946,12 +4044,14 @@ impl App {
                             .extension_folders
                             .insert(info.id.clone(), path.to_string_lossy().into_owned());
                         self.profile(false).save_settings();
+                        if path.starts_with(crate::extension_store::root(&self.data_dir)) {
+                            crate::extension_store::clean(&self.data_dir, &info.id, Some(&path));
+                        }
                         json!({"type": "extensionAdded", "ok": true, "name": info.name})
                     }
                     Err(e) => json!({"type": "extensionAdded", "ok": false, "error": e}),
                 };
-                self.send_to_tab(tab, msg);
-                self.list_extensions(tab);
+                self.extension_answer(tab, msg);
             }
             UserEvent::ExtensionChanged { tab, ok } => {
                 if !ok {
@@ -4068,6 +4168,35 @@ impl App {
                     self.new_window = request;
                     self.create_tab(wid, &url, idx, true);
                     self.new_window = None;
+                }
+            }
+            UserEvent::StoreFetched { tab, id, result } => self.store_fetched(tab, &id, result),
+            UserEvent::UpdateChecked { tab, result } => {
+                let text = match &result {
+                    Ok(Some(u)) => format!(
+                        "Ferrix {} is ready to download. Ferrix closes to install it and then opens again.",
+                        u.version
+                    ),
+                    Ok(None) => "You have the newest version.".to_string(),
+                    Err(e) => format!("Could not check for updates ({e})."),
+                };
+                self.update = result.ok().flatten();
+                self.send_update(tab, &text, false);
+            }
+            UserEvent::UpdateDownloaded { tab, result } => {
+                match result.and_then(|p| crate::update::start(&p).map_err(|e| e.to_string())) {
+                    // The installer waits for Ferrix to close.
+                    Ok(()) => {
+                        self.send_update(tab, "Installing\u{2026}", true);
+                        let all: Vec<WindowId> = self.windows.keys().copied().collect();
+                        for wid in all {
+                            self.close_window(wid);
+                        }
+                    }
+                    Err(e) => {
+                        let text = format!("The update did not work ({e}). Nothing was changed.");
+                        self.send_update(tab, &text, false);
+                    }
                 }
             }
             UserEvent::PageFullscreen { tab, on } => {
@@ -6258,6 +6387,44 @@ impl App {
                 }
                 self.bookmarks_changed(private);
             }
+            Msg::StoreAdd => {
+                // The id comes from the tab's own address, never from the message.
+                let id = from_tab
+                    .and_then(|tab| self.windows.get(&wid)?.tab(tab))
+                    .and_then(|t| crate::extension_store::id_from(&t.url));
+                if let (Some(tab), Some(id)) = (from_tab, id) {
+                    if self.is_private(wid) {
+                        self.notice(wid, "Extensions can't be added in a private window");
+                    } else {
+                        self.store_add(wid, tab, id);
+                    }
+                }
+            }
+            Msg::UpdateCheck => {
+                if let Some(tab) = from_tab {
+                    let proxy = self.proxy.clone();
+                    std::thread::spawn(move || {
+                        let result = crate::update::check();
+                        let _ = proxy.send_event(UserEvent::UpdateChecked { tab, result });
+                    });
+                }
+            }
+            Msg::UpdateInstall => {
+                if let (Some(tab), Some(update)) = (from_tab, self.update.clone()) {
+                    if !crate::update::installed() {
+                        let text = "This copy of Ferrix wasn't installed with the installer. Get the new version from the release page.";
+                        self.update = None;
+                        self.send_update(tab, text, false);
+                        self.create_tab(wid, "https://github.com/JorgBurg1309/Ferrix/releases/latest", None, true);
+                        return;
+                    }
+                    let (proxy, dir) = (self.proxy.clone(), self.data_dir.clone());
+                    std::thread::spawn(move || {
+                        let result = crate::update::download(&update, &dir);
+                        let _ = proxy.send_event(UserEvent::UpdateDownloaded { tab, result });
+                    });
+                }
+            }
             Msg::PasswordsImport { csv } => {
                 // Private windows keep no passwords.
                 if let Some(tab) = from_tab.filter(|_| !self.is_private(wid)) {
@@ -6387,7 +6554,11 @@ impl App {
             }
             Msg::ExtensionsAdd { path } if !self.is_private(wid) => {
                 if let Some(tab) = from_tab {
-                    self.add_extension(tab, PathBuf::from(path.trim().trim_matches('"')));
+                    if let Some(id) = crate::extension_store::id_from(&path) {
+                        self.store_add(wid, tab, id);
+                    } else {
+                        self.add_extension(tab, PathBuf::from(path.trim().trim_matches('"')));
+                    }
                 }
             }
             Msg::ExtensionsBrowse if !self.is_private(wid) => {
@@ -6421,7 +6592,11 @@ impl App {
                     let Some(wv) = self.data_webview(tab) else {
                         return;
                     };
+                    let (dir, gone) = (self.data_dir.clone(), id.clone());
                     crate::wv2::change_extension(wv, &id, enable, move |ok| {
+                        if ok && enable.is_none() {
+                            crate::extension_store::clean(&dir, &gone, None);
+                        }
                         let _ = proxy.send_event(UserEvent::ExtensionChanged { tab, ok });
                     });
                 }

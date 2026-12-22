@@ -88,6 +88,11 @@ pub fn pick_file(owner: HWND, extensions: &[String]) -> Option<PathBuf> {
 /// `cancel` to answer without a dialog.
 #[cfg(feature = "servo-engine")]
 pub fn page_message(owner: HWND, site: &str, text: &str, cancel: bool) -> bool {
+    message(owner, &format!("{site} says"), text, cancel)
+}
+
+/// A Windows message box with OK (and Cancel). True for OK; `RB_DIALOG` as in `page_message`.
+pub fn message(owner: HWND, title: &str, text: &str, cancel: bool) -> bool {
     use windows::Win32::UI::WindowsAndMessaging::{
         IDOK, MB_ICONINFORMATION, MB_OK, MB_OKCANCEL, MessageBoxW,
     };
@@ -96,6 +101,6 @@ pub fn page_message(owner: HWND, site: &str, text: &str, cancel: bool) -> bool {
         return a != "cancel";
     }
     let style = MB_ICONINFORMATION | if cancel { MB_OKCANCEL } else { MB_OK };
-    let title = HSTRING::from(format!("{site} says"));
+    let title = HSTRING::from(title);
     unsafe { MessageBoxW(Some(owner), &HSTRING::from(text), &title, style) == IDOK }
 }

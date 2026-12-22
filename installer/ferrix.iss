@@ -67,6 +67,8 @@ Filename: "{app}\{#AppExe}"; Parameters: "--register"; Flags: runhidden waitunti
 ; all-users install; a per-user install gets Windows' own question the first time sync listens).
 Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""Ferrix device sync"" dir=in action=allow program=""{app}\{#AppExe}"" protocol=TCP localport=47600-47609 profile=private"; Flags: runhidden waituntilterminated; Check: IsAdminInstallMode
 Filename: "{app}\{#AppExe}"; Description: "Start Ferrix now"; Flags: nowait postinstall skipifsilent
+; An update started from Settings (src/update.rs) opens Ferrix again.
+Filename: "{app}\{#AppExe}"; Flags: nowait runasoriginaluser; Check: Relaunch
 
 [UninstallRun]
 Filename: "{app}\{#AppExe}"; Parameters: "--unregister"; Flags: runhidden waituntilterminated; RunOnceId: "Unregister"
@@ -75,6 +77,11 @@ Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=
 [Code]
 const
   RuntimeClient = '{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}';
+
+function Relaunch(): Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
 
 function RuntimeVersion(Root: Integer; Key: String): String;
 begin

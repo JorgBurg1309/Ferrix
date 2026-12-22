@@ -58,6 +58,7 @@ mod design_tokens;
 mod download_hook;
 mod downloads;
 mod engine;
+mod extension_store;
 mod extensions;
 mod float;
 mod frame;
@@ -94,6 +95,7 @@ mod win_dialogs;
 mod win_keys;
 mod win_register;
 mod window;
+mod update;
 mod wv2;
 
 use app::{App, UserEvent};

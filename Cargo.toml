@@ -35,6 +35,9 @@ rusqlite = { version = "0.38", features = ["bundled"] }
 aes-gcm = "0.11"
 base64 = "0.22"
 getrandom = "0.4"
+# Checksums and packages (update.rs, extension_store.rs).
+sha2 = "0.11"
+zip = { version = "9.10", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 ferrix-core = { path = "crates/ferrix-core", features = ["test-util"] }

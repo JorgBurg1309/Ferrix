@@ -10,7 +10,7 @@ use windows::Win32::Networking::WinHttp::{
 };
 use windows::core::{HSTRING, PCWSTR, w};
 
-/// Largest response body accepted.
+/// Largest response body `get` accepts.
 const MAX_BODY: usize = 1 << 20;
 
 struct Handle(*mut core::ffi::c_void);
@@ -35,6 +35,16 @@ fn handle(h: *mut core::ffi::c_void, what: &str) -> Result<Handle, String> {
 
 /// GET `url` (http or https) and return the body of a 200 response.
 pub fn get(url: &str, user_agent: &str, timeout_ms: i32) -> Result<Vec<u8>, String> {
+    get_up_to(url, user_agent, timeout_ms, MAX_BODY)
+}
+
+/// `get` for a file: a body of at most `max` bytes.
+pub fn get_up_to(
+    url: &str,
+    user_agent: &str,
+    timeout_ms: i32,
+    max: usize,
+) -> Result<Vec<u8>, String> {
     let u = url::Url::parse(url).map_err(|e| e.to_string())?;
     let secure = match u.scheme() {
         "https" => true,
@@ -109,7 +119,7 @@ pub fn get(url: &str, user_agent: &str, timeout_ms: i32) -> Result<Vec<u8>, Stri
             )
             .map_err(|e| e.to_string())?;
             body.truncate(start + read as usize);
-            if body.len() > MAX_BODY {
+            if body.len() > max {
                 return Err("response too large".into());
             }
         }

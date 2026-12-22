@@ -4,6 +4,7 @@
 <link rel="stylesheet" href="/_rb/theme.css"><link rel="stylesheet" href="/_rb/common.css">
 <script src="/_rb/icons.js"></script><script src="/_rb/common.js"></script>
 <style>
+  html { scrollbar-gutter: stable; } /* short and long pages stand in the same place */
   /* Left nav (220px) with the title above it; sections are labelled cards in a 640px column. */
   .layout { display: flex; justify-content: center; gap: var(--sp-6); padding: 0 var(--page-pad); }
   nav.side { position: sticky; top: 0; align-self: flex-start; width: var(--nav-w); flex: none; padding-top: var(--sp-6);
@@ -18,7 +19,10 @@
   :root.dark nav.side a.on, :root.private nav.side a.on { color: var(--accent); }
   main { width: var(--settings-w); max-width: 100%; margin: 0; padding: 88px 0 var(--sp-8); }
   section { scroll-margin-top: var(--sp-5); }
-  section + section { margin-top: var(--sp-6); }
+  /* One page at a time: only its sections show (see "Pages" below). */
+  section:not(.on) { display: none; }
+  section.on { animation: fx-pop var(--dur-base) var(--ease); }
+  section.on ~ section.on { margin-top: var(--sp-6); }
   .card { margin-bottom: var(--sp-3); }
   .set { display: flex; align-items: center; gap: 16px; padding: 16px 20px; border-top: 1px solid var(--row-line); }
   .card > .set:first-child, .card h2 + .set { border-top: none; }
@@ -60,16 +64,17 @@
   .dev .addr { width: 180px; }
   .private-only { display: none; }
   html.private .private-only { display: block; }
-  @media (max-width: 980px) { nav.side a { display: none; } .layout { flex-direction: column; align-items: center; gap: 0; }
+  @media (max-width: 980px) { nav.side { flex-flow: row wrap; } nav.side h1 { width: 100%; margin-bottom: var(--sp-2); } .layout { flex-direction: column; align-items: center; gap: 0; }
     nav.side { position: static; width: var(--settings-w); max-width: 100%; } main { padding-top: var(--sp-2); } }
 </style></head>
 <body>
 <span class="toast saved" id="saved" role="status">Saved</span>
 <div class="layout">
 <nav class="side" aria-label="Settings sections"><h1>Settings</h1>
-  <a href="#general">General</a><a href="#search">Search</a><a href="#appearance">Appearance</a><a href="#tabs">Tabs</a>
-  <a href="#security">Privacy and security</a><a href="#blocker">Bead blocker</a><a href="#permissions">Site permissions</a>
-  <a href="#passwords">Passwords and autofill</a><a href="#devices">Devices</a><a href="#downloads">Downloads</a><a href="#rendering" id="engine-link" hidden>Engines</a><a href="#about">About</a>
+  <!-- One page per link; data-with: the other sections on that page. -->
+  <a href="#general" data-with="search downloads">General</a><a href="#appearance" data-with="tabs">Appearance and tabs</a>
+  <a href="#security" data-with="blocker permissions clear">Privacy and security</a><a href="#passwords">Passwords and autofill</a>
+  <a href="#devices">Devices</a><a href="#rendering" id="engine-link" hidden>Engines</a><a href="#about">About</a>
   <a href="ferrix://shortcuts" id="shortcuts-link">Keyboard shortcuts</a></nav>
 <main>
   <div class="card private-only"><div class="note">This is a private window: changes made here apply only to this private session and are not saved.</div></div>
@@ -309,6 +314,10 @@
         <div class="label">Ferrix <span id="about-version"></span><div class="muted">Ferrix is free software under the GNU General Public License, version 3 or later. This program comes with ABSOLUTELY NO WARRANTY.</div></div>
       </div>
       <div class="set">
+        <div class="label">Updates<div class="muted" id="update-status" role="status">Ferrix only looks for a new version when you ask it to.</div></div>
+        <button class="btn" id="update">Check for updates</button>
+      </div>
+      <div class="set">
         <div class="label">Open-source licenses<div class="muted">The license of Ferrix and of the components it is built from.</div></div>
         <button class="btn" id="licenses">Show</button>
       </div>
@@ -328,6 +337,20 @@
     const s = $("saved"); s.classList.add("show"); clearTimeout(set.t); set.t = setTimeout(() => s.classList.remove("show"), 1200);
   };
 
+  // Updates: the button checks, then installs what was found.
+  let update = null;
+  $("update").onclick = () => {
+    $("update").disabled = true;
+    $("update-status").textContent = update ? "Downloading Ferrix " + update + "\u2026" : "Checking\u2026";
+    rb.send({ cmd: update ? "update.install" : "update.check" });
+  };
+  rb.on("update", (m) => {
+    update = m.version || null;
+    $("update-status").textContent = m.text;
+    $("update").textContent = update ? "Update now" : "Check for updates";
+    $("update").classList.toggle("primary", !!update);
+    $("update").disabled = !!m.busy;
+  });
   $("licenses").onclick = () => rb.send({ cmd: "openUrl", url: "ferrix://licenses", newTab: false });
   $("report").onclick = () => rb.send({ cmd: "openUrl", url: "https://github.com/JorgBurg1309/Ferrix/issues/new/choose", newTab: true });
   rb.on("settings", (m) => {
@@ -476,11 +499,10 @@
   });
   $("pw-clear").onclick = () => {
     for (const [id, on] of [["c-history", false], ["c-downloads", false], ["c-cookies", false], ["c-passwords", true], ["c-autofill", true]]) $(id).checked = on;
-    $("privacy").scrollIntoView({ behavior: "smooth" });
+    openPage("clear");
     $("clear").focus({ preventScroll: true });
   };
   $("shortcuts-link").onclick = (e) => { e.preventDefault(); rb.send({ cmd: "openUrl", url: "ferrix://shortcuts", newTab: false }); };
-  if (location.hash === "#clear") setTimeout(() => $("privacy").scrollIntoView(), 100);
   // Devices (sync).
   let pairTimer = null;
   rb.on("sync", (m) => {
@@ -532,20 +554,21 @@
   rb.send({ cmd: "settings.get" });
   rb.send({ cmd: "siteData.list" });
   rb.send({ cmd: "sync.get" });
-  // Side navigation follows the section on screen.
-  (() => {
-    const links = [...document.querySelectorAll("nav.side a[href^='#']")];
-    const spy = () => {
-      let cur = links[0];
-      for (const a of links) {
-        const sec = document.querySelector(a.getAttribute("href"));
-        if (sec && !a.hidden && sec.getBoundingClientRect().top < 120) cur = a;
-      }
-      if (window.innerHeight + window.scrollY >= document.body.scrollHeight - 2) cur = links.filter((a) => !a.hidden).pop();
-      links.forEach((a) => a.classList.toggle("on", a === cur));
-    };
-    window.addEventListener("scroll", spy, { passive: true });
-    spy();
-  })();
+  // Pages: a side link shows its section and the ones in data-with. An address with one of them
+  // (ferrix://settings#blocker) opens that page, at that section.
+  const pages = [...document.querySelectorAll("nav.side a[href^='#']")].map((a) => ({ a, ids: [a.getAttribute("href").slice(1), ...(a.dataset.with || "").split(" ").filter(Boolean)] }));
+  function openPage(id) {
+    const page = pages.find((p) => p.ids.includes(id)) || pages[0];
+    for (const p of pages) {
+      p.a.classList.toggle("on", p === page);
+      if (p === page) p.a.setAttribute("aria-current", "page"); else p.a.removeAttribute("aria-current");
+      for (const i of p.ids) if ($(i) && $(i).tagName === "SECTION") $(i).classList.toggle("on", p === page);
+    }
+    const at = id === "clear" ? $("privacy") : $(id);
+    if (id !== page.ids[0] && at) at.scrollIntoView(); else window.scrollTo(0, 0);
+  }
+  for (const p of pages) p.a.onclick = (e) => { e.preventDefault(); history.replaceState(null, "", "#" + p.ids[0]); openPage(p.ids[0]); };
+  window.addEventListener("hashchange", () => openPage(location.hash.slice(1)));
+  openPage(location.hash.slice(1));
 </script>
 </body></html>

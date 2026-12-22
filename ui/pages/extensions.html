@@ -28,12 +28,12 @@
 </header>
 <main>
   <div class="toolbar">
-    <input type="text" id="path" placeholder="Folder of an unpacked extension (with manifest.json)" aria-label="Extension folder">
-    <button class="btn" id="load">Load</button>
+    <input type="text" id="path" placeholder="Link from the Chrome Web Store, or the folder of an unpacked extension" aria-label="Store link or extension folder">
+    <button class="btn" id="load">Add</button>
   </div>
   <div class="status" id="status" role="status" aria-live="polite"></div>
   <div class="card"><div id="list"></div></div>
-  <div class="card"><div class="help">Ferrix can run extensions made for other modern browsers (Manifest V3, unpacked).
+  <div class="card"><div class="help">To add an extension, open it in the <a href="https://chromewebstore.google.com/" id="store">Chrome Web Store</a> and click <b>Add to Chrome</b>; Ferrix shows what it can do and asks you first. Only add extensions from makers you trust. They don't update by themselves: add them again for a new version.
     Their content scripts and background work run as usual; toolbar buttons and pop-ups of extensions are not shown.
     Extensions only run in normal windows, not in private ones.</div></div>
 </main>
@@ -57,7 +57,7 @@
       '<div class="acts">' + (e.options && e.enabled ? btn("options", "Options") : "") + btn("remove", "Remove", "danger") + "</div></div>" +
       '<input type="checkbox" class="toggle" data-act="enable" aria-label="' + (e.enabled ? "Turn off " : "Turn on ") + rb.esc(e.name) + '"' +
       (e.enabled ? " checked" : "") + "></div>").join("")
-      : rb.empty("extension", "No extensions yet", "Load the folder of an unpacked extension to add one.");
+      : rb.empty("extension", "No extensions yet", "Find one in the Chrome Web Store, or load the folder of an unpacked extension.");
   });
   rb.on("extensionAdded", (m) => {
     status(m.ok ? "Added " + m.name : "Could not load the extension: " + m.error, !m.ok);

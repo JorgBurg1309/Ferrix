@@ -92,7 +92,7 @@ Commons Attribution-ShareAlike 3.0 Unported). The lists are included
 unmodified; their headers name the version bundled.
 
 ================================================================================
-Rust crates (654)
+Rust crates (656)
 ================================================================================
 accesskit 0.24.1                         Apache-2.0 OR MIT
                                          https://github.com/AccessKit/accesskit
@@ -1749,6 +1749,9 @@ try-lock 0.2.5                           MIT
 tungstenite 0.30.0                       Apache-2.0 OR MIT
                                          https://github.com/snapview/tungstenite-rs
                                          license text: [88c73da7d0], [8ce57f1257]
+typed-path 0.13.0                        Apache-2.0 OR MIT
+                                         https://github.com/chipsenkbeil/typed-path
+                                         license text: [7c9a709ec4], [ce3a260309]
 typenum 1.20.1                           Apache-2.0 OR MIT
                                          https://github.com/paholg/typenum
                                          license text: [b37ac973bb], [52ad72de27], [5984f5244c]
@@ -2029,6 +2032,9 @@ zerovec 0.11.9                           Unicode-3.0
 zerovec-derive 0.11.7                    Unicode-3.0
                                          https://github.com/unicode-org/icu4x
                                          license text: [22a4bc7551]
+zip 9.10.1                               MIT
+                                         https://github.com/zip-rs/zip2
+                                         license text: [0956f8ac49]
 zlib-rs 0.6.10                           Zlib
                                          https://github.com/trifectatechfoundation/zlib-rs
                                          license text: [ffa970af48]
@@ -2883,7 +2889,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ================================================================================
-[ce3a260309] used by: adler2 2.0.1, allocator-api2 0.2.22, anyhow 1.0.105, async-recursion 1.2.0, atomic-waker 1.1.2, borsh 1.9.0, borsh-derive 1.9.0, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, dtoa 1.0.11, enumn 0.1.14, fastrand 2.5.0, flume 0.12.0, glow 0.17.0, group 0.14.0, inventory 0.3.26, itoa 1.0.19, lazy_static 1.5.1, malloc_size_of_derive 0.1.3, num_enum 0.7.6, num_enum_derive 0.7.6, once_cell 1.21.4, paste 1.0.15, pastey 0.1.1, pin-project-lite 0.2.19, prettyplease 0.2.37, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.4, rustversion 1.0.23, serde 1.0.230, serde_bytes 0.11.19, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, servo-malloc-size-of 0.6.0, servo_arc 0.4.3, smol_str 0.3.7, stylo_malloc_size_of 0.21.0, syn 2.0.119, syn 3.0.10, thin-vec 0.2.21, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, wr_malloc_size_of 0.2.2, zmij 1.0.23
+[ce3a260309] used by: adler2 2.0.1, allocator-api2 0.2.22, anyhow 1.0.105, async-recursion 1.2.0, atomic-waker 1.1.2, borsh 1.9.0, borsh-derive 1.9.0, curve25519-dalek-derive 0.1.1, displaydoc 0.2.7, dtoa 1.0.11, enumn 0.1.14, fastrand 2.5.0, flume 0.12.0, glow 0.17.0, group 0.14.0, inventory 0.3.26, itoa 1.0.19, lazy_static 1.5.1, malloc_size_of_derive 0.1.3, num_enum 0.7.6, num_enum_derive 0.7.6, once_cell 1.21.4, paste 1.0.15, pastey 0.1.1, pin-project-lite 0.2.19, prettyplease 0.2.37, proc-macro-crate 3.5.0, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.4, rustversion 1.0.23, serde 1.0.230, serde_bytes 0.11.19, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, servo-malloc-size-of 0.6.0, servo_arc 0.4.3, smol_str 0.3.7, stylo_malloc_size_of 0.21.0, syn 2.0.119, syn 3.0.10, thin-vec 0.2.21, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, typed-path 0.13.0, unicode-ident 1.0.27, wr_malloc_size_of 0.2.2, zmij 1.0.23
 ================================================================================
 Permission is hereby granted, free of charge, to any
 person obtaining a copy of this software and associated
@@ -3334,7 +3340,7 @@ Redistribution and use in source and binary forms, with or without modification,
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-[7c9a709ec4] used by: allocator-api2 0.2.22, anyhow 1.0.105, constant_time_eq 0.6.2, dtoa 1.0.11, enumn 0.1.14, glifo 0.3.0, inventory 0.3.26, itoa 1.0.19, libc 0.2.191, num_enum 0.7.6, num_enum_derive 0.7.6, paste 1.0.15, pastey 0.1.1, prettyplease 0.2.37, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.4, rustversion 1.0.23, serde 1.0.230, serde_bytes 0.11.19, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, servo-hyper-serde 0.6.0, syn 2.0.119, syn 3.0.10, thin-vec 0.2.21, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, unicode-ident 1.0.27, utf8parse 0.2.2
+[7c9a709ec4] used by: allocator-api2 0.2.22, anyhow 1.0.105, constant_time_eq 0.6.2, dtoa 1.0.11, enumn 0.1.14, glifo 0.3.0, inventory 0.3.26, itoa 1.0.19, libc 0.2.191, num_enum 0.7.6, num_enum_derive 0.7.6, paste 1.0.15, pastey 0.1.1, prettyplease 0.2.37, proc-macro2 1.0.107, quote 1.0.47, rustc-hash 2.1.4, rustversion 1.0.23, serde 1.0.230, serde_bytes 0.11.19, serde_core 1.0.230, serde_derive 1.0.230, serde_json 1.0.157, servo-hyper-serde 0.6.0, syn 2.0.119, syn 3.0.10, thin-vec 0.2.21, thiserror 1.0.69, thiserror 2.0.21, thiserror-impl 1.0.69, thiserror-impl 2.0.21, typed-path 0.13.0, unicode-ident 1.0.27, utf8parse 0.2.2
 ================================================================================
 Apache License
                         Version 2.0, January 2004
@@ -18094,7 +18100,7 @@ NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ================================================================================
-[0956f8ac49] used by: spin 0.9.9
+[0956f8ac49] used by: spin 0.9.9, zip 9.10.1
 ================================================================================
 The MIT License (MIT)
 
