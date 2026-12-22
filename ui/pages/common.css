@@ -38,6 +38,9 @@ main { padding: 20px 0 var(--sp-7); }
 /* List rows: 48px, letter favicon, title, domain (muted), time right-aligned. */
 .row { display: flex; align-items: center; gap: 16px; padding: 0 20px; min-height: var(--h-list-row); transition: background-color var(--dur-fast) ease-out; }
 .row:hover { background: var(--row-hover); }
+/* A removed row folds away (rb.leave). */
+.leaving { animation: row-out var(--dur-slow) var(--ease) forwards; overflow: hidden; pointer-events: none; }
+@keyframes row-out { from { height: var(--leave-h); } to { height: 0; min-height: 0; padding-top: 0; padding-bottom: 0; opacity: 0; } }
 .row .fav { --lf-size: 20px; }
 .row .main { flex: 1; min-width: 0; }
 .row .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

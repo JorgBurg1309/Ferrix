@@ -73,7 +73,7 @@
     const id = Number(row.dataset.id);
     const b = items.find((x) => x.id === id);
     if (e.target.closest(".del")) {
-      rb.send({ cmd: "bookmarks.delete", id });
+      rb.leave(row, () => rb.send({ cmd: "bookmarks.delete", id }));
     } else if (e.target.closest(".edit-btn")) {
       row.classList.add("editing");
       row.removeAttribute("draggable");

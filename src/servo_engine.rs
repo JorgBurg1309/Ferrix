@@ -769,6 +769,12 @@ impl WebViewDelegate for Delegate {
             let _ = InvalidateRect(Some(hwnd), None, false);
         }
     }
+    fn notify_fullscreen_state_changed(&self, _: WebView, on: bool) {
+        post(UserEvent::PageFullscreen {
+            tab: self.shared.tab,
+            on,
+        });
+    }
     fn notify_url_changed(&self, _: WebView, url: url::Url) {
         let url = url.to_string();
         self.shared.blocker.set_page(self.shared.tab, &url);

@@ -309,6 +309,14 @@ rb.toggles = (root) => {
   }
 };
 
+// Fold a list row away, then run `then` (at once when animations are off).
+rb.leave = (row, then) => {
+  const ms = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--dur-slow")) || 0;
+  row.style.setProperty("--leave-h", row.offsetHeight + "px");
+  row.classList.add("leaving");
+  setTimeout(then, ms);
+};
+
 // When the page has started: toggles, the autofocus field (Servo does not focus it), and tell Rust
 // the engine and the bridge work (a Servo tab falls back to WebView2 otherwise).
 const fxStart = () => {

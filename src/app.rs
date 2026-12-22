@@ -112,12 +112,14 @@ pub enum UserEvent {
         url: String,
         body: String,
     },
-    /// Window `to`'s tab strip layout, with the pointer where a tab from window `from` was let
-    /// go (`None`: it could not be measured; the tab goes to the end).
+    /// Window `to`'s tab strip layout, with the pointer where a tab (or the group `group`) from
+    /// window `from` was let go (`None`: it could not be measured; it goes to
+    /// the end).
     TabDropLayout {
         from: WindowId,
         to: WindowId,
         tab: TabId,
+        group: Option<GroupId>,
         layout: Option<crate::tab_drop::Layout>,
     },
     /// Memory saver: time to look for background tabs to suspend.
@@ -235,6 +237,11 @@ pub enum UserEvent {
     /// A page asked to close its window (`window.close()` in a pop-up).
     CloseRequest {
         tab: TabId,
+    },
+    /// A page went into or out of fullscreen (a video's button).
+    PageFullscreen {
+        tab: TabId,
+        on: bool,
     },
     Download(DownloadEvent),
     Automation(automation::Command),
@@ -771,6 +778,8 @@ impl App {
             tabs: Default::default(),
             private,
             fullscreen: false,
+            page_fullscreen: None,
+            before_fullscreen: None,
             find: FindState::default(),
             chrome_ready: false,
             pending_tabs: Vec::new(),
@@ -824,13 +833,14 @@ impl App {
             })
     }
 
-    /// A tab was dragged out of its strip and released at logical screen (`x`, `y`):
-    /// move it into the window under the pointer, or into a new window there.
+    /// A tab (or the group `group`) was dragged out of its strip and released at
+    /// logical screen (`x`, `y`): move it into the window under the pointer, or into a new
+    /// window there.
     fn drop_tab_outside(
         &mut self,
         target: &EventLoopWindowTarget<UserEvent>,
         wid: WindowId,
-        id: TabId,
+        (id, group): (TabId, Option<GroupId>),
         x: f64,
         y: f64,
     ) {
@@ -850,11 +860,62 @@ impl App {
                         from: wid,
                         to: dst,
                         tab: id,
+                        group,
                         layout,
                     });
                 });
+        } else if let Some(gid) = group {
+            let ids = self.group_tabs(wid, gid);
+            // As with a window's only tab: a group that is the whole window stays.
+            if ids.is_empty() || self.windows[&wid].tabs.len() == ids.len() {
+                return;
+            }
+            let g = self.windows[&wid].groups.iter().find(|g| g.id == gid).cloned();
+            let active = self.windows[&wid].active_tab().map(|t| t.id);
+            if let (Some(g), Some(to)) = (g, self.detach_tab(target, wid, ids[0], x, y)) {
+                self.move_group_to_window(wid, to, g, &ids, 0, active);
+            }
         } else {
             self.detach_tab(target, wid, id, x, y);
+        }
+    }
+
+    fn group_tabs(&self, wid: WindowId, gid: GroupId) -> Vec<TabId> {
+        self.windows.get(&wid).map_or_else(Vec::new, |w| {
+            w.tabs
+                .iter()
+                .filter(|t| t.group == Some(gid))
+                .map(|t| t.id)
+                .collect()
+        })
+    }
+
+    /// Move a group with its tabs `ids` to `index` in another window, where it is open. Tabs
+    /// already there stay. `active`: the source window's active tab before the move; shown in
+    /// the new window if it is one of the group's, else the group's first tab is.
+    fn move_group_to_window(
+        &mut self,
+        from: WindowId,
+        to: WindowId,
+        mut group: crate::tab_groups::TabGroup,
+        ids: &[TabId],
+        index: usize,
+        active: Option<TabId>,
+    ) {
+        for (k, id) in ids.iter().enumerate() {
+            self.move_tab_to_window(from, to, *id, index + k, None);
+        }
+        let Some(w) = self.windows.get_mut(&to) else {
+            return;
+        };
+        for t in w.tabs.iter_mut().filter(|t| ids.contains(&t.id)) {
+            t.group = Some(group.id);
+        }
+        group.collapsed = false;
+        w.groups.push(group);
+        let show = active.filter(|a| ids.contains(a)).unwrap_or(ids[0]);
+        if let Some(i) = w.tab_index(show) {
+            self.activate_index(to, i);
         }
     }
 
@@ -924,21 +985,15 @@ impl App {
         id: TabId,
         x: f64,
         y: f64,
-    ) {
-        let Some(w) = self.windows.get_mut(&wid) else {
-            return;
-        };
+    ) -> Option<WindowId> {
+        let w = self.windows.get_mut(&wid)?;
         if w.tabs.len() < 2 || w.fullscreen {
-            return;
+            return None;
         }
         let private = w.private;
-        let Some(idx) = w.tab_index(id) else {
-            return;
-        };
+        let idx = w.tab_index(id)?;
         let was_active = idx == w.tabs.active_index();
-        let Some(mut tab) = w.tabs.remove(idx) else {
-            return;
-        };
+        let mut tab = w.tabs.remove(idx)?;
         let old_group = tab.group.take();
         if was_active {
             let a = w.tabs.active_index();
@@ -955,7 +1010,7 @@ impl App {
                 w.sync_visibility();
             }
             self.after_change(wid);
-            return;
+            return None;
         };
         let nw = self.windows.get_mut(&nid).expect("window just built");
         tab.engine.reparent(nw.window.hwnd());
@@ -963,6 +1018,7 @@ impl App {
         nw.layout();
         self.activate_index(nid, 0);
         self.session_dirty = true;
+        Some(nid)
     }
 
     pub fn close_window(&mut self, wid: WindowId) {
@@ -1406,6 +1462,9 @@ impl App {
         }
         if let Err(e) = crate::wv2::attach_close_request(&webview, tab, self.proxy.clone()) {
             eprintln!("[app] close hook failed: {e}");
+        }
+        if let Err(e) = crate::wv2::attach_fullscreen(&webview, tab, self.proxy.clone()) {
+            eprintln!("[app] fullscreen hook failed: {e}");
         }
         if let Some(request) = new_window {
             request.open_in(&webview);
@@ -2111,19 +2170,7 @@ impl App {
                     .filter(|g| sw.tab_groups.contains(&Some(g.id)))
                     .cloned()
                     .collect();
-                // The restored (not maximized) outer rectangle. Outer, because the inner
-                // size is not stable across restarts (the custom frame removes the caption
-                // after creation).
-                let sf = w.window.scale_factor();
-                if let Some(r) = crate::frame::normal_bounds(w.hwnd()) {
-                    sw.bounds = Some([
-                        f64::from(r.left) / sf,
-                        f64::from(r.top) / sf,
-                        f64::from(r.right - r.left) / sf,
-                        f64::from(r.bottom - r.top) / sf,
-                    ]);
-                }
-                sw.maximized = w.window.is_maximized();
+                (sw.bounds, sw.maximized) = w.geometry();
             }
         }
         s
@@ -2327,18 +2374,21 @@ impl App {
         urls: Vec<String>,
     ) -> bool {
         self.start_memory_saver();
+        let windows = Session::load(&self.profile.storage).windows;
+        let screens: Vec<[f64; 4]> = target
+            .available_monitors()
+            .map(|m| {
+                let sf = m.scale_factor();
+                let p = m.position().to_logical::<f64>(sf);
+                let z = m.size().to_logical::<f64>(sf);
+                [p.x, p.y, z.width, z.height]
+            })
+            .collect();
+        // The first window opens as it was closed, whatever it shows (a link, the homepage).
+        self.next_geometry = windows
+            .first()
+            .map(|w| (w.usable_bounds(&screens), w.maximized));
         if urls.is_empty() && !private && self.profile.settings.restore_session {
-            let session = Session::load(&self.profile.storage);
-            let screens: Vec<[f64; 4]> = target
-                .available_monitors()
-                .map(|m| {
-                    let sf = m.scale_factor();
-                    let p = m.position().to_logical::<f64>(sf);
-                    let z = m.size().to_logical::<f64>(sf);
-                    [p.x, p.y, z.width, z.height]
-                })
-                .collect();
-            let windows = session.windows;
             // A first window with a tab in Servo is filled once its browser UI is ready: Servo
             // starts on the UI thread, and starting it here held the UI up.
             if let Some(first) = windows.first()
@@ -2347,7 +2397,6 @@ impl App {
                     .iter()
                     .any(|u| self.engine_for(u, false) != crate::engine::EngineKind::WebView2)
             {
-                self.next_geometry = Some((first.usable_bounds(&screens), first.maximized));
                 if let Some(wid) = self.build_window(target, false, None) {
                     self.pending_restore = Some((wid, windows));
                     return true;
@@ -2496,6 +2545,10 @@ impl App {
         }
         if let Some(w) = self.windows.get_mut(&wid) {
             w.prune_groups();
+            // The tab with the fullscreen video was closed, or another one is shown.
+            if w.page_fullscreen.is_some() && w.page_fullscreen != w.active_tab().map(|t| t.id) {
+                self.toggle_fullscreen(wid);
+            }
         }
         self.push_state(wid);
         if let Some(w) = self.windows.get(&wid) {
@@ -3932,8 +3985,24 @@ impl App {
                 from,
                 to,
                 tab,
+                group,
                 layout,
             } => {
+                if let Some(gid) = group {
+                    let ids = self.group_tabs(from, gid);
+                    let (Some(w), Some(dw)) = (self.windows.get(&from), self.windows.get(&to))
+                    else {
+                        return;
+                    };
+                    let Some(g) = w.groups.iter().find(|g| g.id == gid).cloned() else {
+                        return;
+                    };
+                    let index =
+                        layout.map_or(dw.tabs.len(), |l| dw.group_zone(gid, &l).index);
+                    let active = w.active_tab().map(|t| t.id);
+                    self.move_group_to_window(from, to, g, &ids, index, active);
+                    return;
+                }
                 let pinned = self
                     .windows
                     .get(&from)
@@ -3991,6 +4060,20 @@ impl App {
                     self.new_window = request;
                     self.create_tab(wid, &url, idx, true);
                     self.new_window = None;
+                }
+            }
+            UserEvent::PageFullscreen { tab, on } => {
+                if let Some(wid) = self.window_of_tab(tab)
+                    && let Some(w) = self.windows.get_mut(&wid)
+                {
+                    let active = w.active_tab().map(|t| t.id) == Some(tab);
+                    if on && active && !w.fullscreen {
+                        w.page_fullscreen = Some(tab);
+                        self.toggle_fullscreen(wid);
+                    } else if !on && w.page_fullscreen == Some(tab) {
+                        // (A video in an F11 window goes back to F11.)
+                        self.toggle_fullscreen(wid);
+                    }
                 }
             }
             UserEvent::CloseRequest { tab } => {
@@ -5190,7 +5273,19 @@ impl App {
         self.after_change(wid);
     }
 
-    /// A press on tab `id` in the strip ended (see `Msg::TabDragEnd`). A drop in the strip is
+    /// A group dropped after a drag in the tab strip: its tabs move together to `index`,
+    /// counted without them.
+    fn place_group(&mut self, wid: WindowId, gid: GroupId, index: usize) {
+        if let Some(w) = self.windows.get_mut(&wid)
+            && let Some(from) = w.tabs.position(|t| t.group == Some(gid))
+        {
+            let n = w.tabs.iter().filter(|t| t.group == Some(gid)).count();
+            w.tabs.move_run(from, n, index);
+        }
+    }
+
+    /// A press on tab `id` (or a group's label: `group`) in the strip ended (see
+    /// `Msg::TabDragEnd`). A drop in the strip is
     /// decided from the strip's layout at the release (`tab_drop`); anywhere else in the window,
     /// or after a cancel, nothing changes; outside the window the tab goes into the window under
     /// the pointer or, released far away, a new one. The keyboard focus held by the strip during
@@ -5200,7 +5295,7 @@ impl App {
         &mut self,
         target: &EventLoopWindowTarget<UserEvent>,
         wid: WindowId,
-        (id, token): (TabId, u64),
+        (id, group, token): (TabId, Option<GroupId>, u64),
         moved: bool,
         at: &str,
         layout: Option<crate::tab_drop::Layout>,
@@ -5213,6 +5308,9 @@ impl App {
         }
         let zone = match (moved, at) {
             (true, "strip") => self.windows.get(&wid).and_then(|w| {
+                if let Some(gid) = group {
+                    return Some(w.group_zone(gid, layout.as_ref()?));
+                }
                 let pinned = w.tab(id).is_some_and(|t| t.pinned);
                 Some(w.drop_zone(id, pinned, layout.as_ref()?))
             }),
@@ -5227,11 +5325,15 @@ impl App {
             match at {
                 "strip" => {
                     if let Some(d) = zone {
-                        self.place_tab(wid, id, d.index, d.group);
+                        if let Some(gid) = group {
+                            self.place_group(wid, gid, d.index);
+                        } else {
+                            self.place_tab(wid, id, d.index, d.group);
+                        }
                     }
                 }
                 "outside" if far || self.tab_drop_target(wid, sx, sy).is_some() => {
-                    self.drop_tab_outside(target, wid, id, sx, sy);
+                    self.drop_tab_outside(target, wid, (id, group), sx, sy);
                     return;
                 }
                 _ => {}
@@ -5704,16 +5806,17 @@ impl App {
             }
             Msg::TabDragOver {
                 id,
+                group,
                 token,
                 seq,
                 layout,
             } => {
                 if let Some(w) = self.windows.get_mut(&wid) {
-                    let zone = zone_json(Some(w.drop_zone(
-                        id,
-                        w.tab(id).is_some_and(|t| t.pinned),
-                        &layout,
-                    )));
+                    let zone = zone_json(Some(if let Some(gid) = group {
+                        w.group_zone(gid, &layout)
+                    } else {
+                        w.drop_zone(id, w.tab(id).is_some_and(|t| t.pinned), &layout)
+                    }));
                     w.chrome_js(format!("rb.dragZone({token},{seq},{zone})"));
                 }
             }
@@ -5731,6 +5834,7 @@ impl App {
             }
             Msg::TabDragEnd {
                 id,
+                group,
                 token,
                 moved,
                 at,
@@ -5741,7 +5845,7 @@ impl App {
             } => self.tab_drag_end(
                 target,
                 wid,
-                (id, token),
+                (id, group, token),
                 moved,
                 &at,
                 layout,
@@ -5752,7 +5856,7 @@ impl App {
                 id,
                 screen_x,
                 screen_y,
-            } => self.drop_tab_outside(target, wid, id, screen_x, screen_y),
+            } => self.drop_tab_outside(target, wid, (id, None), screen_x, screen_y),
             Msg::ToggleMute { id } => self.tab_action(target, wid, id, "toggleMute"),
             Msg::TabMenu { id, x, y } => self.open_tab_menu(wid, id, x, y),
             Msg::WindowDrag => {
@@ -6729,6 +6833,16 @@ impl App {
         let Some(w) = self.windows.get_mut(&wid) else {
             return;
         };
+        if w.fullscreen {
+            w.before_fullscreen = None;
+            // Left with F11, Escape or by going to another tab: the page's video follows.
+            if let Some(t) = w.page_fullscreen.take().and_then(|id| w.tab(id)) {
+                t.engine
+                    .eval("document.fullscreenElement && document.exitFullscreen()");
+            }
+        } else {
+            w.before_fullscreen = Some(w.geometry());
+        }
         w.fullscreen = !w.fullscreen;
         w.window.set_fullscreen(if w.fullscreen {
             Some(Fullscreen::Borderless(None))

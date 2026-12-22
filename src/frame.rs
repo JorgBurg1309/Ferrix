@@ -28,7 +28,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
     GWL_STYLE, GetClientRect, GetSystemMenu, GetWindowLongW, GetWindowPlacement, GetWindowRect,
-    HTCAPTION, HTCLIENT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, HWND_TOP, IsZoomed,
+    HTCAPTION, HTCLIENT, HTTOP, HTTOPLEFT, HTTOPRIGHT, HWND_BOTTOM, HWND_TOP, IsIconic, IsZoomed,
     NCCALCSIZE_PARAMS, PostMessageW, SM_CXPADDEDBORDER, SM_CYFRAME, STYLESTRUCT, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowLongW, SetWindowPos,
     TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WINDOWPLACEMENT, WM_ACTIVATE, WM_CLOSE,
@@ -152,6 +152,12 @@ pub fn set_icons(hwnd: HWND) {
 
 /// The window's restored (not maximized/minimized) outer rectangle, physical px.
 pub fn normal_bounds(hwnd: HWND) -> Option<RECT> {
+    // The placement of a window snapped to a screen edge is the one from before the snap.
+    if unsafe { !IsZoomed(hwnd).as_bool() && !IsIconic(hwnd).as_bool() } {
+        let mut r = RECT::default();
+        unsafe { GetWindowRect(hwnd, &raw mut r).ok()? };
+        return Some(r);
+    }
     let mut wp = WINDOWPLACEMENT {
         length: std::mem::size_of::<WINDOWPLACEMENT>() as u32,
         ..Default::default()

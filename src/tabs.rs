@@ -129,6 +129,18 @@ impl<T> TabStrip<T> {
         true
     }
 
+    /// Move the `n` tabs from `from` on together: the first one goes to `to`, counted without
+    /// them. The same tab stays active.
+    pub fn move_run(&mut self, from: usize, n: usize, to: usize) {
+        for k in 0..n {
+            if to <= from {
+                self.move_tab(from + k, to + k);
+            } else {
+                self.move_tab(from, to + n - 1);
+            }
+        }
+    }
+
     /// Index of next tab (wrapping), for Ctrl+Tab. `forward=false` for Ctrl+Shift+Tab.
     pub fn cycle_index(&self, forward: bool) -> usize {
         let n = self.items.len();
@@ -263,6 +275,25 @@ mod tests {
         assert!(!s.move_tab(9, 1));
         assert!(s.move_tab(0, 99));
         assert_eq!(order(&s), vec![0, 1, 3, 4, 2]);
+    }
+
+    #[test]
+    fn move_run_keeps_order_and_active_tab() {
+        for from in 0..5 {
+            for to in 0..=4 {
+                for active in 0..6 {
+                    let mut s = strip(6);
+                    s.activate(active);
+                    let mut want = order(&s);
+                    let run: Vec<_> = want.drain(from..from + 2).collect();
+                    want.splice(to..to, run);
+                    let was = *s.active().unwrap();
+                    s.move_run(from, 2, to);
+                    assert_eq!(order(&s), want, "from {from} to {to}");
+                    assert_eq!(*s.active().unwrap(), was);
+                }
+            }
+        }
     }
 
     #[test]

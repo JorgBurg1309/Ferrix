@@ -36,8 +36,11 @@ pub enum Msg {
     },
     /// A tab is being dragged in the strip: the strip's fresh layout and the pointer. The answer
     /// is `rb.dragZone(token, seq, zone)`: where the gap opens and which group lights up.
+    /// `group`: this whole group is dragged by its label, not tab `id`.
     TabDragOver {
         id: u64,
+        #[serde(default)]
+        group: Option<crate::tab_groups::GroupId>,
         token: u64,
         #[serde(default)]
         seq: u64,
@@ -52,8 +55,11 @@ pub enum Msg {
     /// "strip" (dropped there, decided from `layout`), "away" (elsewhere in the window: no
     /// change), "outside" (outside the window, at `screen_x`/`screen_y`: into the window under
     /// the pointer, or a new window when `far`), "cancel" (Escape, lost capture, focus lost).
+    /// `group` as in `tabDragOver`.
     TabDragEnd {
         id: u64,
+        #[serde(default)]
+        group: Option<crate::tab_groups::GroupId>,
         #[serde(default)]
         token: u64,
         #[serde(default)]

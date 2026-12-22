@@ -53,6 +53,7 @@
   .saved { position: fixed; top: var(--sp-4); right: var(--sp-5); z-index: 10; }
   /* The code draws its own white background and quiet zone (scanners need the light margin). */
   .qr { flex: none; width: 160px; height: 160px; border-radius: var(--r-card); overflow: hidden; }
+  #pair-box:not([hidden]), #confirm-box:not([hidden]) { animation: fx-pop var(--dur-slow) var(--ease); }
   .qr img { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
   .code { font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
   .dev .ic { color: var(--text-muted); display: flex; }

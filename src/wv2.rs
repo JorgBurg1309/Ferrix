@@ -600,6 +600,32 @@ pub fn attach_close_request(
     Ok(())
 }
 
+/// Report a page going into or out of fullscreen (a video's button) as `UserEvent::PageFullscreen`.
+pub fn attach_fullscreen(
+    webview: &WebView,
+    tab: TabId,
+    proxy: EventLoopProxy<UserEvent>,
+) -> windows::core::Result<()> {
+    let mut token = 0i64;
+    unsafe {
+        webview.webview().add_ContainsFullScreenElementChanged(
+            &webview2_com::ContainsFullScreenElementChangedEventHandler::create(Box::new(
+                move |wv, _| {
+                    let mut on = windows::core::BOOL::default();
+                    if let Some(wv) = wv {
+                        wv.ContainsFullScreenElement(&raw mut on)?;
+                    }
+                    let on = on.as_bool();
+                    let _ = proxy.send_event(UserEvent::PageFullscreen { tab, on });
+                    Ok(())
+                },
+            )),
+            &raw mut token,
+        )?;
+    }
+    Ok(())
+}
+
 thread_local! {
     /// Permission requests waiting for the user's (or the stored) decision, by request id.
     static PENDING_PERMISSIONS: std::cell::RefCell<

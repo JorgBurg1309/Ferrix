@@ -107,7 +107,8 @@
     const d = items.find((x) => x.id === id);
     const act = btn.dataset.act;
     if (act === "retry") { rb.send({ cmd: "openUrl", url: d.url, newTab: false }); return; }
-    rb.send({ cmd: "downloads." + act, id });
+    const go = () => rb.send({ cmd: "downloads." + act, id });
+    if (act === "remove") rb.leave(btn.closest(".dl"), go); else go();
   });
   document.getElementById("clear").onclick = () => rb.send({ cmd: "downloads.clear" });
   rb.send({ cmd: "downloads.list" });

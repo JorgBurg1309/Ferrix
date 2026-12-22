@@ -141,6 +141,10 @@ pub struct BrowserWindow {
     pub tabs: TabStrip<Tab>,
     pub private: bool,
     pub fullscreen: bool,
+    /// The tab whose page asked for the fullscreen (a video's button); `None` for F11.
+    pub page_fullscreen: Option<TabId>,
+    /// Bounds and maximized state to go back to (and to save) while in fullscreen.
+    pub before_fullscreen: Option<(Option<[f64; 4]>, bool)>,
     pub find: FindState,
     pub chrome_ready: bool,
     /// Pages to open once the browser UI is ready (the startup window when its first tab uses
@@ -260,6 +264,20 @@ impl BrowserWindow {
     pub fn hwnd(&self) -> windows::Win32::Foundation::HWND {
         use tao::platform::windows::WindowExtWindows;
         windows::Win32::Foundation::HWND(self.window.hwnd() as _)
+    }
+
+    /// What the next start opens the window with: the outer rectangle in logical px when not
+    /// maximized, and whether it is maximized. Outer, because the inner size is not stable
+    /// across restarts (the custom frame removes the caption after creation).
+    pub fn geometry(&self) -> (Option<[f64; 4]>, bool) {
+        if let Some(g) = self.before_fullscreen {
+            return g;
+        }
+        let sf = self.window.scale_factor();
+        let bounds = crate::frame::normal_bounds(self.hwnd()).map(|r| {
+            [r.left, r.top, r.right - r.left, r.bottom - r.top].map(|v| f64::from(v) / sf)
+        });
+        (bounds, self.window.is_maximized())
     }
 
     /// Position the chrome and all tab webviews for the current window size.
@@ -404,15 +422,7 @@ impl BrowserWindow {
         pinned: bool,
         layout: &crate::tab_drop::Layout,
     ) -> crate::tab_drop::Drop {
-        let slots: Vec<_> = self
-            .tabs
-            .iter()
-            .map(|t| crate::tab_drop::Slot {
-                id: t.id,
-                group: t.group,
-                pinned: t.pinned,
-            })
-            .collect();
+        let slots = self.slots();
         let shut: Vec<_> = self
             .groups
             .iter()
@@ -420,6 +430,26 @@ impl BrowserWindow {
             .map(|g| g.id)
             .collect();
         crate::tab_drop::drop_zone(&slots, &shut, id, pinned, layout)
+    }
+
+    /// Where a group dragged with the pointer in `layout` lands (`tab_drop::group_zone`).
+    pub fn group_zone(
+        &self,
+        id: crate::tab_groups::GroupId,
+        layout: &crate::tab_drop::Layout,
+    ) -> crate::tab_drop::Drop {
+        crate::tab_drop::group_zone(&self.slots(), id, layout)
+    }
+
+    fn slots(&self) -> Vec<crate::tab_drop::Slot> {
+        self.tabs
+            .iter()
+            .map(|t| crate::tab_drop::Slot {
+                id: t.id,
+                group: t.group,
+                pinned: t.pinned,
+            })
+            .collect()
     }
 
     pub fn group_mut(

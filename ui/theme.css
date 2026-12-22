@@ -209,7 +209,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 /* Icon button: rounded square, 32px (.sm 28px, .round pill-shaped). */
 .ibtn { width: var(--h-ctl); height: var(--h-ctl); border: none; background: transparent; border-radius: var(--r-btn); padding: 0;
   display: inline-flex; align-items: center; justify-content: center; color: var(--text); flex: none;
-  position: relative; transition: background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out; cursor: default; }
+  position: relative; transition: background-color var(--dur-fast) ease-out, color var(--dur-fast) ease-out, scale var(--dur-fast) var(--ease); cursor: default; }
+/* Buttons give a little while pressed. */
+.ibtn:active:not(:disabled), .btn:active:not(:disabled) { scale: 0.95; }
 .ibtn.sm { width: var(--h-ctl-sm); height: var(--h-ctl-sm); }
 .ibtn.round { border-radius: var(--r-pill); }
 .ibtn.muted { color: var(--text-muted); }
@@ -221,7 +223,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .btn { height: var(--h-ctl); padding: 0 var(--sp-4); border-radius: var(--r-pill); border: 1px solid var(--border);
   background: var(--surface); color: var(--text); display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-2);
   font-size: var(--fs-sm); font-weight: var(--fw-medium); white-space: nowrap; cursor: pointer; flex: none;
-  transition: background-color var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out; }
+  transition: background-color var(--dur-fast) ease-out, border-color var(--dur-fast) ease-out, scale var(--dur-fast) var(--ease); }
 .btn.sm { height: var(--h-ctl-sm); padding: 0 var(--sp-3); }
 .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
 .btn:active { background: var(--surface-3); }

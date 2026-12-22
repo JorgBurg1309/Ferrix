@@ -70,8 +70,7 @@
     if (del) {
       const row = del.closest(".row");
       rb.send({ cmd: "history.delete", urls: [row.dataset.url] });
-      row.remove();
-      setTimeout(query, 50);
+      rb.leave(row, () => { row.remove(); query(); });
     }
   });
   rb.on("closed", (m) => {

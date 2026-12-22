@@ -71,6 +71,9 @@ pub struct Layout {
     /// membership (what the strip shows), not the one it had before the drag.
     #[serde(default)]
     pub held: Option<GroupId>,
+    /// A whole group is dragged: the two ends of its copy along the strip.
+    #[serde(default)]
+    pub span: Option<[f64; 2]>,
 }
 
 /// One tab of the window's model, in strip order (pinned tabs first).
@@ -241,6 +244,38 @@ pub fn drop_zone(
     Drop { index, group: None }
 }
 
+/// Where a dragged group lands: the index of its first tab, counted without the group's tabs.
+/// A group goes between tabs and other groups, never into a group or before a pinned tab.
+///
+/// A neighbour makes way once the end of the copy that moves towards it passes its middle (a
+/// group is held at its label, so the pointer itself would have to go much further). In a
+/// `live` layout the group's own track is the gap; from another window there is none.
+pub fn group_zone(slots: &[Slot], group: GroupId, layout: &Layout) -> Drop {
+    let v = layout.vertical;
+    let track = |id| layout.groups.iter().find(|g| g.id == id).map(|g| g.track);
+    let gap = track(group).map(|r| r.mid(v));
+    let p = if v { layout.y } else { layout.x };
+    let [lo, hi] = layout.span.unwrap_or([p, p]);
+    let rest = || slots.iter().filter(|s| s.group != Some(group));
+    let index = rest()
+        .take_while(|s| {
+            let r = match s.group {
+                Some(g) => track(g),
+                None => layout.tabs.iter().find(|t| t.id == s.id).map(|t| t.r),
+            };
+            let Some(mid) = r.filter(|_| !s.pinned).map(|r| r.mid(v)) else {
+                return true;
+            };
+            if gap.is_some_and(|g| mid > g) {
+                hi > mid
+            } else {
+                lo >= mid
+            }
+        })
+        .count();
+    Drop { index, group: None }
+}
+
 /// Pinned tabs move among the pinned ones: in reading order, a pin lies before the pointer
 /// once the pointer is past its middle (on its row, or on a later row of the sidebar grid).
 fn pinned_zone(slots: &[Slot], dragged: u64, l: &Layout) -> Drop {
@@ -351,6 +386,7 @@ mod tests {
                 groups,
                 live: false,
                 held: None,
+                span: None,
             },
         )
     }
@@ -637,6 +673,51 @@ mod tests {
                         d = cur;
                     }
                 }
+            }
+        }
+    }
+
+    /// A dragged group goes past a neighbour when the end of its copy passes the neighbour's
+    /// middle, stays there once the gap is open, and never lands in a group or before a pin.
+    #[test]
+    fn group_lands_between_units() {
+        // P(9) 0-100, G7 104-..., with G7 the dragged group's gap.
+        let lay = |order: &[u8], v| {
+            let mut items = vec![P(9)];
+            for o in order {
+                items.push(match o {
+                    7 => G(7, false, vec![2, 3]),
+                    8 => G(8, true, vec![4, 5, 6]),
+                    _ => T(u64::from(*o)),
+                });
+            }
+            strip(&items, v)
+        };
+        for v in [false, true] {
+            let (slots, _, l) = lay(&[1, 7, 8, 10], v);
+            let track = |l: &Layout, g| l.groups.iter().find(|b| b.id == g).unwrap().track;
+            let at = |l: &Layout, slots: &[Slot], d: f64| {
+                let r = track(l, 7);
+                let mut l = l.clone();
+                l.span = Some([r.lo(v) + d, r.hi(v) + d]);
+                group_zone(slots, 7, &l).index
+            };
+            let home = track(&l, 7);
+            assert_eq!(at(&l, &slots, 0.0), 2, "at rest it stays");
+            let over8 = track(&l, 8).mid(v) - home.hi(v);
+            assert_eq!(at(&l, &slots, over8 - 1.0), 2);
+            assert_eq!(at(&l, &slots, over8 + 1.0), 5, "past the whole folded group");
+            // The gap now stands after group 8; the copy is where it was: nothing changes.
+            let (slots2, _, l2) = lay(&[1, 8, 7, 10], v);
+            let shift = home.lo(v) - track(&l2, 7).lo(v);
+            assert_eq!(at(&l2, &slots2, shift + over8 + 1.0), 5, "stable");
+            assert_eq!(at(&l, &slots, 5000.0), 6, "the far end");
+            assert_eq!(at(&l, &slots, -5000.0), 1, "after the pinned tab");
+            // From another window: by the pointer, no gap in the strip.
+            let mut other = lay(&[1, 8, 10], v);
+            for (p, want) in [(-50.0, 1), (170.0, 2), (5000.0, 6)] {
+                (other.2.x, other.2.y) = (p, p);
+                assert_eq!(group_zone(&other.0, 7, &other.2).index, want, "p={p}");
             }
         }
     }
