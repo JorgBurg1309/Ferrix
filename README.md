@@ -5,7 +5,7 @@
 <p align="center">A calm, private web browser for Windows and Android. Filters the noise.</p>
 
 <p align="center">
-  <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/v0.9.2/Ferrix-Setup-0.9.2.exe"><img src="docs/images/download.svg" width="300" height="52" alt="Download Ferrix for Windows"></a>
+  <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/v0.9.3/Ferrix-Setup-0.9.3.exe"><img src="docs/images/download.svg" width="300" height="52" alt="Download Ferrix for Windows"></a>
   <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/v0.9.0/Ferrix-0.9.0.apk"><img src="docs/images/download-android.svg" width="300" height="52" alt="Download Ferrix for Android"></a>
 </p>
 
@@ -18,7 +18,7 @@ Both downloads are on the [latest release](https://github.com/JorgBurg1309/Ferri
 
 **Windows**
 
-1. Click **Download Ferrix for Windows** above and open `Ferrix-Setup-0.9.2.exe`.
+1. Click **Download Ferrix for Windows** above and open `Ferrix-Setup-0.9.3.exe`.
 2. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**. Windows
    shows this because the installer is not code-signed yet.
 3. If asked, choose **Install for me only**. Then click **Install** and **Finish**, and open Ferrix
