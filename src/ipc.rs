@@ -467,6 +467,28 @@ pub enum Msg {
     UpdateCheck,
     #[serde(rename = "update.install")]
     UpdateInstall,
+    /// Open an extension's pop-up: from its toolbar button (right edge `x`, below `y`) or the list.
+    ExtOpen {
+        id: String,
+        #[serde(default)]
+        x: Option<f64>,
+        #[serde(default)]
+        y: f64,
+    },
+    /// The toolbar's extensions list, with its right edge at `x`.
+    ExtMenu {
+        x: f64,
+        y: f64,
+    },
+    ExtPin {
+        id: String,
+        on: bool,
+    },
+    /// An extension's pop-up tells its size.
+    PopupSize {
+        w: f64,
+        h: f64,
+    },
     /// The store's "Add" button was clicked: add the extension the tab's own address names.
     #[serde(rename = "storeAdd")]
     StoreAdd,

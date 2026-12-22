@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<html><head><meta charset="utf-8">
+<style>
+/*@THEME@*/
+</style>
+<style>
+  .row { display: flex; align-items: center; gap: 2px; }
+  .row .item { flex: 1; min-width: 0; }
+  .row .label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row img, .row .letter { width: 16px; height: 16px; flex: none; text-align: center; }
+  .pin[aria-pressed="true"] { color: var(--accent); }
+</style></head>
+<body class="popover" role="menu" aria-label="Extensions">
+<div id="list"></div>
+<div class="item" role="menuitem" tabindex="-1" id="manage"><i data-size="16" data-icon="extension"></i><span class="label">Manage extensions</span></div>
+<script>
+//@ICONS@
+</script>
+<script>
+fxIcons();
+const post = (m) => window.ipc.postMessage(JSON.stringify(m));
+const state = __STATE__;
+if (state.dark) document.documentElement.classList.add("dark");
+const list = document.getElementById("list");
+for (const x of state.items) {
+  const row = document.createElement("div"); row.className = "row";
+  const item = document.createElement("div"); item.className = "item"; item.tabIndex = -1; item.setAttribute("role", "menuitem");
+  const icon = document.createElement(x.icon ? "img" : "span"); if (x.icon) { icon.src = x.icon; icon.alt = ""; } else { icon.className = "letter"; icon.textContent = x.name[0]; }
+  const label = document.createElement("span"); label.className = "label"; label.textContent = x.name;
+  item.append(icon, label); item.onclick = () => post({ cmd: "extOpen", id: x.id });
+  const pin = document.createElement("button"); pin.className = "ibtn sm pin"; pin.innerHTML = fxIcon("pin", 16);
+  const show = () => { pin.setAttribute("aria-pressed", x.pinned); pin.title = x.pinned ? "Remove from the toolbar" : "Pin to the toolbar"; pin.setAttribute("aria-label", pin.title + ": " + x.name); };
+  pin.onclick = () => { x.pinned = !x.pinned; show(); post({ cmd: "extPin", id: x.id, on: x.pinned }); };
+  show(); row.append(item, pin); list.append(row);
+}
+document.getElementById("manage").onclick = () => post({ cmd: "shortcut", name: "extensions" });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") post({ cmd: "menuClose" }); });
+fxFitPopup();
+</script></body></html>

@@ -73,6 +73,9 @@
   #reader-btn.on { color: var(--accent); }
   #star { width: 28px; height: 28px; border-radius: var(--r-pill); }
   #star.on { color: var(--accent); }
+  #ext-pins { display: contents; }
+  #ext-pins img { width: 18px; height: 18px; }
+  #ext-btn[hidden] { display: none; }
   #star.on svg { fill: currentColor; }
   #star.fx-star svg { animation: fx-star var(--dur-gulp) var(--ease); }
   @keyframes fx-star { 40% { scale: 1.3; } }
@@ -349,6 +352,8 @@
       <button role="radio" data-engine="webview2">WebView2</button><button role="radio" data-engine="servo">Servo</button>
     </div>
     <button id="bead" aria-label="Bead blocker" title="Bead: ads and trackers blocked on this page"><i data-icon="bead" data-size="14"></i><span id="bead-label">Bead</span></button>
+    <span id="ext-pins"></span>
+    <button class="ibtn" id="ext-btn" aria-label="Extensions" aria-haspopup="menu" title="Extensions" hidden><i data-icon="extension"></i></button>
     <button class="ibtn" id="ts-btn" aria-label="Search tabs" aria-haspopup="dialog" title="Search tabs (Ctrl+Shift+A)"><i data-icon="tabSearch"></i></button>
     <button class="ibtn" id="dl-btn" aria-label="Downloads" title="Downloads (Ctrl+J)"><span class="ring" id="dl-ring"></span><i data-icon="download"></i><span class="badge" id="dl-badge"></span></button>
     <button class="ibtn" id="menu" aria-label="Menu" aria-haspopup="menu" title="Menu (Alt+F)"><i data-icon="menu"></i></button>
@@ -771,6 +776,19 @@
   $("home").onclick = () => post({ cmd: "home" });
   $("star").onclick = () => post({ cmd: "shortcut", name: "bookmark" });
   $("dl-btn").onclick = () => { const r = $("dl-btn").getBoundingClientRect(); post({ cmd: "downloadsPanel", x: r.right, y: r.bottom + 4 }); };
+  // Extensions: the pinned ones have a button; the puzzle piece lists all.
+  const under = (el) => { const r = el.getBoundingClientRect(); return { x: r.right, y: r.bottom + 6 }; };
+  $("ext-btn").onclick = () => post({ cmd: "extMenu", ...under($("ext-btn")) });
+  rb.extensions = (items) => {
+    $("ext-btn").hidden = !items.length;
+    $("ext-pins").replaceChildren(...items.filter((x) => x.pinned).sort((a, b) => a.at - b.at).map((x) => {
+      const b = document.createElement("button");
+      b.className = "ibtn"; b.title = x.name; b.setAttribute("aria-label", x.name); b.dataset.ext = x.id;
+      if (x.icon) { const i = document.createElement("img"); i.src = x.icon; i.alt = ""; i.draggable = false; b.append(i); } else b.textContent = x.name[0];
+      b.onclick = () => post({ cmd: "extOpen", id: x.id, ...under(b) });
+      return b;
+    }));
+  };
   $("ts-btn").onclick = () => post({ cmd: "shortcut", name: "searchTabs" });
   $("menu").onclick = () => { const r = $("menu").getBoundingClientRect(); post({ cmd: "menu", x: r.right, y: r.bottom + 4 }); };
   $("newtab").onclick = () => post({ cmd: "newTab" });

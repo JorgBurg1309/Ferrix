@@ -80,9 +80,9 @@ Links you open from other apps now open in Ferrix.
 ## Extensions
 
 Open an extension in the [Chrome Web Store](https://chromewebstore.google.com/) and click **Add to
-Chrome**. Ferrix shows what the extension can do and asks you first. You find your extensions under
-`ferrix://extensions`. Their toolbar buttons and pop-ups are not shown, so extensions that need them
-don't work yet, and they don't update by themselves.
+Chrome**. Ferrix shows what the extension can do and asks you first. The puzzle piece in the toolbar
+opens your extensions; pin the ones you use often. They don't update by themselves: add them again
+for a new version.
 
 ## Update
 

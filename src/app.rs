@@ -37,6 +37,10 @@ const FIND_JS: &str = include_str!("../ui/find.js");
 const MENU_HTML: &str = include_str!("../ui/menu.html");
 const MENU_W: f64 = 300.0;
 const TAB_MENU_HTML: &str = include_str!("../ui/tabmenu.html");
+const EXT_MENU_HTML: &str = include_str!("../ui/extmenu.html");
+/// Runs in an extension's pop-up: its size, and which tab is "the active one" (each page is a
+/// window of its own to the engine, so the pop-up would find itself).
+const EXT_POPUP_JS: &str = include_str!("../ui/extpopup.js");
 const TAB_MENU_W: f64 = 250.0;
 const TAB_MENU_H: f64 = 360.0;
 const PAGE_MENU_HTML: &str = include_str!("../ui/pagemenu.html");
@@ -1195,6 +1199,22 @@ impl App {
         height: f64,
         anchor_right: bool,
     ) {
+        self.open_popup_page(wid, Ok(html), x, y, width, height, anchor_right);
+    }
+
+    /// `open_popup` with a document of Ferrix (`Ok`), or a page of an extension: its address and a
+    /// script to run in it. An extension's page can only tell its size.
+    #[allow(clippy::too_many_arguments)]
+    fn open_popup_page(
+        &mut self,
+        wid: WindowId,
+        page: Result<String, (String, String)>,
+        x: f64,
+        y: f64,
+        width: f64,
+        height: f64,
+        anchor_right: bool,
+    ) {
         self.hide_hovercard(wid);
         self.hide_omni(wid);
         if self.dl_panel_open == Some(wid) {
@@ -1218,20 +1238,32 @@ impl App {
         let (web_context, private_context, envs) =
             (&mut self.web_context, &mut self.private_context, &self.envs);
         let popup = crate::float::Floating::new(owner, true, |host| {
-            Self::builder(web_context, private_context, envs, private)
+            let ours = page.is_ok();
+            let links = proxy.clone();
+            let builder = Self::builder(web_context, private_context, envs, private)
                 // Same for every webview: they share one engine environment (ferrix://extensions).
-                .with_browser_extensions_enabled(true)
-                .with_html(crate::float::mark_document(&html))
+                .with_browser_extensions_enabled(true);
+            match page {
+                Ok(html) => builder.with_html(crate::float::mark_document(&html)),
+                Err((url, js)) => builder.with_url(url).with_initialization_script(js),
+            }
                 .with_ipc_handler(move |req| {
-                    let _ = proxy.send_event(UserEvent::PopupIpc {
-                        window: wid,
-                        body: req.into_body(),
-                    });
+                    let body = req.into_body();
+                    if ours || matches!(Msg::parse(&body), Some((Msg::PopupSize { .. }, _))) {
+                        let _ = proxy.send_event(UserEvent::PopupIpc { window: wid, body });
+                    }
                 })
                 .with_navigation_handler(|url| {
                     !(url.starts_with("http") || url.starts_with("file"))
                 })
-                .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+                .with_new_window_req_handler(move |url, _| {
+                    // A link in an extension's pop-up opens in a tab.
+                    if !ours && url.starts_with("http") {
+                        let body = json!({"cmd": "openUrl", "url": url, "newTab": true}).to_string();
+                        let _ = links.send_event(UserEvent::ChromeIpc { window: wid, body });
+                    }
+                    NewWindowResponse::Deny
+                })
                 .with_browser_accelerator_keys(false)
                 .with_default_context_menus(false)
                 .with_hotkeys_zoom(false)
@@ -1275,6 +1307,62 @@ impl App {
             return;
         }
         p.place(sf, x, y, width, height);
+    }
+
+    /// The installed extensions for the toolbar and its list; none in private windows.
+    fn extension_items(&self, wid: WindowId) -> serde_json::Value {
+        if self.is_private(wid) {
+            return json!([]);
+        }
+        let s = &self.profile(false).settings;
+        let items = s.extension_folders.iter().filter_map(|(id, dir)| {
+            let b = crate::extension_store::button(std::path::Path::new(dir))?;
+            Some(json!({"id": id, "name": b.name, "icon": b.icon,
+                "pinned": s.pinned_extensions.contains(id),
+                "at": s.pinned_extensions.iter().position(|p| p == id)}))
+        });
+        items.collect()
+    }
+
+    fn push_extensions(&mut self) {
+        let all: Vec<WindowId> = self.windows.keys().copied().collect();
+        for wid in all {
+            let items = self.extension_items(wid);
+            if let Some(w) = self.windows.get_mut(&wid) {
+                w.chrome_js(js_call("rb.extensions", &items));
+            }
+        }
+    }
+
+    /// Open an extension's pop-up under its toolbar button (`at`: right edge and top).
+    fn open_extension(&mut self, wid: WindowId, id: &str, at: Option<(f64, f64)>) {
+        let Some(w) = self.windows.get(&wid).filter(|w| !w.private) else {
+            return;
+        };
+        let was_open = w.popup.is_some()
+            || w.popup_closed_at
+                .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(300));
+        let page = w.active_tab().map(|t| t.url.clone()).unwrap_or_default();
+        let width = w.window.inner_size().to_logical::<f64>(w.window.scale_factor()).width;
+        self.close_menu(wid);
+        // A second click on the button closes it.
+        if at.is_some() && was_open {
+            return;
+        }
+        let folder = self.profile(false).settings.extension_folders.get(id);
+        let Some(b) =
+            folder.and_then(|f| crate::extension_store::button(std::path::Path::new(f)))
+        else {
+            return;
+        };
+        let Some(popup) = b.popup else {
+            self.notice(wid, &format!("{} works by itself: it has nothing to open", b.name));
+            return;
+        };
+        let url = crate::extensions::page_url(id, &popup);
+        let js = EXT_POPUP_JS.replace("__PAGE__", &json!(page).to_string());
+        let (x, y) = at.unwrap_or((width - 90.0, 44.0));
+        self.open_popup_page(wid, Err((url, js)), x, y, 380.0, 420.0, true);
     }
 
     /// Give the keyboard back to the active page (after a popup that belongs to it).
@@ -3827,6 +3915,24 @@ impl App {
                 }
                 Some((Msg::MenuClose, _)) => self.close_menu(window),
                 Some((Msg::PopupHeight { h }, _)) => self.fit_popup_height(window, h),
+                Some((Msg::PopupSize { w, h }, _)) => {
+                    // Chrome's largest pop-up; the right edge stays where it is.
+                    if let Some(win) = self.windows.get(&window)
+                        && let Some(p) = win.popup.as_ref()
+                    {
+                        let (x, y, old, _) = p.rect();
+                        let w = w.ceil().clamp(120.0, 800.0);
+                        let h = h.ceil().clamp(40.0, 600.0);
+                        p.place(win.window.scale_factor(), (x + old - w).max(0.0), y, w, h);
+                    }
+                }
+                Some((m @ (Msg::ExtOpen { .. } | Msg::ExtPin { .. }), _)) => {
+                    self.handle_msg(target, window, None, m);
+                }
+                Some((Msg::Shortcut { name }, _)) if name == "extensions" => {
+                    self.close_menu(window);
+                    self.shortcut(target, window, &name);
+                }
                 Some((
                     m @ (Msg::GroupAction { .. }
                     | Msg::TabSearchQuery { .. }
@@ -4052,6 +4158,7 @@ impl App {
                     Err(e) => json!({"type": "extensionAdded", "ok": false, "error": e}),
                 };
                 self.extension_answer(tab, msg);
+                self.push_extensions();
             }
             UserEvent::ExtensionChanged { tab, ok } => {
                 if !ok {
@@ -5869,6 +5976,7 @@ impl App {
                         let _ = w.chrome.evaluate_script(&js);
                     }
                 }
+                self.push_extensions();
                 let pending = self
                     .windows
                     .get_mut(&wid)
@@ -6387,6 +6495,33 @@ impl App {
                 }
                 self.bookmarks_changed(private);
             }
+            Msg::ExtOpen { id, x, y } if from_tab.is_none() => {
+                self.open_extension(wid, &id, x.map(|x| (x, y)));
+            }
+            Msg::ExtPin { id, on } if from_tab.is_none() => {
+                let pins = &mut self.profile_mut(false).settings.pinned_extensions;
+                pins.retain(|p| *p != id);
+                if on {
+                    pins.push(id);
+                }
+                self.profile(false).save_settings();
+                self.push_extensions();
+            }
+            Msg::ExtMenu { x, y } if from_tab.is_none() => {
+                let Some(w) = self.windows.get(&wid) else {
+                    return;
+                };
+                let recent = std::time::Duration::from_millis(300);
+                if w.popup.is_some() || w.popup_closed_at.is_some_and(|t| t.elapsed() < recent) {
+                    self.close_menu(wid);
+                    return;
+                }
+                let state = json!({"items": self.extension_items(wid), "dark": self.is_dark(wid)});
+                // (`</script>` in a name must not end the script.)
+                let state = state.to_string().replace('<', "\\u003c");
+                let html = crate::internal_pages::compose(EXT_MENU_HTML).replace("__STATE__", &state);
+                self.open_popup(wid, html, x, y, 280.0, 120.0, true);
+            }
             Msg::StoreAdd => {
                 // The id comes from the tab's own address, never from the message.
                 let id = from_tab
@@ -6585,7 +6720,9 @@ impl App {
                         .settings
                         .extension_folders
                         .remove(&id);
+                    self.profile_mut(false).settings.pinned_extensions.retain(|p| *p != id);
                     self.profile(false).save_settings();
+                    self.push_extensions();
                 }
                 if let Some(tab) = from_tab {
                     let proxy = self.proxy.clone();

@@ -185,6 +185,58 @@ fn name(dir: &Path, m: &Value) -> String {
     translated().unwrap_or_else(|| name.to_string())
 }
 
+/// An extension's toolbar button.
+pub struct Button {
+    pub name: String,
+    /// `data:` address of its icon.
+    pub icon: Option<String>,
+    /// The page of its pop-up.
+    pub popup: Option<String>,
+}
+
+pub fn button(dir: &Path) -> Option<Button> {
+    let text = std::fs::read_to_string(dir.join("manifest.json")).ok()?;
+    let m: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    let action = ["action", "browser_action", "page_action"]
+        .iter()
+        .find_map(|k| m.get(k))
+        .unwrap_or(&Value::Null);
+    // One picture, or by size: the smallest that is sharp at 200%, else the largest.
+    let pick = |v: &Value| -> Option<String> {
+        if let Some(s) = v.as_str() {
+            return Some(s.to_string());
+        }
+        let mut sizes: Vec<(u32, &str)> = v
+            .as_object()?
+            .iter()
+            .filter_map(|(k, p)| Some((k.parse().ok()?, p.as_str()?)))
+            .collect();
+        sizes.sort_unstable();
+        let best = sizes.iter().find(|(n, _)| *n >= 32).or(sizes.last())?;
+        Some(best.1.to_string())
+    };
+    let icon = pick(&m["icons"])
+        .or_else(|| pick(&action["default_icon"]))
+        .and_then(|p| {
+            let p = Path::new(p.trim_start_matches('/')).to_path_buf();
+            let inside = p.components().all(|c| matches!(c, std::path::Component::Normal(_)));
+            let kind = match p.extension()?.to_str()? {
+                "svg" => "svg+xml",
+                "jpg" => "jpeg",
+                k => k,
+            };
+            let bytes = std::fs::read(dir.join(&p)).ok().filter(|_| inside)?;
+            let data = base64::engine::general_purpose::STANDARD.encode(bytes);
+            Some(format!("data:image/{kind};base64,{data}"))
+        });
+    let popup = action["default_popup"].as_str().filter(|p| !p.is_empty());
+    Some(Button {
+        name: name(dir, &m),
+        icon,
+        popup: popup.map(str::to_string),
+    })
+}
+
 fn asks(m: &Value) -> Vec<String> {
     let list = |v: &Value| -> Vec<String> {
         let texts = v.as_array().into_iter().flatten().filter_map(Value::as_str);
@@ -333,6 +385,21 @@ mod tests {
         assert!(!root.join(&id).exists() && root.exists());
         let theme = package(b"k", &[("manifest.json", r#"{"version":"1","theme":{}}"#)]);
         assert!(unpack(&theme, &id_of(b"k"), &root).unwrap_err().contains("themes"));
+    }
+
+    #[test]
+    fn toolbar_button() {
+        let tmp = TempDir::new("extbtn");
+        std::fs::create_dir_all(tmp.0.join("i")).unwrap();
+        std::fs::write(tmp.0.join("i/b.png"), "png").unwrap();
+        let write = |t: &str| std::fs::write(tmp.0.join("manifest.json"), t).unwrap();
+        write(r#"{"name":"A","icons":{"16":"i/a.png","48":"/i/b.png","128":"i/c.png"},"action":{"default_popup":"p.html"}}"#);
+        let b = button(&tmp.0).unwrap();
+        assert_eq!((b.name.as_str(), b.popup.as_deref()), ("A", Some("p.html")));
+        assert_eq!(b.icon.unwrap(), "data:image/png;base64,cG5n");
+        write(r#"{"name":"A","icons":{"48":"../secret.png"}}"#);
+        let b = button(&tmp.0).unwrap();
+        assert!(b.icon.is_none() && b.popup.is_none());
     }
 
     #[test]
