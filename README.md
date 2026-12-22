@@ -5,7 +5,7 @@
 <p align="center">A calm, private web browser for Windows and Android. Filters the noise.</p>
 
 <p align="center">
-  <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/v0.9.1/Ferrix-Setup-0.9.1.exe"><img src="docs/images/download.svg" width="300" height="52" alt="Download Ferrix for Windows"></a>
+  <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/v0.9.2/Ferrix-Setup-0.9.2.exe"><img src="docs/images/download.svg" width="300" height="52" alt="Download Ferrix for Windows"></a>
   <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/v0.9.0/Ferrix-0.9.0.apk"><img src="docs/images/download-android.svg" width="300" height="52" alt="Download Ferrix for Android"></a>
 </p>
 
@@ -18,7 +18,7 @@ Both downloads are on the [latest release](https://github.com/JorgBurg1309/Ferri
 
 **Windows**
 
-1. Click **Download Ferrix for Windows** above and open `Ferrix-Setup-0.9.1.exe`.
+1. Click **Download Ferrix for Windows** above and open `Ferrix-Setup-0.9.2.exe`.
 2. If Windows shows "Windows protected your PC", click **More info**, then **Run anyway**. Windows
    shows this because the installer is not code-signed yet.
 3. If asked, choose **Install for me only**. Then click **Install** and **Finish**, and open Ferrix
@@ -68,6 +68,26 @@ Links you open from other apps now open in Ferrix.
      **Export Bookmarks to HTML**.
 2. In Ferrix, open the menu and choose **Bookmarks** (Ctrl+Shift+O).
 3. Click **Import…** and pick the file you saved.
+
+## Bring your passwords
+
+1. In your old browser, export your passwords as a CSV file. In Chrome, open
+   `chrome://password-manager/settings` and choose **Download file** next to **Export passwords**.
+2. In Ferrix, open **Settings** > **Passwords and autofill**, click **Import…** and pick the file.
+3. Close Ferrix and open it again: the passwords are added when it starts.
+4. Delete the CSV file. Anyone who opens it can read your passwords.
+
+## Extensions
+
+Open an extension in the [Chrome Web Store](https://chromewebstore.google.com/) and click **Add to
+Chrome**. Ferrix shows what the extension can do and asks you first. You find your extensions under
+`ferrix://extensions`. Their toolbar buttons and pop-ups are not shown, so extensions that need them
+don't work yet, and they don't update by themselves.
+
+## Update
+
+Open **Settings** > **About** and click **Check for updates**. If there is a new version, Ferrix
+downloads it, closes to install it, and opens again.
 
 ## Uninstall
 
@@ -171,7 +191,9 @@ suggestions work the same way as on Windows: addresses are never sent, and priva
 nothing. There is no switch to turn them off yet. Pages are drawn by Android System WebView, made
 by Google, which checks sites with Google Safe Browsing.
 
-Ferrix itself does not send usage data, crash reports or anything else to its makers. The ad
+Ferrix itself does not send usage data, crash reports or anything else to its makers. It looks for a
+new version only when you click **Check for updates**, on GitHub. Extensions you add come from
+Google's Chrome Web Store, and follow their makers' rules. The ad
 and tracker lists come with Ferrix and are updated with new versions; Ferrix does not download
 them. You can also ask sites not to track you in Settings > **Privacy and security**. This is off
 by default, and sites decide whether to honor it.

@@ -3,7 +3,7 @@ members = [".", "crates/ferrix-core", "crates/ferrix-android"]
 
 [package]
 name = "ferrix"
-version = "0.9.1"
+version = "0.9.2"
 edition = "2024"
 license = "GPL-3.0-or-later"
 
