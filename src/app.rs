@@ -814,6 +814,7 @@ impl App {
             chrome_ready: false,
             pending_tabs: Vec::new(),
             show_bookmarks_bar: self.profile(private).settings.show_bookmarks_bar,
+            bookmarks_bar_laid_out: Default::default(),
             pending_chrome_js: Vec::new(),
             popup: None,
             popup_closed_at: None,
@@ -3246,6 +3247,10 @@ impl App {
         let Some(w) = self.windows.get(&wid) else {
             return;
         };
+        // Going to or from a new tab can show or hide the bookmarks bar.
+        if w.bookmarks_bar_laid_out.get() != w.bookmarks_bar_visible() {
+            w.layout();
+        }
         let private = w.private;
         let profile = self.profile(private);
         let active = w.active_tab();
@@ -3268,7 +3273,7 @@ impl App {
             "bookmarks": profile.bookmarks.items().iter().map(|b| json!({
                 "id": b.id, "title": b.title, "url": url_util::real_to_display(&b.url), "favicon": b.favicon,
             })).collect::<Vec<_>>(),
-            "showBookmarksBar": w.show_bookmarks_bar,
+            "showBookmarksBar": w.bookmarks_bar_visible(),
             "private": private,
             "dark": self.is_dark(wid),
             "engineName": profile.settings.search_engine.name(),

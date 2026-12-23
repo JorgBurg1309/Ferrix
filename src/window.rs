@@ -150,7 +150,10 @@ pub struct BrowserWindow {
     /// Pages to open once the browser UI is ready (the startup window when its first tab uses
     /// Servo: Servo starts on the UI thread and would hold the UI up).
     pub pending_tabs: Vec<String>,
+    /// The setting; new tabs show the bar either way (`bookmarks_bar_visible`).
     pub show_bookmarks_bar: bool,
+    /// Whether the last `layout` left room for the bookmarks bar.
+    pub bookmarks_bar_laid_out: std::cell::Cell<bool>,
     /// Script calls queued until the chrome webview reports ready.
     pub pending_chrome_js: Vec<String>,
     /// The ⋮ menu popup, when open.
@@ -201,6 +204,13 @@ pub fn backdrop_rgb(dark: bool, private: bool) -> (u8, u8, u8) {
 }
 
 impl BrowserWindow {
+    pub fn bookmarks_bar_visible(&self) -> bool {
+        self.show_bookmarks_bar
+            || self
+                .active_tab()
+                .is_some_and(|t| url_util::real_to_display(&t.url) == url_util::NEW_TAB_URL)
+    }
+
     pub fn chrome_height(&self) -> f64 {
         if self.fullscreen {
             return 0.0;
@@ -209,7 +219,7 @@ impl BrowserWindow {
         if !self.vertical_tabs {
             h += SHELF_H;
         }
-        if self.show_bookmarks_bar {
+        if self.bookmarks_bar_visible() {
             h += BOOKMARKS_BAR_H;
         }
         if self.find.open {
@@ -282,6 +292,7 @@ impl BrowserWindow {
 
     /// Position the chrome and all tab webviews for the current window size.
     pub fn layout(&self) {
+        self.bookmarks_bar_laid_out.set(self.bookmarks_bar_visible());
         let _ = self.chrome.set_bounds(self.chrome_rect());
         let _ = self.chrome.set_visible(!self.fullscreen);
         self.clip_chrome();
