@@ -9,8 +9,8 @@
   <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/android-v0.9.1/Ferrix-0.9.1.apk"><img src="docs/images/download-android.svg" width="300" height="52" alt="Download Ferrix for Android"></a>
 </p>
 
-<p align="center">Version 0.9 · Windows: about 34 MB, Windows 10 and 11, 64-bit<br>
-Android: about 44 MB, Android 8 or newer, 64-bit ARM</p>
+<p align="center">Windows: version 0.9.3, about 34 MB, Windows 10 and 11, 64-bit<br>
+Android: version 0.9.1, about 44 MB, Android 8 or newer, 64-bit ARM</p>
 
 ## Download & install
 
@@ -44,7 +44,12 @@ Both downloads are on the [latest release](https://github.com/JorgBurg1309/Ferri
 - **Light and dark mode.** Ferrix follows Windows, or you pick one.
 - **Private windows.** Their history, cookies and other data are gone once you close them. Files
   you download stay.
-- **Your bookmarks from your old browser,** brought over from a bookmarks file.
+- **Extensions from the Chrome Web Store,** with the ones you use often pinned to the toolbar
+  (Windows).
+- **Your bookmarks and passwords from your old browser,** brought over from a file (passwords on
+  Windows only).
+- **Your phone and PC in step,** without an account: see
+  [Sync your phone and PC](#sync-your-phone-and-pc).
 - **Servo, an optional second engine.** It is experimental: you can try it on any tab, and switch
   back with one click.
 
@@ -71,6 +76,8 @@ Links you open from other apps now open in Ferrix.
 
 ## Bring your passwords
 
+On Windows:
+
 1. In your old browser, export your passwords as a CSV file. In Chrome, open
    `chrome://password-manager/settings` and choose **Download file** next to **Export passwords**.
 2. In Ferrix, open **Settings** > **Passwords and autofill**, click **Import…** and pick the file.
@@ -79,7 +86,7 @@ Links you open from other apps now open in Ferrix.
 
 ## Extensions
 
-Open an extension in the [Chrome Web Store](https://chromewebstore.google.com/) and click **Add to
+On Windows, open an extension in the [Chrome Web Store](https://chromewebstore.google.com/) and click **Add to
 Chrome**. Ferrix shows what the extension can do and asks you first. The puzzle piece in the toolbar
 opens your extensions; pin the ones you use often. They don't update by themselves: add them again
 for a new version.
@@ -112,11 +119,12 @@ again if you reinstall it. To remove them later, delete that folder.
 The same Bead blocker, bookmarks and sunset new tab page, made for your phone:
 
 - **The address bar sits at the bottom,** in reach of your thumb, and hides while you scroll.
-  Swipe on it to switch tabs, or move it to the top in Settings. The + next to it opens a new tab.
+  Swipe on it to switch tabs, or move it to the top in Settings >
+  **Appearance**. The + next to it opens a new tab.
 - **On a foldable or tablet,** Ferrix spreads out like on your PC: the address bar on top and your
   tabs in a row below it.
 - **Tabs as cards** with a picture of each page. Swipe a card away to close it; groups show as
-  a stack you can open. Long-press to select several tabs, then group, bookmark or close them
+  a stack you can open, or hold and drag to another place. Long-press to select several tabs, then group, bookmark or close them
   (with Undo).
 - **Private tabs** keep no history, and their cookies are deleted when you close the last one.
 - **Bead per site,** bookmarks, history, find in page, downloads and a desktop site switch in
@@ -127,9 +135,9 @@ The same Bead blocker, bookmarks and sunset new tab page, made for your phone:
 
 To install it, see [Download & install](#download--install) at the top.
 
-To make Ferrix your default browser, open its menu, choose **Settings** and tap
+To make Ferrix your default browser, open its menu, choose **Settings** > **General** and tap
 **Make Ferrix the default browser**. To bring your bookmarks over, copy the bookmarks file from
-your old browser (see above) to the phone, then tap **Import bookmarks** in Settings.
+your old browser (see above) to the phone, then tap **Import bookmarks** on that same page.
 
 To uninstall, press and hold the Ferrix icon and choose **Uninstall**. This also deletes its
 history, bookmarks and settings.
@@ -183,7 +191,7 @@ What leaves your PC, besides the pages you visit:
 - **Search suggestions.** While you type in the address bar or the new tab search box, what you
   type is sent to your search engine (DuckDuckGo unless you choose another) to get suggestions.
   Text that looks like a web address, such as `example.com`, is not sent.
-  Turn this off in Settings > **Search** > **Search suggestions**.
+  Turn this off in Settings > **General** > **Search suggestions**.
 - **Microsoft's safety checks.** Ferrix uses the web engine built into Windows, made by Microsoft.
   Like in Microsoft Edge, Microsoft Defender SmartScreen checks sites and downloads, and your
   Windows privacy settings for diagnostic data apply to it.
@@ -195,7 +203,7 @@ nothing. There is no switch to turn them off yet. Pages are drawn by Android Sys
 by Google, which checks sites with Google Safe Browsing.
 
 Ferrix itself does not send usage data, crash reports or anything else to its makers. It looks for a
-new version only when you click **Check for updates**, on GitHub. Extensions you add come from
+new version, on GitHub, only when you click **Check for updates** (**Check** on Android). Extensions you add come from
 Google's Chrome Web Store, and follow their makers' rules. The ad
 and tracker lists come with Ferrix and are updated with new versions; Ferrix does not download
 them. You can also ask sites not to track you in Settings > **Privacy and security**. This is off
@@ -203,7 +211,7 @@ by default, and sites decide whether to honor it.
 
 ## Need help?
 
-In Ferrix, open **Settings** > **About** > **Report a problem**, or go straight to
+In Ferrix, open **Settings** > **About** (**About Ferrix** on Android) > **Report a problem**, or go straight to
 [report a problem on GitHub](https://github.com/JorgBurg1309/Ferrix/issues/new/choose). Say which
 device you use and what happened, step by step. Ideas are welcome there too.
 
