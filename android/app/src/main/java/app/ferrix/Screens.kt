@@ -1,6 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.ferrix
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.material.icons.outlined.Devices
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.outlined.Shield
 import android.content.Intent
 import android.provider.Settings
 import android.text.format.DateUtils
@@ -315,6 +328,15 @@ private fun Choice(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+private val SettingsPage.icon
+    get() = when (this) {
+        SettingsPage.General -> Icons.Outlined.Settings
+        SettingsPage.Appearance -> Icons.Outlined.Palette
+        SettingsPage.Privacy -> Icons.Outlined.Shield
+        SettingsPage.Devices -> Icons.Outlined.Devices
+        SettingsPage.About -> Icons.Outlined.Info
+    }
+
 @Composable
 fun SettingsScreen(b: Browser) {
     val ctx = LocalContext.current
@@ -331,86 +353,122 @@ fun SettingsScreen(b: Browser) {
         val ok = runCatching { ctx.contentResolver.openOutputStream(uri)?.use { it.write(b.core.exportBookmarks().toByteArray()) } }.isSuccess
         Toast.makeText(ctx, if (ok) "Bookmarks exported" else "Couldn't write the file", Toast.LENGTH_SHORT).show()
     }
-    Page(b, "Settings") { mod ->
-        Column(mod.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
-            Section("Search engine")
-            for (e in searchEngines()) Choice(e.name, prefs.engine == e.id) { prefs.engine = e.id }
-
-            Section("Bead")
-            ListItem(
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text("Block ads and trackers") },
-                supportingContent = { Text("EasyList and EasyPrivacy, built in") },
-                trailingContent = { Switch(prefs.bead, onCheckedChange = null) },
-                modifier = Modifier.selectable(prefs.bead, role = Role.Switch) { b.setBead(!prefs.bead) }.testTag("beadSwitch"),
-            )
-            for (site in prefs.beadAllowed.sorted()) {
-                ListItem(
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    headlineContent = { Text(site) },
-                    supportingContent = { Text("Bead is off here") },
-                    trailingContent = { IconButton(onClick = { b.core.allowSite(false, site, false); b.core.allowSite(true, site, false); prefs.beadAllowed -= site }) { Icon(Icons.Outlined.Delete, "Turn Bead back on for $site") } },
-                )
-            }
-
-            Section("Theme")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                val themes = listOf("system" to "System", "light" to "Light", "dark" to "Dark")
-                themes.forEachIndexed { i, (id, label) ->
-                    SegmentedButton(prefs.theme == id, { prefs.theme = id }, SegmentedButtonDefaults.itemShape(i, themes.size), icon = {}) { Text(label) }
+    // A page slides in over the list and back out, a short way.
+    AnimatedContent(
+        b.settingsPage,
+        transitionSpec = {
+            val way = if (targetState == null) -1 else 1
+            if (b.reduceMotion) EnterTransition.None togetherWith ExitTransition.None
+            else (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { way * it / 12 }) togetherWith fadeOut(tween(90))
+        },
+        label = "settings",
+    ) { page ->
+        Page(b, page?.title ?: "Settings", onBack = { b.up() }) { mod ->
+            Column(mod.verticalScroll(rememberScrollState()).navigationBarsPadding()) {
+                when (page) {
+                    null -> for (p in SettingsPage.entries) {
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            leadingContent = { Icon(p.icon, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                            headlineContent = { Text(p.title) },
+                            supportingContent = { Text(p.summary) },
+                            modifier = Modifier.clickable { b.settingsPage = p }.testTag("settings${p.name}"),
+                        )
+                    }
+                    SettingsPage.General -> {
+                        Section("Search engine")
+                        for (e in searchEngines()) Choice(e.name, prefs.engine == e.id) { prefs.engine = e.id }
+                        Section("Default browser")
+                        ListItem(
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            headlineContent = { Text("Make Ferrix the default browser") },
+                            supportingContent = { Text("Opens Android's default apps settings") },
+                            modifier = Modifier.clickable { runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } },
+                        )
+                        Section("Bookmarks")
+                        ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text("Import bookmarks") }, supportingContent = { Text("From an HTML file other browsers export") }, modifier = Modifier.clickable { import.launch(arrayOf("text/html")) })
+                        ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text("Export bookmarks") }, modifier = Modifier.clickable { export.launch("bookmarks.html") })
+                    }
+                    SettingsPage.Appearance -> {
+                        Section("Theme")
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                            val themes = listOf("system" to "System", "light" to "Light", "dark" to "Dark")
+                            themes.forEachIndexed { i, (id, label) ->
+                                SegmentedButton(prefs.theme == id, { prefs.theme = id }, SegmentedButtonDefaults.itemShape(i, themes.size), icon = {}) { Text(label) }
+                            }
+                        }
+                        Section("Address bar")
+                        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                            SegmentedButton(!prefs.barTop, { prefs.barTop = false }, SegmentedButtonDefaults.itemShape(0, 2), icon = {}) { Text("Bottom") }
+                            SegmentedButton(prefs.barTop, { prefs.barTop = true }, SegmentedButtonDefaults.itemShape(1, 2), Modifier.testTag("barTop"), icon = {}) { Text("Top") }
+                        }
+                        if (isWide()) {
+                            Text(
+                                "On this wide screen it is always on top, with the tabs below it",
+                                Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                    SettingsPage.Privacy -> {
+                        Section("Bead")
+                        ListItem(
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            headlineContent = { Text("Block ads and trackers") },
+                            supportingContent = { Text("EasyList and EasyPrivacy, built in") },
+                            trailingContent = { Switch(prefs.bead, onCheckedChange = null) },
+                            modifier = Modifier.selectable(prefs.bead, role = Role.Switch) { b.setBead(!prefs.bead) }.testTag("beadSwitch"),
+                        )
+                        for (site in prefs.beadAllowed.sorted()) {
+                            ListItem(
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                headlineContent = { Text(site) },
+                                supportingContent = { Text("Bead is off here") },
+                                trailingContent = { IconButton(onClick = { b.core.allowSite(false, site, false); b.core.allowSite(true, site, false); prefs.beadAllowed -= site }) { Icon(Icons.Outlined.Delete, "Turn Bead back on for $site") } },
+                            )
+                        }
+                        Section("Browsing data")
+                        ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text("Clear browsing data") }, modifier = Modifier.clickable { clearing = true })
+                    }
+                    SettingsPage.Devices -> {
+                        DevicesSection(b)
+                    }
+                    SettingsPage.About -> {
+                        val updater = b.updater
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            headlineContent = { Text("Updates") },
+                            supportingContent = { Text(updater.text, Modifier.testTag("updateStatus")) },
+                            trailingContent = {
+                                TextButton(onClick = { if (updater.found == null) updater.check() else updater.install() }, Modifier.testTag("update"), enabled = !updater.busy) {
+                                    Text(if (updater.found == null) "Check" else "Update")
+                                }
+                            },
+                        )
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            headlineContent = { Text("Open-source licenses") },
+                            supportingContent = { Text("The software Ferrix is built from") },
+                            modifier = Modifier.clickable { b.screen = Screen.Licenses }.testTag("licenses"),
+                        )
+                        ListItem(
+                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                            headlineContent = { Text("Report a problem") },
+                            supportingContent = { Text("Opens a new issue on GitHub") },
+                            modifier = Modifier.clickable { b.newTab(REPORT_URL) }.testTag("reportProblem"),
+                        )
+                        HorizontalDivider(Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
+                        Text(
+                            "Ferrix ${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName} for Android. Free software under the " +
+                                "GNU General Public License, version 3 or later. This program comes with ABSOLUTELY NO WARRANTY.",
+                            Modifier.padding(16.dp).testTag("aboutText"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
             }
-
-            Section("Address bar")
-            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                SegmentedButton(!prefs.barTop, { prefs.barTop = false }, SegmentedButtonDefaults.itemShape(0, 2), icon = {}) { Text("Bottom") }
-                SegmentedButton(prefs.barTop, { prefs.barTop = true }, SegmentedButtonDefaults.itemShape(1, 2), Modifier.testTag("barTop"), icon = {}) { Text("Top") }
-            }
-            if (isWide()) {
-                Text(
-                    "On this wide screen it is always on top, with the tabs below it",
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-
-            Section("Browsing data")
-            ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text("Clear browsing data") }, modifier = Modifier.clickable { clearing = true })
-            ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text("Import bookmarks") }, supportingContent = { Text("From an HTML file other browsers export") }, modifier = Modifier.clickable { import.launch(arrayOf("text/html")) })
-            ListItem(colors = ListItemDefaults.colors(containerColor = Color.Transparent), headlineContent = { Text("Export bookmarks") }, modifier = Modifier.clickable { export.launch("bookmarks.html") })
-
-            Section("Devices")
-            DevicesSection(b)
-
-            Section("Default browser")
-            ListItem(
-                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text("Make Ferrix the default browser") },
-                supportingContent = { Text("Opens Android's default apps settings") },
-                modifier = Modifier.clickable { runCatching { ctx.startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS)) } },
-            )
-            Section("About")
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text("Open-source licenses") },
-                supportingContent = { Text("The software Ferrix is built from") },
-                modifier = Modifier.clickable { b.screen = Screen.Licenses }.testTag("licenses"),
-            )
-            ListItem(
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                headlineContent = { Text("Report a problem") },
-                supportingContent = { Text("Opens a new issue on GitHub") },
-                modifier = Modifier.clickable { b.newTab(REPORT_URL) }.testTag("reportProblem"),
-            )
-            HorizontalDivider(Modifier.padding(top = 16.dp), color = MaterialTheme.colorScheme.outlineVariant)
-            Text(
-                "Ferrix ${ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName} for Android. Free software under the " +
-                    "GNU General Public License, version 3 or later. This program comes with ABSOLUTELY NO WARRANTY.",
-                Modifier.padding(16.dp).testTag("aboutText"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-            )
         }
     }
     if (clearing) ClearDialog(b) { clearing = false }

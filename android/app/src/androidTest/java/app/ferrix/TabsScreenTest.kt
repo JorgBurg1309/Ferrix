@@ -275,8 +275,78 @@ class TabsScreenTest {
     }
 
     @Test
+    fun settingsArePages() {
+        rule.runOnUiThread { b.openSettings() }
+        rule.onAllNodesWithTag("beadSwitch").assertCountEquals(0)
+        for ((page, inside) in listOf("General" to "Search engine", "Appearance" to "Theme", "Privacy" to "Bead", "Devices" to "Scan the code", "About" to "Updates")) {
+            rule.onNodeWithTag("settings$page").performClick()
+            rule.waitForIdle()
+            rule.onNodeWithText(inside).assertExists()
+            // Back goes to the list first, then to the page.
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+            rule.waitForIdle()
+            rule.onNodeWithTag("settingsGeneral").assertExists()
+        }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitForIdle()
+        assertEquals(Screen.Browser, b.screen)
+    }
+
+    /** Long-press the group's stack and move it over the last card: the group goes after it. */
+    @Test
+    fun aGroupCanBeDragged() {
+        val order = { b.tabs.joinToString("") { if (it.group.isEmpty()) "-" else "R" } }
+        assertEquals("RR-", order())
+        val from = rule.onNodeWithTag("groupStack").fetchSemanticsNode().boundsInRoot.center
+        val to = rule.onAllNodesWithTag("tabCard").onFirst().fetchSemanticsNode().boundsInRoot.center
+        rule.onNodeWithTag("groupStack").performTouchInput {
+            down(center)
+            advanceEventTime(900)
+            for (i in 1..10) moveBy((to - from) / 10f)
+            up()
+        }
+        rule.waitForIdle()
+        assertEquals("-RR", order())
+        rule.runOnUiThread { b.moveGroup("Research", listOf(b.tabs.first())) }
+        assertEquals("RR-", order())
+        // Still a long press without a move: select.
+        rule.onNodeWithTag("groupStack").performTouchInput { longClick() }
+        rule.onNodeWithTag("exitSelect").assertExists()
+    }
+
+    @Test
+    fun fullscreenVideoHidesTheSystemBars() {
+        val visible = {
+            androidx.core.view.ViewCompat.getRootWindowInsets(rule.activity.window.decorView)!!
+                .isVisible(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+        }
+        rule.runOnUiThread { b.screen = Screen.Browser }
+        rule.waitUntil(5_000) { visible() }
+        rule.runOnUiThread { b.customView = android.view.View(rule.activity) }
+        rule.waitUntil(5_000) { !visible() }
+        rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }
+        rule.waitUntil(5_000) { visible() }
+    }
+
+    /** Against the newest release: its app downloads and its checksum fits (needs the network). */
+    @Test
+    fun updateDownloadsAndChecksOut() {
+        val u = b.updater
+        rule.runOnUiThread { b.openSettings(SettingsPage.About); u.check("0.0.1") }
+        rule.waitUntil(30_000) { u.found != null }
+        rule.onNodeWithTag("updateStatus", useUnmergedTree = true).assertTextContains("is ready to download", substring = true)
+        val file = u.download(u.found!!)
+        assertTrue(file.length() > 1_000_000)
+        val wrong = u.found!!.copy(url = u.found!!.sums)
+        assertTrue(runCatching { u.download(wrong) }.exceptionOrNull()!!.message!!.contains("damaged"))
+        rule.runOnUiThread { u.check("99.0.0") }
+        rule.waitUntil(30_000) { !u.busy }
+        assertEquals("You have the newest version", u.text)
+    }
+
+    @Test
     fun licensesScreen() {
-        rule.runOnUiThread { b.screen = Screen.Settings }
+        rule.runOnUiThread { b.openSettings(SettingsPage.About) }
         rule.onNodeWithTag("licenses").performScrollTo().performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithTag("licenseRow").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("ABSOLUTELY NO WARRANTY", substring = true).assertExists()
@@ -298,7 +368,7 @@ class TabsScreenTest {
     fun pairingScannerIsUprightWithASquareFrame() {
         val inst = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         inst.uiAutomation.grantRuntimePermission(rule.activity.packageName, android.Manifest.permission.CAMERA)
-        rule.runOnUiThread { b.screen = Screen.Settings }
+        rule.runOnUiThread { b.openSettings(SettingsPage.Devices) }
         rule.onNodeWithTag("syncScan").performScrollTo().performClick()
         var scanner: QrScanActivity? = null
         val deadline = System.currentTimeMillis() + 10_000
@@ -333,7 +403,7 @@ class TabsScreenTest {
 
     @Test
     fun ferrixLicenseComesFirstInFull() {
-        rule.runOnUiThread { b.screen = Screen.Settings }
+        rule.runOnUiThread { b.openSettings(SettingsPage.About) }
         rule.onNodeWithTag("aboutText").performScrollTo().assertTextContains("ABSOLUTELY NO WARRANTY", substring = true)
         rule.onNodeWithTag("reportProblem").assertExists()
         rule.onNodeWithTag("licenses").performClick()
@@ -348,7 +418,7 @@ class TabsScreenTest {
 
     @Test
     fun reportAProblemOpensTheIssueForms() {
-        rule.runOnUiThread { b.screen = Screen.Settings }
+        rule.runOnUiThread { b.openSettings(SettingsPage.About) }
         rule.onNodeWithTag("reportProblem").performScrollTo().performClick()
         rule.waitForIdle()
         assertEquals(Screen.Browser, b.screen)

@@ -28,6 +28,16 @@ class SyncE2ETest {
         }
     }
 
+    /** Only with `-e update <name in the cache folder>`, a newer build with the same key: Android asks
+     *  to confirm, and this process ends when it installs. */
+    @Test
+    fun installsAnUpdate() {
+        val apk = InstrumentationRegistry.getArguments().getString("update")
+        assumeTrue(apk != null)
+        rule.activity.browser.updater.start(java.io.File(rule.activity.cacheDir, apk!!))
+        Thread.sleep(60_000)
+    }
+
     @Test
     fun pairsWithThePcAndSyncs() {
         val uri = InstrumentationRegistry.getArguments().getString("pair")

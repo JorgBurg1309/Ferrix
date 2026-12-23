@@ -100,6 +100,15 @@ fun groupRuns(tabs: List<Tab>): List<Pair<String, List<Tab>>> {
 /** Where Back goes from a screen. */
 val Screen.up get() = if (this == Screen.Licenses) Screen.Settings else Screen.Browser
 
+/** The pages of Settings. */
+enum class SettingsPage(val title: String, val summary: String) {
+    General("General", "Search engine, default browser, bookmarks"),
+    Appearance("Appearance", "Theme and address bar"),
+    Privacy("Privacy", "Bead and browsing data"),
+    Devices("Devices", "Sync with your PC"),
+    About("About Ferrix", "Updates, licenses, report a problem"),
+}
+
 /** All tabs and their WebViews. Lives as long as the activity (WebView needs it for popups). */
 class Browser(private val activity: ComponentActivity) {
     val app = activity.application as FerrixApp
@@ -115,6 +124,9 @@ class Browser(private val activity: ComponentActivity) {
     var barVisible by mutableStateOf(true)
     var finding by mutableStateOf(false)
     var findResult by mutableStateOf(0 to 0)
+    /** The open page of Settings; null is the list of pages. */
+    var settingsPage by mutableStateOf<SettingsPage?>(null)
+    val updater = Updater(app)
     /** A page's full-screen video. */
     var customView by mutableStateOf<View?>(null)
     private var customViewDone: WebChromeClient.CustomViewCallback? = null
@@ -313,6 +325,16 @@ class Browser(private val activity: ComponentActivity) {
         save()
     }
 
+    /** Moves a whole group to where `target` (a tab, or another group's tabs) is; the others make way. */
+    fun moveGroup(name: String, target: List<Tab>) {
+        val members = tabs.filter { it.group == name }
+        if (members.isEmpty() || target.isEmpty() || target.any { it in members }) return
+        val forward = tabs.indexOf(members.first()) < tabs.indexOf(target.first())
+        tabs.removeAll(members)
+        tabs.addAll(if (forward) tabs.indexOfLast { it in target } + 1 else tabs.indexOfFirst { it in target }, members)
+        save()
+    }
+
     /** Puts `members` in group `name` ("" takes them out). */
     fun setGroup(members: Collection<Tab>, name: String) {
         members.forEach { it.group = name }
@@ -389,6 +411,17 @@ class Browser(private val activity: ComponentActivity) {
         fileCallback?.onReceiveValue(uris)
         fileCallback = null
         fileRequest = null
+    }
+
+    /** Opens Settings, at `page` or its list of pages. */
+    fun openSettings(page: SettingsPage? = null) {
+        settingsPage = page
+        screen = Screen.Settings
+    }
+
+    /** Back from a screen that is not the page. */
+    fun up() {
+        if (screen == Screen.Settings && settingsPage != null) settingsPage = null else screen = screen.up
     }
 
     fun exitFullscreen() {

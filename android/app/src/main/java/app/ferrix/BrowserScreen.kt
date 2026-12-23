@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package app.ferrix
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import android.content.Intent
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -156,7 +161,7 @@ fun BrowserScreen(b: Browser, dark: Boolean = when (b.prefs.theme) {
             b.customView != null -> b.exitFullscreen()
             b.editing -> b.editing = false
             b.finding -> b.stopFind()
-            b.screen != Screen.Browser -> b.screen = b.screen.up
+            b.screen != Screen.Browser -> b.up()
             else -> b.back()
         }
     }
@@ -227,6 +232,14 @@ fun BrowserScreen(b: Browser, dark: Boolean = when (b.prefs.theme) {
             if (menu) PageMenu(b, tab) { menu = false }
             PairingDialog(b)
             b.customView?.let { v ->
+                // A fullscreen video has the whole screen; a swipe from the edge shows the system bars.
+                val window = (LocalView.current.context as android.app.Activity).window
+                DisposableEffect(Unit) {
+                    val bars = WindowCompat.getInsetsController(window, window.decorView)
+                    bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    bars.hide(WindowInsetsCompat.Type.systemBars())
+                    onDispose { bars.show(WindowInsetsCompat.Type.systemBars()) }
+                }
                 AndroidView(
                     factory = { ctx -> FrameLayout(ctx).apply { setBackgroundColor(android.graphics.Color.BLACK) } },
                     update = { f ->
@@ -678,7 +691,7 @@ private fun PageMenu(b: Browser, tab: Tab, close: () -> Unit) {
                 ) { go { b.allowSite(tab, on) } }
             }
         }
-        MenuRow(Icons.Outlined.Settings, "Settings") { go { b.screen = Screen.Settings } }
+        MenuRow(Icons.Outlined.Settings, "Settings") { go { b.openSettings() } }
         Spacer(Modifier.height(16.dp))
       }
     }

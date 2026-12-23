@@ -510,17 +510,19 @@ private fun Grid(
     var dragStart by remember { mutableStateOf(Offset.Zero) }
     var pressedKey by remember { mutableStateOf<String?>(null) }
 
+    // The card at `at`, other than the dragged one.
+    fun under(at: Offset, dragged: String) = state.layoutInfo.visibleItemsInfo.firstOrNull { info ->
+        info.key != dragged &&
+            at.x >= info.offset.x && at.x < info.offset.x + info.size.width &&
+            at.y >= info.offset.y && at.y < info.offset.y + info.size.height
+    }?.key as String?
+
     fun drop(tab: Tab, at: Offset) {
         if (inGroup && at.y < 0) {
             b.setGroup(listOf(tab), "")
             return
         }
-        val target = state.layoutInfo.visibleItemsInfo.firstOrNull { info ->
-            info.key != "tab:${tab.id}" &&
-                at.x >= info.offset.x && at.x < info.offset.x + info.size.width &&
-                at.y >= info.offset.y && at.y < info.offset.y + info.size.height
-        } ?: return
-        val key = target.key as String
+        val key = under(at, "tab:${tab.id}") ?: return
         if (key.startsWith("group:")) {
             b.setGroup(listOf(tab), key.removePrefix("group:"))
         } else {
@@ -565,7 +567,7 @@ private fun Grid(
                 }
             }
             // One handler: a quick release is a tap; a long press then release starts selecting;
-            // a long press then move drags the card (onto a stack: into that group).
+            // a long press then move drags the card (onto a stack: into that group) or the whole stack.
             val gestures = Modifier
                 .pointerInput(cell.key, selecting) {
                     awaitEachGesture {
@@ -592,8 +594,14 @@ private fun Grid(
                         pressedKey = null
                         dragKey = null
                         val moved = dragDelta.getDistance() > 24.dp.toPx()
-                        if (!moved || selecting || cell !is Cell.One) onSelectStart(members)
-                        else drop(cell.tab, dragStart + dragDelta)
+                        val at = dragStart + dragDelta
+                        when {
+                            !moved || selecting -> onSelectStart(members)
+                            cell is Cell.One -> drop(cell.tab, at)
+                            cell is Cell.Stack -> cells.firstOrNull { it.key == under(at, cell.key) }?.let { on ->
+                                b.moveGroup(cell.name, if (on is Cell.One) listOf(on.tab) else (on as Cell.Stack).members)
+                            }
+                        }
                     }
                 }
                 .semantics { onClick(label = if (selecting) "Toggle selection" else "Open") { click(); true } }
@@ -957,6 +965,6 @@ private fun PcEmpty(b: Browser) {
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
         Spacer(Modifier.height(20.dp))
-        TextButton(onClick = { b.screen = Screen.Settings }, Modifier.testTag("pcSettings")) { Text("Devices in Settings", fontWeight = FontWeight.SemiBold) }
+        TextButton(onClick = { b.openSettings(SettingsPage.Devices) }, Modifier.testTag("pcSettings")) { Text("Devices in Settings", fontWeight = FontWeight.SemiBold) }
     }
 }

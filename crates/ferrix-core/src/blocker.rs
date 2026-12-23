@@ -17,7 +17,7 @@ pub const EASYPRIVACY: &str = include_str!("../../../assets/filters/easyprivacy.
 /// Ferrix's own exceptions: requests the lists block although a page fails without them.
 /// Google's cookie question only takes an answer when its log request goes through.
 const EXCEPTIONS: &str =
-    "@@||play.google.com/log?$xmlhttprequest,domain=consent.google.com|consent.youtube.com";
+    "@@||play.google.com/log?$domain=consent.google.com|consent.youtube.com";
 
 /// Build a matching engine from filter lists (takes a moment for the full lists).
 pub fn build_engine(lists: &[&str]) -> adblock::Engine {
@@ -504,7 +504,10 @@ example.com##.ad-box
             ("https://news.test/", true),
         ] {
             b.set_page(1, page);
-            assert_eq!(b.should_block(false, 1, log, "xmlhttprequest"), blocked, "{page}");
+            // Android reports such requests as "other".
+            for kind in ["xmlhttprequest", "other"] {
+                assert_eq!(b.should_block(false, 1, log, kind), blocked, "{kind} on {page}");
+            }
         }
     }
 
