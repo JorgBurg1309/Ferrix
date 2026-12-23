@@ -6,7 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/v0.9.3/Ferrix-Setup-0.9.3.exe"><img src="docs/images/download.svg" width="300" height="52" alt="Download Ferrix for Windows"></a>
-  <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/v0.9.0/Ferrix-0.9.0.apk"><img src="docs/images/download-android.svg" width="300" height="52" alt="Download Ferrix for Android"></a>
+  <a href="https://github.com/JorgBurg1309/Ferrix/releases/download/android-v0.9.1/Ferrix-0.9.1.apk"><img src="docs/images/download-android.svg" width="300" height="52" alt="Download Ferrix for Android"></a>
 </p>
 
 <p align="center">Version 0.9 · Windows: about 34 MB, Windows 10 and 11, 64-bit<br>
@@ -26,7 +26,7 @@ Both downloads are on the [latest release](https://github.com/JorgBurg1309/Ferri
 
 **Android**
 
-1. On your phone, tap **Download Ferrix for Android** above and open `Ferrix-0.9.0.apk`.
+1. On your phone, tap **Download Ferrix for Android** above and open `Ferrix-0.9.1.apk`.
 2. Android asks to allow **Install unknown apps** for the app you downloaded it with (your browser
    or Files app). Allow it, go back, and tap **Install**.
 3. If Google Play Protect asks to scan the app, you can let it. Then tap **Open**.
@@ -86,8 +86,11 @@ for a new version.
 
 ## Update
 
-Open **Settings** > **About** and click **Check for updates**. If there is a new version, Ferrix
-downloads it, closes to install it, and opens again.
+**On Windows:** open **Settings** > **About** and click **Check for updates**. If there is a new
+version, Ferrix downloads it, closes to install it, and opens again.
+
+**On Android** (0.9.1 or newer): open **Settings** > **About Ferrix** and tap **Check**. If there is
+a new version, tap **Update** and confirm when Android asks.
 
 ## Uninstall
 
