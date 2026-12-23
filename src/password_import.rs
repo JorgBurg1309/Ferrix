@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Importing passwords from the CSV file other browsers export (Chrome, Edge, Firefox).
+//! Importing passwords from the CSV file other browsers export (Chrome, Edge, Firefox), and
+//! exporting the saved ones as such a file.
 //!
 //! WebView2 keeps the saved passwords and has no call to add any, so they are written into its
 //! store (Chromium's `Login Data` database) directly. That works only while the engine is not
@@ -202,6 +203,56 @@ fn write(engine: &Path, backup: &Path, logins: &[Login]) -> Result<usize, Fail> 
     Ok(added)
 }
 
+/// The saved logins, and how many could not be decrypted. Works while the engine runs.
+pub fn saved(data_dir: &Path) -> Result<(Vec<Login>, usize), String> {
+    let engine = data_dir.join("webview2").join("EBWebView");
+    let store = engine.join(STORE);
+    if !store.exists() {
+        return Ok((Vec::new(), 0));
+    }
+    let cipher = store_key(&engine).ok_or("no key for the password store")?;
+    // The engine keeps its store locked; `immutable` reads the file without asking for a lock.
+    let mut uri = url::Url::from_file_path(&store).map_err(|()| "no path to the password store")?;
+    uri.set_query(Some("immutable=1"));
+    let read = || -> rusqlite::Result<Vec<(String, String, Vec<u8>)>> {
+        use rusqlite::OpenFlags;
+        let db = rusqlite::Connection::open_with_flags(
+            uri.as_str(),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
+        )?;
+        db.prepare(
+            "SELECT origin_url, username_value, password_value FROM logins
+             WHERE blacklisted_by_user = 0 AND length(password_value) > 0 ORDER BY origin_url",
+        )?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect()
+    };
+    let (mut logins, mut unreadable) = (Vec::new(), 0);
+    for (url, username, secret) in read().map_err(|e| e.to_string())? {
+        match open(&cipher, &secret).and_then(|p| String::from_utf8(p).ok()) {
+            Some(password) => logins.push(Login {
+                url,
+                username,
+                password,
+            }),
+            None => unreadable += 1,
+        }
+    }
+    Ok((logins, unreadable))
+}
+
+/// `logins` as the CSV file Chrome, Edge, Firefox and `parse` read.
+pub fn to_csv(logins: &[Login]) -> String {
+    let quote = |s: &str| format!("\"{}\"", s.replace('"', "\"\""));
+    let mut out = "url,username,password\r\n".to_string();
+    for l in logins {
+        let row = [&l.url, &l.username, &l.password].map(|f| quote(f));
+        out.push_str(&row.join(","));
+        out.push_str("\r\n");
+    }
+    out
+}
+
 /// The key the engine encrypts passwords with, itself encrypted for this Windows user.
 fn store_key(engine: &Path) -> Option<Aes256Gcm> {
     use base64::Engine;
@@ -252,6 +303,12 @@ mod tests {
         assert!(parse("title,address\nx,y\n").is_none() && parse("").is_none());
         assert_eq!(origin("https://A.test/x?y").unwrap(), "https://a.test/");
         assert_eq!(origin("http://c.test:81").unwrap(), "http://c.test:81/");
+    }
+
+    #[test]
+    fn exported_file_reads_back() {
+        let l = vec![login("https://a.test/", "m,e", "p\"w\r\nd "), login("http://b.test/", "", "=x")];
+        assert_eq!(parse(&to_csv(&l)).unwrap(), (l, 0));
     }
 
     /// The columns `write` uses, as WebView2 159 makes them.
@@ -305,12 +362,19 @@ mod tests {
         assert_eq!(open(&cipher, &rows[0].1).unwrap(), b"secret-one", "the first one stays");
         assert_eq!(open(&cipher, &rows[1].1).unwrap(), b"two");
 
+        // Export: also while the engine holds the store.
+        db.execute_batch("BEGIN EXCLUSIVE").unwrap();
+        let want = vec![login("https://a.test/", "me", "secret-one"), login("https://b.test/", "", "two")];
+        assert_eq!(saved(d).unwrap(), (want, 0));
+        db.execute_batch("COMMIT").unwrap();
+
         // Passwords in a format we don't know: nothing is written.
         db.execute("UPDATE logins SET password_value = x'76323000112233'", []).unwrap();
         assert!(stage(d, vec![login("https://c.test/", "me", "three")]));
         assert!(apply(d).unwrap().contains("new format"));
         let n: i64 = db.query_row("SELECT count(*) FROM logins", [], |r| r.get(0)).unwrap();
         assert_eq!((n, d.join(STAGED).exists()), (2, false));
+        assert_eq!(saved(d).unwrap(), (vec![], 2), "not readable: counted, not left out silently");
         forget(d);
         assert!(!d.join(BACKUP).exists());
     }

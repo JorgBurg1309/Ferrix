@@ -497,6 +497,9 @@ pub enum Msg {
     PasswordsImport {
         csv: String,
     },
+    /// Save the passwords as a CSV file (after Windows checked who is asking).
+    #[serde(rename = "passwords.export")]
+    PasswordsExport,
     #[serde(rename = "settings.clearData")]
     SettingsClearData {
         history: bool,
@@ -592,6 +595,7 @@ impl Msg {
                 | Msg::UpdateCheck
                 | Msg::UpdateInstall
                 | Msg::PasswordsImport { .. }
+                | Msg::PasswordsExport
                 | Msg::SettingsClearData { .. }
         )
     }

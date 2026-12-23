@@ -104,3 +104,66 @@ pub fn message(owner: HWND, title: &str, text: &str, cancel: bool) -> bool {
     let title = HSTRING::from(title);
     unsafe { MessageBoxW(Some(owner), &HSTRING::from(text), &title, style) == IDOK }
 }
+
+/// Ask where to save a file. None when cancelled. Tests set `RB_SAVE_FILE` to answer without a
+/// dialog.
+pub fn save_file(owner: HWND, name: &str, extension: &str) -> Option<PathBuf> {
+    use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
+    use windows::Win32::UI::Shell::{
+        FOS_FORCEFILESYSTEM, FileSaveDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
+    };
+    use windows::core::HSTRING;
+    if let Some(p) = std::env::var_os("RB_SAVE_FILE") {
+        return Some(PathBuf::from(p));
+    }
+    unsafe {
+        let dialog: IFileSaveDialog =
+            CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let opts = dialog.GetOptions().ok()?;
+        dialog.SetOptions(opts | FOS_FORCEFILESYSTEM).ok()?;
+        let _ = dialog.SetFileName(&HSTRING::from(name));
+        let _ = dialog.SetDefaultExtension(&HSTRING::from(extension));
+        dialog.Show(Some(owner)).ok()?;
+        let item = dialog.GetResult().ok()?;
+        let name = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let path = name.to_string().ok();
+        windows::Win32::System::Com::CoTaskMemFree(Some(name.0 as _));
+        path.map(PathBuf::from)
+    }
+}
+
+/// Have Windows check that its user is there (PIN, fingerprint, face); `done` gets the answer on
+/// another thread, or why it could not ask. Tests of debug builds set `RB_VERIFY` to `ok` or
+/// `cancel`; a release build always asks.
+pub fn verify_user(
+    owner: HWND,
+    message: &str,
+    done: impl FnOnce(Result<bool, String>) + Send + 'static,
+) {
+    use windows::Security::Credentials::UI::{
+        UserConsentVerificationResult as Answer, UserConsentVerifier,
+    };
+    use windows::Win32::System::WinRT::IUserConsentVerifierInterop;
+    #[cfg(debug_assertions)]
+    if let Some(a) = std::env::var_os("RB_VERIFY") {
+        return done(Ok(a == "ok"));
+    }
+    let asked = windows::core::factory::<UserConsentVerifier, IUserConsentVerifierInterop>()
+        .and_then(|f| unsafe {
+            f.RequestVerificationForWindowAsync::<windows_future::IAsyncOperation<Answer>>(
+                owner,
+                &windows::core::HSTRING::from(message),
+            )
+        });
+    std::thread::spawn(move || {
+        done(match asked.and_then(|a| a.join()) {
+            Ok(Answer::Verified) => Ok(true),
+            Ok(Answer::Canceled) => Ok(false),
+            Ok(Answer::DeviceNotPresent | Answer::NotConfiguredForUser) => {
+                Err("set up a Windows PIN first, in Windows Settings > Accounts".to_string())
+            }
+            Ok(_) => Err("Windows could not confirm it's you".to_string()),
+            Err(e) => Err(e.message()),
+        });
+    });
+}

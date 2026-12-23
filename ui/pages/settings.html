@@ -243,6 +243,10 @@
         <input type="file" id="pw-file" accept=".csv,text/csv" hidden>
       </div>
       <div class="set">
+        <div class="label">Export passwords<div class="muted" id="pw-export-status" role="status">Saves a CSV file that other browsers can import. Windows checks that it's you first.</div></div>
+        <button class="btn" id="pw-export">Export…</button>
+      </div>
+      <div class="set">
         <div class="label">Fill in forms<div class="muted">Suggests addresses and other details you typed in forms before</div></div>
         <input type="checkbox" class="toggle" id="autofill">
       </div>
@@ -497,6 +501,8 @@
         ". Close Ferrix and open it again to finish. Then delete the CSV file: anyone who opens it can read your passwords."
       : "No passwords found. Choose the CSV file you exported from your other browser.";
   });
+  $("pw-export").onclick = () => rb.send({ cmd: "passwords.export" });
+  rb.on("passwordsExported", (m) => { $("pw-export-status").textContent = m.text; });
   $("pw-clear").onclick = () => {
     for (const [id, on] of [["c-history", false], ["c-downloads", false], ["c-cookies", false], ["c-passwords", true], ["c-autofill", true]]) $(id).checked = on;
     openPage("clear");

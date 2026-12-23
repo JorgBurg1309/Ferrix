@@ -257,6 +257,11 @@ pub enum UserEvent {
         tab: TabId,
         result: Result<PathBuf, String>,
     },
+    /// Windows checked who asked to export the passwords.
+    PasswordsUnlocked {
+        tab: TabId,
+        result: Result<bool, String>,
+    },
     /// A page went into or out of fullscreen (a video's button).
     PageFullscreen {
         tab: TabId,
@@ -3326,6 +3331,32 @@ impl App {
     }
 
     /// Send a message to the page in a tab (internal pages listen via `rbReceive`).
+    /// Write the saved passwords to a file the user picks. Returns what to tell them, `None` when
+    /// they picked no file.
+    fn export_passwords(&self, tab: TabId) -> Option<String> {
+        let w = self.windows.get(&self.window_of_tab(tab)?)?;
+        let (logins, unreadable) = match crate::password_import::saved(&self.data_dir) {
+            Ok(found) => found,
+            Err(e) => return Some(format!("The saved passwords could not be read ({e}).")),
+        };
+        let left_out = match unreadable {
+            0 => String::new(),
+            n => format!(" Left out because they could not be decrypted: {n}."),
+        };
+        if logins.is_empty() {
+            return Some(format!("No passwords to export.{left_out}"));
+        }
+        let owner = HWND(w.window.hwnd() as _);
+        let path = crate::win_dialogs::save_file(owner, "Ferrix passwords.csv", "csv")?;
+        Some(match std::fs::write(&path, crate::password_import::to_csv(&logins)) {
+            Ok(()) => format!(
+                "Passwords exported: {}.{left_out} Delete the file when you are done: anyone who opens it can read your passwords.",
+                logins.len()
+            ),
+            Err(e) => format!("The file could not be saved ({e})."),
+        })
+    }
+
     fn send_to_tab(&self, tab: TabId, mut msg: serde_json::Value) {
         let Some(wid) = self.window_of_tab(tab) else {
             return;
@@ -4294,6 +4325,16 @@ impl App {
                 };
                 self.update = result.ok().flatten();
                 self.send_update(tab, &text, false);
+            }
+            UserEvent::PasswordsUnlocked { tab, result } => {
+                let text = match result {
+                    Ok(true) => self.export_passwords(tab),
+                    Ok(false) => None,
+                    Err(why) => Some(format!("Nothing was exported: {why}.")),
+                };
+                if let Some(text) = text {
+                    self.send_to_tab(tab, json!({"type": "passwordsExported", "text": text}));
+                }
             }
             UserEvent::UpdateDownloaded { tab, result } => {
                 match result.and_then(|p| crate::update::start(&p).map_err(|e| e.to_string())) {
@@ -6580,6 +6621,21 @@ impl App {
                     self.send_to_tab(
                         tab,
                         json!({"type": "passwordsStaged", "ok": ok, "count": count, "skipped": skipped}),
+                    );
+                }
+            }
+            Msg::PasswordsExport => {
+                // Private windows keep no passwords.
+                if let Some(tab) = from_tab.filter(|_| !self.is_private(wid))
+                    && let Some(w) = self.windows.get(&wid)
+                {
+                    let proxy = self.proxy.clone();
+                    crate::win_dialogs::verify_user(
+                        HWND(w.window.hwnd() as _),
+                        "Ferrix wants to export your saved passwords.",
+                        move |result| {
+                            let _ = proxy.send_event(UserEvent::PasswordsUnlocked { tab, result });
+                        },
                     );
                 }
             }
